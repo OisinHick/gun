@@ -60,8 +60,8 @@ describe('Make sure the leveldb storage engine works', function() {
       const level = global.level = levelup(encode(leveldown('./lvldata'), { valueEncoding: 'json' }));
 
       // Load the libraries under test
-      const Gun   = require('../../../index');
-      const debug = require('../../../lib/level');
+      const Gun   = require('../../index');
+      const debug = require('../../lib/level');
 
       // // Add debug message
       // debug.on('create', () => console.log('LEVEL CREATE'));
@@ -92,7 +92,7 @@ describe('Make sure the leveldb storage engine works', function() {
     return alice.run(function(test) {
       test.async();
       const {config,opts} = test.props;
-      const Gun           = require('../../../index');
+      const Gun           = require('../../index');
 
       // Start gun
       const gun = global.gun = Gun({
@@ -163,8 +163,8 @@ describe('Make sure the leveldb storage engine works', function() {
       const level = global.level = levelup(encode(leveldown('./lvldata'), { valueEncoding: 'json' }));
 
       // Load the libraries under test
-      const Gun   = require('../../../index');
-      const debug = require('../../../lib/level');
+      const Gun   = require('../../index');
+      const debug = require('../../lib/level');
 
       // // Add debug messages
       // debug.on('get', key => console.log('LEVEL GET', key));

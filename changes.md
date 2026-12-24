@@ -370,6 +370,62 @@ is at ~8607, not 1225). Kept — it documents a known TODO.
 suite **183/11/0 unchanged** (common.js is the harness itself — the suite
 is the gate). Pre-edit backup: `/workspace/.scratch/common.js.bak`.
 
+### Batch 8 (2026-12-24) — core lib modules comment pass (Claude Code, reviewed)
+
+Comments-only Claude Code pass over the 14 core library modules, applying
+the gun.js lessons (zero-deletion gate + verify-every-claim). **Total
++770 / −0** after restoring one trailing space the pass stripped from
+utils.js — all 14 files are additions-only:
+
+| File | +ln | File | +ln |
+|---|---|---|---|
+| `lib/radisk.js` | 165 | `lib/normalize.js` | 39 |
+| `lib/store.js` | 75 | `lib/resync.js` | 44 |
+| `lib/pq.js` | 63 | `lib/ignore.js` | 37 |
+| `lib/wire.js` | 57 | `lib/shunt.js` | 37 |
+| `lib/meta.js` | 46 | `lib/rfs.js` | 35 |
+| `lib/yson.js` | 46 | `lib/les.js` | 49 |
+| `lib/utils.js` | 40 | `lib/lex.js` | 42 |
+
+Headers cover: purpose, real load path (verified by grep), exports and
+consumers, data flow, gotchas (yoda style, single-letter vars, hoisting,
+global side effects). radisk.js documents the on-disk layout (chunk files
+named after their lowest key, `!` first chunk, `%1C` directory marker).
+
+**Gate verified:** `git diff --numstat` = 0 deletions on all 14;
+`node --check` × 14; full suite **183/11/0**.
+
+**Accuracy spot-checks (all verified true):** wire.js `opt.puff` default 9
+(gun.js:1893); radisk `!` chunk origin + `module.exports = Radisk`;
+rfs.js `module.exports = Store` (Claude self-corrected this one in-file);
+store.js `false && id` (line 79); pq.js `SEA.pq.verify` dangling route
+(sea/verify.js:19, guarded); les.js `gc_enable` ternary quirk.
+
+**Suspicious code found — documented in-place as comments, NOT fixed**
+(comments-only pass; zero behavior change):
+
+- `lib/les.js`: `gc_enable: false` cannot disable GC (`opt.gc_enable ?
+  opt.gc_enable : true` yields true for false); `dequeueNode`/`collectNode`
+  remove the queue head instead of the matching entry (can TypeError on a
+  one-entry queue); the timer is never cleared/unref'd; bare
+  `require("gun")` fails outside browsers (pre-existing on master; dormant
+  — nothing requires les in Node).
+- `lib/pq.js`: `sea/verify.js` routes `c` payloads to `SEA.pq.verify`,
+  which is never defined (safe: existence-guarded).
+- `lib/normalize.js`: implicit globals (`sAdd`, `pAdd`, `n2`, `t2`);
+  `$.extend(true, baseOpt, customOpt)` mutates shared defaults (custom
+  options leak into later calls); `get(o, 'str')` returns the property
+  named by the first character; `h1` listed twice.
+- `lib/store.js`: `count`, `obj_empty`, `statp` unused; `false && id` is
+  a permanently-disabled argument.
+- `lib/ignore.js`: in fast-path buckets, a `build/` pattern also matches a
+  file named `build`.
+- `gun.js:2490` + `lib/utils.js:99`: `Type.obj = Type.boj || {...}` —
+  `boj` is a typo for `obj`, making the `||` guard inert (always assigns
+  the fresh literal). Harmless: nothing defines `Type.obj` earlier, and
+  the shims section is a no-op in Node (browser-only guard) — consistent
+  with the batch-5 dangling-`Gun.obj` investigation.
+
 ## Phase 4 — documentation cleanup
 
 README.md was modernized under Phase 3 / Batch 3. Remaining doc surfaces (types/*.d.ts,

@@ -439,3 +439,8 @@ examples/) audited or deferred as noted inline. TBD
 | 2 | `npx mocha --exit` / migrate / sea | 183-11-0 / 31-0 / 42-1-0 (baseline) |
 | 3 | `npx mocha --exit` / migrate / sea | 183-11-0 / 31-0 / 42-1-0 (baseline) |
 | 4 | `npx mocha --exit` + load smoke tests | 183-11-0 (baseline) |
+| 5 | investigation only (no code changes) | 183-11-0 at 2f750d3 |
+| 6 | `npx mocha --exit` after examples prune | 183-11-0 |
+| 7 | `node --check` + `npx mocha --exit` after common.js cleanup | 183-11-0 |
+| 8 | `node --check` ×14 + `npx mocha --exit` after lib comment pass | 183-11-0 |
+| final | sea + migrate at HEAD (f862e64) | 42-1-0 / 31-0-0 (baselines) |

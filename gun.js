@@ -1,3 +1,27 @@
+/*
+ * gun.js — the GUN core engine (realtime, decentralized graph sync).
+ *
+ * This single file bundles several small modules (each wrapped in USE(function(module){...})
+ * so it can run unbuilt in both browsers and Node). Together they provide:
+ *  - The chain API: gun.get / put / set / on / once / off / back / chain / map / opt
+ *    (`val` is the old name for `once`; that alias is not defined here).
+ *  - An in-memory graph (root.graph) of nodes keyed by "soul" (node id).
+ *  - CRDT merge ("HAM"): every field carries a state number (a monotonic
+ *    timestamp from Gun.state). Merges are per-field last-write-wins by state,
+ *    with a deterministic tie-break on the serialized value and deferral of future states.
+ *  - Mesh / DAM networking: dedup, ack routing, batching and relaying of messages
+ *    between peers, plus a default WebSocket client transport and a
+ *    localStorage persistence adapter for browsers.
+ *  - At the bottom, deprecated legacy utility shims: module-local Type.fn/bi/num/
+ *    text/list/obj/val/graph + Node/Val helpers, each warning via DEP().
+ *
+ * Entry points: browser.js simply re-exports this file. lib/server.js requires
+ * this file and then layers Node-only plugins on top (serve, storage/RAD, wire,
+ * SEA/AXE if present, etc.), defaulting opt.super and opt.faith to true.
+ *
+ * Internals communicate through the `onto` event emitter: each event is a
+ * middleware chain, and every listener must call this.to.next(msg) to pass it on.
+ */
 ;(function(){
 
   /* UNBUILD */
@@ -13,6 +37,9 @@
   if(typeof module !== "undefined"){ var MODULE = module }
   /* UNBUILD */
 
+	// ============================================================
+	// SECTION: shim — generic JS utilities (String.random/match/hash, Object.*, setTimeout.poll/turn/each CPU scheduling)
+	// ============================================================
 	;USE(function(module){
 		// Shim for generic javascript utilities.
 		String.random = function(l, c){
@@ -72,6 +99,9 @@
 				sI(function(){ l = check.now(); f() },c=0)
 			}
 		}());
+		// setTimeout.turn(f): queue f to run in turns on a shared scheduler instead of blocking;
+		// setTimeout.each(list, fn, done, chunk): iterate a list a chunk (default 9) at a time across turns,
+		// stopping early if fn returns a value, then call done.
 		;(function(){ // Too many polls block, this "threads" them in turns over a single thread in time.
 			var sT = setTimeout, t = sT.turn = sT.turn || function(f){ 1 == s.push(f) && p(T) }
 			, s = t.s = [], p = sT.poll, i = 0, f, T = function(){
@@ -96,9 +126,16 @@
 		}());
 	})(USE, './shim');
 
+	// ============================================================
+	// SECTION: onto — tiny event emitter used for every internal event / middleware chain
+	// ============================================================
 	;USE(function(module){
 		// On event emitter generic javascript utility.
 		Object.create||(Object.create = function(){return {}});
+		// onto(tag, fn, as): append listener fn to the linked list for `tag`; returns a handle with .off().
+		// onto(tag, data): fire `tag` with data. Only the FIRST listener is called; each listener
+		// must call this.to.next(data) to pass it to the next one (middleware style).
+		// Inside a listener, `this` is the handle: this.as = context, this.off() unsubscribes.
 		module.exports = function onto(tag, arg, as){
 			if(!tag){ return {to: onto} }
 			var u, f = 'function' == typeof arg, tag = (this.tag || (this.tag = Object.create(null)))[tag] || f && (
@@ -134,6 +171,9 @@
 		};
 	})(USE, './onto');
 
+	// ============================================================
+	// SECTION: book — experimental paged, sorted key/value store (setTimeout.Book) with a text encoding
+	// ============================================================
 	;USE(function(module){
 		// TODO: BUG! Unbuild will make these globals... CHANGE unbuild to wrap files in a function.
 		// Book is a replacement for JS objects, maps, dictionaries.
@@ -350,6 +390,9 @@
 		try{module.exports=B}catch(e){}
 	})(USE, './book');
 
+	// ============================================================
+	// SECTION: valid — checks whether a value may be stored in the graph
+	// ============================================================
 	;USE(function(module){
 		// Valid values are a subset of JSON: null, binary, number (!Infinity), text,
 		// or a soul relation. Arrays need special algorithms to handle concurrency,
@@ -357,6 +400,8 @@
 		// needed but research their problems first.
 		USE('./shim');
 		var has = Object.prototype.hasOwnProperty, protoOf = Object.getPrototypeOf, objProto = Object.prototype, tag = (typeof Symbol !== 'undefined') && Symbol.toStringTag, u;
+		// Returns the soul string if v is exactly a link object {'#': soul} (no other keys), else false.
+		// valid(v) is truthy for null/string/boolean/finite number (true) or a link (the soul string).
 		function link(v){ var s = v['#'], k, p;
 			if('string' !== typeof s || !s || !has.call(v, '#')){ return false }
 			if((u !== v._ && has.call(v, '_')) || (u !== v['>'] && has.call(v, '>'))){ return false }
@@ -376,8 +421,15 @@
 		}
 	})(USE, './valid');
 
+	// ============================================================
+	// SECTION: state — logical clock used for CRDT state stamps on every field
+	// ============================================================
 	;USE(function(module){
 		USE('./shim');
+		// State() returns a monotonic state number: the current ms time (+ State.drift), plus a small
+		// fractional counter (N/999) when called repeatedly within the same ms, so it never repeats.
+		// State.is(node, key) reads a field's state from node._['>'] (-Infinity if missing).
+		// State.ify(node, key, state, val, soul) writes the value and its state (and soul) onto a node.
 		function State(){
 			var t = +new Date;
 			if(last < t){
@@ -410,8 +462,14 @@
 		module.exports = State;
 	})(USE, './state');
 
+	// ============================================================
+	// SECTION: dup — message-id deduplication with time-based expiry
+	// ============================================================
 	;USE(function(module){
 		USE('./shim');
+		// check(id) returns the tracked entry (and refreshes it) if seen; track(id) records it.
+		// Entries older than opt.age (9s default) are swept by drop() on a timer.
+		// The mesh also stores routing hints on entries (e.g. .via = peer the message came from).
 		function Dup(opt){
 			var dup = {s:Object.create(null)}, s = dup.s;
 			opt = opt || {max: 999, age: 1000 * 9};//*/ 1000 * 9 * 3};
@@ -441,9 +499,15 @@
 		module.exports = Dup;
 	})(USE, './dup');
 
+	// ============================================================
+	// SECTION: ask — request/response correlation for acks
+	// ============================================================
 	;USE(function(module){
 		// request / response module, for asking and acking messages.
 		var onto = USE('./onto'); // depends upon onto!
+		// ask(cb, as): register cb under a message id (as["#"] or random); returns the id. If no reply
+		// arrives within opt.lack (9s) cb is called with {err: "Error: No ACK yet.", lack: true}.
+		// ask(id, reply): dispatch a reply to the waiting cb; returns true if someone was waiting.
 		module.exports = function Ask(){ var on = { on: onto, tag: Object.create(null) }; return function ask(cb, as){
 			if(!('function' == typeof cb)){
 				if(!cb){ return }
@@ -470,6 +534,9 @@
 		var has = Object.prototype.hasOwnProperty, random = String.random || function(){ return Math.random().toString(36).slice(2) }
 	})(USE, './ask');
 
+	// ============================================================
+	// SECTION: root — Gun constructor, root message pipeline, HAM/CRDT merge, GET handling, opt()
+	// ============================================================
 	;USE(function(module){
 
 		function Gun(o){
@@ -493,6 +560,9 @@
 		Gun.ask = USE('./ask');
 
 		;(function(){
+			// Initialize a root context: graph (in-memory nodes by soul), next (child soul chains),
+			// event emitter, ask and dup. Applies options via .opt(), then wires the root 'in'/'out'
+			// events to universe() and 'put' to map(), and fires the global and local 'create' hooks.
 			Gun.create = function(at){
 				at.root = at.root || at;
 				at.graph = at.graph || Object.create(null);
@@ -511,6 +581,11 @@
 				at.once = 1;
 				return gun;
 			}
+			// Root handler for every 'in' and 'out' message. Gives the message an id and drops
+			// duplicates (dup). Acks ('@') go to the waiting ask() callback. Puts go to put() (HAM
+			// merge, which relays when done); gets go to Gun.on.get. Other messages pass to the next
+			// listener and are then relayed on 'out' (to the mesh), tagged msg.out = universe so
+			// the root does not process them twice.
 			function universe(msg){
 				// TODO: BUG! msg.out = null being set!
 				//if(!F){ var eve = this; setTimeout(function(){ universe.call(eve, msg,1) },Math.random() * 100);return; } // ADD F TO PARAMS!
@@ -535,6 +610,10 @@
 				msg.out = universe; at.on('out', msg);
 				DBG && (DBG.ue = +new Date);
 			}
+			// Incoming graph write. Validates each node (meta, soul, state map) and each field
+			// (numeric state, valid value), dropping bad parts and reporting an error ack. Valid fields
+			// go to ham() one at a time, 9 per turn. ctx.stun counts outstanding work; fire(ctx)
+			// completes the batch once it reaches 0.
 			function put(msg){
 				if(!msg){ return }
 				var ctx = msg._||'', root = ctx.root = ((ctx.$ = msg.$||'')._||'').root;
@@ -599,6 +678,11 @@
 			// TODO: MARK!!! clock below, reconnect sync, SEA certify wire merge, User.auth taking multiple times, // msg put, put, say ack, hear loop...
 			// WASIS BUG! local peer not ack. .off other people: .open
 			var gen = 0;
+			// HAM conflict resolution for one field (the CRDT core):
+			//  - state in the future: defer and retry when the clock reaches it (max ~24.8 days).
+			//  - state older than ours: ignore it (and let mesh.fix push our newer value back to that peer).
+			//  - same state: ignore unless the value wins the tie-break (larger JSON.stringify string).
+			// Otherwise emit root 'put' with a single-field update {'#', '.', ':', '>'} for map() and storage.
 			function ham(val, key, soul, state, msg){
 				var ctx = msg._||'', root = ctx.root, graph = root.graph, lot, tmp;
 				var vertex = graph[soul] || no, was = state_is(vertex, key, 1), known = (u !== (tmp = vertex[key]) && has.call(vertex, key)) ? tmp : u;
@@ -622,6 +706,9 @@
 				DBG && (DBG.ph = DBG.ph || +new Date);
 				root.on('put', {'#': id, '@': msg['@'], put: {'#': soul, '.': key, ':': val, '>': state}, ok: msg.ok, _: ctx, g: (state === was)? -1 : gen});
 			}
+			// Root 'put' listener: applies an accepted field to root.graph. If the graph changed since
+			// ham() checked it (gen counter), re-checks staleness first. Also updates the outgoing message
+			// copy, notifies the soul's chain (root.next[soul]) with 'in', then passes on to storage adapters.
 			function map(msg){
 				var DBG; if(DBG = (msg._||'').DBG){ DBG.pa = +new Date; DBG.pm = DBG.pm || +new Date}
       	var eve = this, root = eve.as, graph = root.graph, ctx = msg._, put = msg.put, soul = put['#'], key = put['.'], val = put[':'], state = put['>'], id = msg['#'], tmp;
@@ -638,6 +725,9 @@
 				fire(ctx);
 				eve.to.next(msg);
 			}
+			// Called as each unit of put work finishes; acts only when ctx.stun reaches 0 (or on error).
+			// Then runs the batch-end "hatch" callbacks queued by readers and relays the
+			// original put on 'out' to peers, unless it errored or nothing new was accepted.
 			function fire(ctx, msg){ var root;
 				if(ctx.stop){ return }
 				if(!ctx.err && 0 < --ctx.stun){ return } // TODO: 'forget' feature in SEA tied to this, bad approach, but hacked in for now. Any changes here must update there.
@@ -654,6 +744,8 @@
 
 				CF(); // courtesy check;
 			}
+			// Collects acks for the per-field ids that ham() created. back(ctx) sends a single combined
+			// ack ('@' = original put id) once all fields are acked and no work is pending.
 			function ack(msg){ // aggregate ACKs.
 				var tmp, id = ((tmp = msg['@']) && has.call(msg, '@') && tmp) || '', ctx, ok;
 				if(!(ctx = id._)){
@@ -704,6 +796,9 @@
 		}());
 
 		;(function(){
+			// Answer a GET from the in-memory graph. If the node (or requested field) is in memory,
+			// reply via ack(). In every case also emit root 'get' so storage adapters and peers can
+			// respond, because what is in memory may only be a local, unmerged copy.
 			Gun.on.get = function(msg, gun){
 				var root = gun._, get = msg.get;
 				if(!Object.plain(get)){ return }
@@ -752,6 +847,9 @@
 				node && ack(msg, node, !has || own);
 				root.on('get', msg); // send GET to storage adapters.
 			}
+			// Stream a node back as 'in' replies to a GET, 9 fields per turn. '%' marks that more
+			// chunks follow. Replies from RAM carry a `faith` flag so they can skip re-validation.
+			// Gun.on.get.ack is the public form used by storage adapters (e.g. localStorage below).
 			function ack(msg, node, ram){
 				var S = +new Date, ctx = msg._||{}, DBG = ctx.DBG = msg.DBG;
 				var to = msg['#'], id = text_rand(9), keys = Object.keys(node||'').sort(), soul = ((node||'')._||'')['#'], kl = keys.length, j = 0, root = msg.$._.root, F = ram || (node === root.graph[soul]);
@@ -778,6 +876,9 @@
 		}());
 
 		;(function(){
+			// Merge options into root.opt. A string or array of peer URLs becomes the opt.peers map
+			// keyed by URL. Fires the global Gun.on('opt') hook, where plugins (websocket, server, ...)
+			// attach themselves, and sets a default opt.uuid soul generator.
 			Gun.chain.opt = function(opt){
 				opt = opt || {};
 				var gun = this, at = gun._, tmp = opt.peers || opt;
@@ -821,8 +922,14 @@
 		Gun.log.once("welcome", "Hello wonderful person! :) Thanks for using GUN, please ask for help on http://chat.gun.eco if anything takes you longer than 5min to figure out!");
 	})(USE, './root');
 
+	// ============================================================
+	// SECTION: back — chain navigation toward the root
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root');
+		// back() / back(1): parent chain. back(-1) or back(Infinity): root. back(n): n levels up.
+		// back('a.b') or back([...]): walk up and return the first context with that property path.
+		// back(fn): walk up calling fn(ctx) until it returns something other than undefined.
 		Gun.chain.back = function(n, opt){ var tmp;
 			n = n || 1;
 			if(-1 === n || Infinity === n){
@@ -862,11 +969,16 @@
 		var no = Object.create(null), u;
 	})(USE, './back');
 
+	// ============================================================
+	// SECTION: chain — chain contexts and their core 'in'/'out' handlers (linking, caching, unlinking)
+	// ============================================================
 	;USE(function(module){
 		// WARNING: GUN is very simple, but the JavaScript chaining API around GUN
 		// is complicated and was extremely hard to build. If you port GUN to another
 		// language, consider implementing an easier API to build.
 		var Gun = USE('./root');
+		// Create a child chain context (id, root, back = parent) whose
+		// 'in'/'out' events go through Gun.on.in and Gun.on.out.
 		Gun.chain.chain = function(sub){
 			var gun = this, at = gun._, chain = new (sub || gun).constructor(gun), cat = chain._, root;
 			cat.root = root = at.root;
@@ -878,6 +990,10 @@
 			return chain;
 		}
 
+		// Chain 'out' handler. Turns a GET at this chain's position into a soul/key lookup:
+		// answer from the cache when possible, else send it up the chain (to the root, which
+		// registers ack() via root.ask). Sets 'ask' flags so that link() knows what child chains
+		// are waiting for once a link resolves.
 		function output(msg){
 			var put, get, at = this.as, back = at.back, root = at.root, tmp;
 			if(!msg.$){ msg.$ = at.$ }
@@ -963,6 +1079,10 @@
 			return back.on('out', msg);
 		}; Gun.on.out = output;
 
+		// Chain 'in' handler: data arriving at a chain. Converts the legacy message format, avoids loops
+		// (msg.seen), switches the message to this chain when needed, handles unlinks, updates the
+		// chain caches if the state is not older than the root graph, calls listeners (cat.any = get/on
+		// callbacks, cat.echo = linked chains), passes it to the matching child chain, then calls link().
 		function input(msg, cat){ cat = cat || this.as; // TODO: V8 may not be able to optimize functions with different parameter calls, so try to do benchmark to see if there is any actual difference.
 			var root = cat.root, gun = msg.$ || (msg.$ = cat.$), at = (gun||'')._ || no, tmp = msg.put||'', soul = tmp['#'], key = tmp['.'], change = (u !== tmp['='])? tmp['='] : tmp[':'], state = tmp['>'] || -Infinity, sat, cur; // eve = event, at = data at, cat = chain at, sat = sub at (children chains).
 			if(u !== msg.put && (u === tmp['#'] || u === tmp['.'] || (u === tmp[':'] && u === tmp['=']) || u === tmp['>'])){ // convert from old format
@@ -1020,6 +1140,9 @@
 			link(msg, cat);
 		}; Gun.on.in = input;
 
+		// If the incoming value is a link {'#': soul}, subscribe this chain to the linked soul's
+		// chain (via 'echo') so updates on that node flow here, then request whatever child
+		// chains asked for (whole node or specific keys).
 		function link(msg, cat){ cat = cat || this.as || msg.$._;
 			if(msg.$$ && this !== Gun.on){ return } // $$ means we came from a link, so we are at the wrong level, thus ignore it unless overruled manually by being called directly.
 			if(!msg.put || cat.soul){ return } // But you cannot overrule being linked to nothing, or trying to link a soul chain - that must never happen.
@@ -1048,6 +1171,8 @@
 			},0,99);
 		}; Gun.on.link = link;
 
+		// When a value becomes undefined (not found) or changes to a different link, clear this
+		// chain's cache and echo subscription and tell child chains their data is gone (put: undefined).
 		function unlink(msg, cat){ // ugh, so much code for seemingly edge case behavior.
 			var put = msg.put||'', change = (u !== put['='])? put['='] : put[':'], root = cat.root, link, tmp;
 			if(u === change){ // 1st edge case: If we have a brand new database, no data will be found.
@@ -1089,6 +1214,9 @@
 			unlink({get: cat.get, put: u, $: msg.$, linked: msg.linked = msg.linked || tmp.link}, cat); // unlink our sub chains.
 		}; Gun.on.unlink = unlink;
 
+		// Reply handler for a GET sent from output(). A not-found is sent down the chain as
+		// 'in' with put: undefined (only for soul/key chains with no cached data). Data is marked
+		// 'miss' and merged through Gun.on.put (HAM).
 		function ack(msg, ev){
 			//if(!msg['%'] && (this||'').off){ this.off() } // do NOT memory leak, turn off listeners! Now handled by .ask itself
 			// manhattan:
@@ -1117,8 +1245,15 @@
 		var no = Object.create(null), u, text_rand = String.random, valid = Gun.valid, obj_has = Object.has, state = Gun.state, state_is = state.is, state_ify = state.ify;
 	})(USE, './chain');
 
+	// ============================================================
+	// SECTION: get — gun.get(): child chains, read subscriptions and soul lookup
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root');
+		// get(string): return the cached child chain for key (root children are soul chains, children
+		// of soul or key chains are key "has" chains). get(fn, opt): internal read subscription used
+		// by on/once (adds `any` to cat.any and sends a GET 'out'). get(fn, true): resolve the soul.
+		// Numbers become strings, link objects become their soul, plain objects go to get.next (LEX).
 		Gun.chain.get = function(key, cb, as){
 			var gun, tmp;
 			if(typeof key === 'string'){
@@ -1142,6 +1277,10 @@
 				opt.ok = key;
 				var wait = {}; // can we assign this to the at instead, like in once?
 				//var path = []; cat.$.back(at => { at.get && path.push(at.get.slice(0,9))}); path = path.reverse().join('.');
+				// Core read callback. Resolves links to the linked node's cached data. Waits while a put
+				// on this chain started before this listener is still running ("stun"), and batches
+				// until the end of the current write ("hatch"). Then calls opt.ok in on() style
+				// (data, key, msg, eve), v2020 style (msg, eve), or legacy style (msg with put=data).
 				function any(msg, eve, f){
 					if(any.stun){ return }
 					if((tmp = root.pass) && !tmp[id]){ return }
@@ -1239,6 +1378,9 @@
 			}
 			return at;
 		}
+		// Resolve a chain's soul and call cb(soul). Concurrent callers are queued on cat.jam.
+		// Without opt.super, not-found replies are skipped until there have been more of them than
+		// configured peers.
 		function soul(gun, cb, opt, as){
 			var cat = gun._, acks = 0, tmp;
 			if(tmp = cat.soul || cat.link){ return cb(tmp, as, cat) }
@@ -1274,8 +1416,15 @@
 		var no = Object.create(null), valid = Gun.valid, u;
 	})(USE, './get');
 
+	// ============================================================
+	// SECTION: put — gun.put(): turn nested JS objects into graph nodes and send them
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root');
+		// Walks the data depth-first (as.todo). Each nested object becomes its own node, stored by
+		// link, with every field stamped with one shared state. Each node needs a soul: an existing
+		// one, a path-derived "parent/key" soul for new data, or a uuid. Chains with no soul are
+		// wrapped via get(as). Once all souls are known, ran() sends as.graph out and routes acks to cb.
 		Gun.chain.put = function(data, cb, as){ // I rewrote it :)
 			var gun = this, at = gun._, root = at.root;
 			as = as || {};
@@ -1381,6 +1530,8 @@
 			return gun;
 		}
 
+		// Mark chain `id` as being written by this put run (root.stun registry). Reads that started
+		// later on that chain (see `any` in get) wait until the write finishes, then run.
 		function stun(as, id){
 			if(!id){ return } id = (id._||'').id||id;
 			var run = as.root.stun || (as.root.stun = {on: Gun.on}), test = {}, tmp;
@@ -1403,6 +1554,9 @@
 			});
 		}
 
+		// Finish a put once nothing is pending: register an ask() for acks (cb called per ack, stops
+		// after opt.acks), then emit 'out' with the assembled graph. The message's `_` hatch
+		// function ends the stun and resumes reads that were held. ran.err reports invalid data.
 		function ran(as){
 			if(as.err){ ran.end(as.stun, as.root); return } // move log handle here.
 			if(as.todo.length || as.end || !Object.empty(as.wait)){ return } as.end = 1;
@@ -1432,6 +1586,8 @@
 			as.ran(as);
 		}
 
+		// For puts on a chain without a soul (e.g. gun.get("a").get("b").put(x)): wrap the data in
+		// {key: data} for each level up to the nearest soul chain (or a new uuid), then put there.
 		function get(as){
 			var at = as.via._, tmp;
 			as.via = as.via.back(function(at){
@@ -1459,6 +1615,9 @@
 		var iife = function(fn,as){fn.call(as||empty)}
 	})(USE, './put');
 
+	// ============================================================
+	// SECTION: core / index — module assembly: core chain modules, then the full default bundle
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root');
 		USE('./chain');
@@ -1487,8 +1646,14 @@
 		module.exports = Gun;
 	})(USE, './index');
 
+	// ============================================================
+	// SECTION: on / once / off — public subscription API
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root');
+		// on("event", fn): raw listener on this chain's event emitter. on(fn, opt): persistent
+		// subscription, which is gun.get(fn, {on:1, not:1}), so it is called with (data, key, msg, eve)
+		// and undefined (not found) data is skipped. on(fn, true) is shorthand for {change: true}.
 		Gun.chain.on = function(tag, arg, eas, as){ // don't rewrite!
 			var gun = this, cat = gun._, root = cat.root, act, off, id, tmp;
 			if(typeof tag === 'string'){
@@ -1542,6 +1707,8 @@
 		// 1. If cached, should be fast, but not read while write.
 		// 2. Should not retrigger other listeners, should get triggered even if nothing found.
 		// 3. If the same callback passed to many different once chains, each should resolve - an unsubscribe from the same callback should not effect the state of the other resolving chains, if you do want to cancel them all early you should mutate the callback itself with a flag & check for it at top of callback
+		// once(cb): wait opt.wait ms (default 99) after the latest data, following links, then call
+		// cb(data, key) one time and unsubscribe (soul/key chains). once() with no cb returns a chain.
 		Gun.chain.once = function(cb, opt){ opt = opt || {}; // avoid rewriting
 			if(!cb){ return none(this,opt) }
 			var gun = this, cat = gun._, root = cat.root, data = cat.put, id = String.random(7), one, tmp;
@@ -1578,6 +1745,8 @@
 			return chain;
 		}
 
+		// Unsubscribe aggressively: remove this chain from its parent, clear listeners, asks and cached
+		// data (including root.graph for a soul chain), off() linked and child chains, emit 'off'.
 		Gun.chain.off = function(){
 			// make off more aggressive. Warning, it might backfire!
 			var gun = this, at = gun._, tmp;
@@ -1623,8 +1792,13 @@
 		var empty = {}, noop = function(){}, u;
 	})(USE, './on');
 
+	// ============================================================
+	// SECTION: map / LEX — iterate over a node's children and lexical key filters
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root'), next = Gun.chain.get.next;
+		// get({...}) with a LEX query: {'#': soul} gets that soul; otherwise return a child chain
+		// that only receives 'in' events whose key matches the query (String.match).
 		Gun.chain.get.next = function(gun, lex){ var tmp;
 			if(!Object.plain(lex)){ return (next||noop)(gun, lex) }
 			if(tmp = ((tmp = lex['#'])||'')['='] || tmp){ return gun.get(tmp) }
@@ -1637,6 +1811,9 @@
 			});
 			return tmp.$;
 		}
+		// map(): child chain (cached as cat.each) that links to every child node of this node, optionally
+		// filtered by a LEX. map(fn): experimental transform: fn's return value replaces each item
+		// (undefined skips it).
 		Gun.chain.map = function(cb, opt, t){
 			var gun = this, cat = gun._, lex, chain;
 			if(Object.plain(cb)){ lex = cb['.']? cb : {'.': cb}; cb = u }
@@ -1668,8 +1845,13 @@
 		var noop = function(){}, event = {stun: noop, off: noop}, u;
 	})(USE, './map');
 
+	// ============================================================
+	// SECTION: set — add items to an unordered set by linking them under their soul
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root');
+		// Nodes/links are linked as {soul: {"#": soul}}; plain objects are first put under a new uuid
+		// soul and then linked; gun chains are linked by their resolved soul. Returns the item chain.
 		Gun.chain.set = function(item, cb, opt){
 			var gun = this, root = gun.back(-1), soul, tmp;
 			cb = cb || function(){};
@@ -1692,9 +1874,15 @@
 		}
 	})(USE, './set');
 
+	// ============================================================
+	// SECTION: mesh (DAM) — peer networking: parse, dedup, route acks, batch, relay
+	// ============================================================
 	;USE(function(module){
 		USE('./shim');
 
+		// Transport-agnostic peer mesh. Transports call mesh.hi(peer) / mesh.hear(raw, peer) / mesh.bye(peer);
+		// the root's 'out' events are sent via mesh.say. opt.max limits message size, opt.pack sets
+		// the batch size, opt.puff the messages handled per turn and opt.gap the batching delay.
 		function Mesh(root){
 			var mesh = function(){};
 			var opt = root.opt || {};
@@ -1710,6 +1898,8 @@
 
 			var ST = +new Date, LT = ST;
 
+			// Raw input from a peer. Rejects oversized messages. A JSON array is a batch, handled
+			// opt.puff messages per turn. An object or JSON object string goes to hear.one.
 			var hear = mesh.hear = function(raw, peer){
 				if(!raw){ return }
 				if(opt.max <= raw.length){ return mesh.say({dam: '!', err: "Message too big!"}, peer) }
@@ -1751,6 +1941,9 @@
 					return;
 				}
 			}
+			// Handle one message: assign or keep its id, drop duplicates (also by ack+hash), record the
+			// peer it came from (msg._.via) and the peers it was already sent to ('><'). DAM control
+			// messages (msg.dam) go to mesh.hear[dam] handlers; everything else goes to root 'in'.
 			hear.one = function(msg, peer, S){ // S here is temporary! Undo.
 				var id, hash, tmp, ash, DBG;
 				if(msg.DBG){ msg.DBG = DBG = {DBG: msg.DBG} }
@@ -1815,6 +2008,10 @@
 					return tmp;
 				} function sorta(k){ this.to[k] = this.on[k] }
 
+				// Send a message. Acks carrying data are hashed first (mesh.hash). Acks go back to the peer the
+				// request came from (via dup); lost acks are dropped. Serializes once (meta.raw). With no peer,
+				// it broadcasts to all opt.peers 9 per turn. It skips a peer that just got it, sent it, or is
+				// listed in '><'. Sends the first message straight away, then batches until flush.
 				var say = mesh.say = function(msg, peer){ var tmp;
 					if((tmp = this) && (tmp = tmp.to) && tmp.next){ tmp.next(msg) } // compatible with middleware adapters.
 					if(!msg){ return false }
@@ -1885,6 +2082,9 @@
 				}
 				mesh.say.c = mesh.say.d = 0;
 				// TODO: this caused a out-of-memory crash!
+				// Serialize msg to JSON (cached in meta.raw), then call say again. Drops duplicate acks by hash,
+				// adds a '><' list of up to ~7 peers for broadcasts and lowers the ok['@'] hop count.
+				// If the put was already stringified it is spliced in rather than encoded again.
 				mesh.raw = function(msg, peer){ // TODO: Clean this up / delete it / move logic out!
 					if(!msg){ return '' }
 					var meta = (msg._) || {}, put, tmp;
@@ -1926,6 +2126,7 @@
 				}
 			}());
 
+			// Send any batched messages for this peer as one JSON array.
 			function flush(peer){
 				var tmp = peer.batch, t = 'string' == typeof tmp, l;
 				if(t){ tmp += ']' }// TODO: Prevent double JSON!
@@ -1952,6 +2153,8 @@
 			}}
 
 			mesh.near = 0;
+			// Peer connected (or opening): register it in opt.peers, do the DAM '?' pid handshake for
+			// peers without an id, emit root 'hi' on first connect and send any queued messages.
 			mesh.hi = function(peer){
 				var wire = peer.wire, tmp;
 				if(!wire){ mesh.wire((peer.length && {url: peer, id: peer}) || peer); return }
@@ -1982,6 +2185,8 @@
 				var tmp = +(new Date); tmp = (tmp - (peer.met||tmp));
 				mesh.bye.time = ((mesh.bye.time || tmp) + tmp) / 2;
 			}
+			// Built-in DAM control handlers: '!' logs a remote error, '?' exchanges peer ids (pid),
+			// 'mob' asks us to move to another peer (AXE overrides this).
 			mesh.hear['!'] = function(msg, peer){ opt.log('Error:', msg.err) }
 			mesh.hear['?'] = function(msg, peer){
 				if(msg.pid){
@@ -2019,6 +2224,8 @@
 				if(!(tmp = peer.url)){ return } gets[tmp] = true;
 				setTimeout(function(){ delete gets[tmp] },opt.lack || 9000);
 			});
+			// On a new connection, re-send GETs for every live subscription (root.next) so the new peer
+			// streams back current data (skipped when opt.super, i.e. relay servers).
 			root.on('hi', function(peer, tmp){ this.to.next(peer);
 				if(tmp = console.STAT){ tmp.peers = mesh.near }
 				mesh.fix && mesh.fix.sync && mesh.fix.sync(peer);
@@ -2041,6 +2248,9 @@
 
 	})(USE, './mesh');
 
+	// ============================================================
+	// SECTION: websocket — default WebSocket client transport, reconnect logic, mesh.fix resync
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root');
 		Gun.Mesh = USE('./mesh');
@@ -2057,6 +2267,10 @@
 			opt.WebSocket = websocket;
 
 			var mesh = opt.mesh = opt.mesh || Gun.Mesh(root);
+			// mesh.fix(soul, key, state, value, peer): called from ham() when a peer replies with an older
+			// state. It pushes our newer value back to that peer (once per peer/field/state).
+			// fix.say remembers outgoing GETs; fix.hear pushes our in-memory node when a peer replies
+			// not-found to one.
 			mesh.fix = mesh.fix || function(s, k, w, v, p, at){
 				if(!p || !p.url || u === v || 'number' !== typeof w || (at && !root.dup.s[at])){ return }
 				var dk = 'h|' + (p.id || p.url) + '|' + s + '|' + k + '|' + w;
@@ -2078,6 +2292,9 @@
 
 			var wired = mesh.wire || opt.wire;
 			mesh.wire = opt.wire = open;
+			// Open a WebSocket to peer.url (http->ws) and connect it to mesh.hi/hear/bye. On close or error,
+			// reconnect() retries every ~2s and counts down peer.retry. wake() reconnects when the page
+			// becomes visible, gains focus, comes back online or is restored from the back/forward cache.
 			function open(peer){ try{
 				if(!peer || !peer.url){ return wired && wired(peer) }
 				var url = peer.url.replace(/^http/, 'ws');
@@ -2133,11 +2350,18 @@
 		var noop = function(){}, u;
 	})(USE, './websocket');
 
+	// ============================================================
+	// SECTION: localStorage — default browser persistence adapter
+	// ============================================================
 	;USE(function(module){
 		var Gun = USE('./root');
 
 		var noop = function(){}, no = Object.create(null), cache = Object.create(null), has = Object.prototype.hasOwnProperty, u;
 
+		// Loads the whole store from localStorage[opt.prefix] into `disk`. 'get' replies from disk via
+		// Gun.on.get.ack. 'put' merges fields into disk (only for souls with live subscriptions) and
+		// writes the store after a delay that grows with its size. Its acks use ok: 0 because
+		// localStorage is not reliable. Writes stop with an error ack near the ~5MB limit.
 		Gun.on('create', function lg(root){
 			this.to.next(root);
 			var opt = root.opt, graph = root.graph, acks = [], disk, to, size, stop, lS, tmp;
@@ -2211,6 +2435,9 @@
 
 }());
 
+// ============================================================
+// SECTION: deprecated shims — module-local Type.fn/bi/num/text/list/obj/val/graph + Node/Val helpers (each warns via DEP)
+// ============================================================
 /* BELOW IS TEMPORARY FOR OLD INTERNAL COMPATIBILITY, THEY ARE IMMEDIATELY DEPRECATED AND WILL BE REMOVED IN NEXT VERSION */
 ;(function(){
 	var u;

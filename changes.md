@@ -24,6 +24,9 @@ Environment: node v26.15.1, npm 11.21.3, deps installed fresh (`npm install`, 11
    (`npm run unbuild`) and `sea.js` into `sea/*.js` (`npm run unbuildSea`). `gun.min.js` is
    uglify output. Therefore: **edit `gun.js` / `sea.js` / `lib/*.js` only; never hand-edit
    `src/`, `sea/` (generated), or `gun.min.js`.** Regenerate after source edits.
+   Note: `src/book.js` IS consumed at runtime by root `rad.js` + `test/rad/book.html`, so
+   `src/` cannot be deleted — but nothing else loads it (browser.js/axe.js/nts.js/lib/server.js
+   all load `gun.js` directly).
 2. `lib/` files are the **published npm API surface** (package.json has no `files` field).
    Users `require('gun/lib/rs3')` etc. In-repo-unreferenced ≠ dead for adapters/plugins.
    Deletion restricted to: broken modules, clearly-experimental internals, zero-mention files.
@@ -117,12 +120,79 @@ each verified broken or scratch):**
 
 ## Phase 3 — readability & modernization (source-of-truth files, test-gated)
 
- TBD
+### Batch 3 (2026-12-24) — 3 dead plugins deleted, list.js cleaned, README modernized
+
+**Deleted: `lib/not.js` (16 lines) — broken stub, zero refs.**
+- Defined `Gun.chain.not`; nothing in the repo requires or loads it (word-boundary grep
+  over js/html/json — no script tags in any test page either).
+- Code is broken beyond use: `this.get(ought, {not: cb})` passes a *function* where a
+  graph key is expected; the only success path evaluates a bare `need.to.implement;`
+  → `ReferenceError`; its bug-report link points at gitter.im (Gitter is defunct).
+- The only `.not()` tests (`describe('some nots')`, test/common.js:5786) sit behind the
+  author's `return;` guard (see finding below) and target an older internal API.
+
+**Deleted: `lib/evict.js` (64 lines) — dead no-op, zero refs.**
+- Nothing requires it; `lib/server.js:24` has `//require('./evict');` commented out.
+- Its memory-eviction wiring is commented out by the author; the soul tracking it does
+  (`gun._.evict.*`) has zero readers anywhere in the repo.
+- `lib/radisk.js`'s internal `evict()` is unrelated (its own local function).
+
+**Deleted: `lib/super.js` (37 lines) — dead, zero refs.**
+- `Gun.subs` / super-peer subscription tracking has zero references anywhere (the `.subs`
+  hits in gun.js:1498, src/on.js:10, lib/promise.js:31 are unrelated event-object props).
+- Not loaded by core; contains empty if/else branches; no-op in browsers (`if(Gun.window){ return }`).
+
+**Cleaned: `lib/list.js`.**
+- Removed the trailing dead test IIFE (unreachable scratch beginning with `return;`).
+- Removed stray debug `console.log("last is", val)` inside `gun.last` (author debug leftover,
+  not functionality).
+- File KEPT: `Gun.chain.list` is a working published plugin — unlike the three above,
+  deleting it would break anyone who requires it, and it is not broken.
+
+**Docs: README.md modernized (commits c2e187d content + a205607 line-endings).**
+- Grammar fix; invalid HTML attr `vlign` → `valign` (6 occurrences).
+- Replaced the ~3,000-char single-line contributor shoutout (which the file itself admits
+  is "infinitely old & way out of date") with a concise thanks + links to the maintained
+  wiki/contributors pages. Drafted by Claude Code, reviewed line-by-line.
+- Testing section updated: mocha is a devDependency (`npx mocha --exit` / `npm test`),
+  DB-clear command corrected to `rm -rf radata data.json radatatest`.
+- Defunct Zeet.co deploy subsection removed (service rebranded to Vercel in 2016).
+- CRLF → LF normalization (README was the only tracked text file with CRLF; committed
+  separately as a purely mechanical change).
+
+**Finding (documented, deliberately NOT actioned): ~half of test/common.js is author-disabled.**
+- The file contains ~340 `it()` blocks, but a full run registers only ~193
+  (182 passing + 11 pending for common.js alone).
+- Cause — author `return;` guards at describe-body level:
+  - Lines 763 / 875 / 902: `describe('ify'/'Schedule'/'Union')` return immediately after
+    printing "TODO: BUG! Upgrade ... tests to new internal API!".
+  - Line 4521 (inside `describe('API')`): stops registration of everything after it —
+    including `describe('some nots')` (5786), `random` (6116), `prototype crash` (6451),
+    `map able` (6552). Verified: `mocha -g "some nots"` matches 0 tests.
+  - Lines 4610, 4792, 4825, 4875, 7307-7309: further guards inside the API body.
+  - Line 8607: `describe('Streams')` returns with the same TODO message.
+- **Hazard:** behind the guards at 4792/4825 sit `it.only(...)` tests — if anyone removes
+  a `return;` without auditing, mocha would collapse the whole suite to a single test.
+- `describe('talk to live server tests')` (4184-4200) is block-commented out (it hits a
+  live heroku server).
+- Re-enabling these tests means rewriting them against the current internal API — a
+  behavior-changing project of its own, out of scope for this behavior-preserving pass.
+  Documented here so future work knows the suite's true coverage boundary.
+
+**Post-batch tests (clean DB each run):**
+- `npx mocha --exit` → **183 passing, 11 pending, 0 failing** (baseline)
+- `npx mocha --exit test/rad/migrate.js` → **31 passing** (baseline)
+- `npx mocha --exit test/sea/sea.js` → **42 passing, 1 pending** (baseline)
 
 ## Phase 4 — documentation cleanup
 
- TBD
+README.md was modernized under Phase 3 / Batch 3. Remaining doc surfaces (types/*.d.ts,
+examples/) audited or deferred as noted inline. TBD
 
 ## Test results after each batch
 
- TBD (append: batch / command / result)
+| Batch | Command | Result |
+|---|---|---|
+| 1 | `npx mocha --exit` / sea / migrate | 183-11-0 / 42-1-0 / 31-0-0 (baseline) |
+| 2 | `npx mocha --exit` / migrate / sea | 183-11-0 / 31-0 / 42-1-0 (baseline) |
+| 3 | `npx mocha --exit` / migrate / sea | 183-11-0 / 31-0 / 42-1-0 (baseline) |

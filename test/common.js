@@ -46,29 +46,6 @@ describe('Gun', function(){
         indexedDB.deleteDatabase('radatatest').onsuccess = function(e){ done() }
     });
 		var u;
-		/* // causes logger to no longer log.
-		it('verbose console.log debugging', function(done) {
-
-			var gun = Gun();
-			var log = root.console.log, counter = 1;
-			root.console.log = function(a,b,c){
-				--counter;
-				//log(a,b,c);
-			}
-			Gun.log.verbose = true;
-			gun.put('bar', function(err, yay){ // intentionally trigger an error that will get logged.
-				expect(counter).to.be(0);
-
-				Gun.log.verbose = false;
-				gun.put('bar', function(err, yay){ // intentionally trigger an error that will get logged.
-					expect(counter).to.be(0);
-
-					root.console.log = log;
-					done();
-				});
-			});
-		} );
-		*/
 
 		describe('YSON', function(){
 			it('parse', function(){
@@ -334,22 +311,6 @@ describe('Gun', function(){
 			});
 		});
 		describe('Functions', function(){
-			/*
-			it.skip('sum',function(done){ // deprecate?
-				var obj = {a:2, b:2, c:3, d: 9};
-				Gun.obj.map(obj, function(num, key){
-					setTimeout(this.add(function(){
-						this.done(null, num * num);
-					}, key), parseInt((""+Math.random()).substring(2,5)));
-				}, Gun.fn.sum(function(err, val){
-					expect(val.a).to.eql(4);
-					expect(val.b).to.eql(4);
-					expect(val.c).to.eql(9);
-					expect(val.d).to.eql(81);
-					done();
-				}));
-			});
-			*/
 		});
 		describe('On', function(){
 			it('subscribe', function(done){
@@ -1225,14 +1186,6 @@ describe('Gun', function(){
 	describe('API', function(){
 		var gopt = {wire:{put:function(n,cb){cb()},get:function(k,cb){cb()}}};
 		if(Gun.window && location.search){
-			/*console.log("LOCALHOST PEER MUST BE ON!");
-			var peer = {url: 'http://localhost:8765/gun'};
-			Gun.on('opt', function(root){
-				if(root.opt.test_no_peer){ return this.to.next(root) }
-				root.opt.peers = root.opt.peers || {};
-				root.opt.peers['http://localhost:8765/gun'] = peer;
-				this.to.next(root);
-			});*/
 		}
 		var goff = Gun();
 		Gun.statedisk = function(o,s,cb){
@@ -2903,29 +2856,6 @@ describe('Gun', function(){
 			}, 25);
 		});
 
-		/*it('get recursive map', function(done){
-			var teams = {red: {}, blue: {}};
-			var alice = {age: 27, name: "Alice"};
-			var bob = {age: 29, name: "Bob"};
-			alice.spouse = bob;
-			bob.spouse = alice;
-			var carl = {age: 31, name: "Carl"};
-			teams.blue.alice = alice;
-			teams.blue.carl = carl;
-			teams.red.bob = bob;
-			teams.red.carl = carl;
-			console.only.i=1;console.log("===============");
-			Gun.statedisk(teams, 'gerema', function(ack){
-				console.log("VVVVVVVVVVVVVVVVVVV", ack);
-				setTimeout(function(){
-
-				gun.get('gerema').map().map().get('spouse').on(function(data){
-					console.only(2,'hi', data);
-					console.only(1,'hi', data);
-						console.log("*****************", data);return;
-				});
-			},500);});
-		});*/
 
 		it('get node after recursive field', function(done){
 			var bob = {age: 29, name: "Bob!"};
@@ -4181,40 +4111,9 @@ describe('Gun', function(){
 			})
 		});
 
-		/*describe('talk to live server tests', function(){
-			this.timeout(1000 * 9);
-			it.only('Second once on undefined should call', function(done){ // this test is passing when it fails by hand?
-				var gun = Gun('https://gunjs.herokuapp.com/gun');
-				gun.get('~@O8H2BJa4pNfecWamWN7efd888Pg1@hackernoon').once(function(data){
-					console.log(1, data);
-					expect(data).to.not.be.ok();
-					setTimeout(function(){
-						gun.get('~@O8H2BJa4pNfecWamWN7efd888Pg1@hackernoon').once(function(data){
-							console.log(2, data);
-							expect(data).to.not.be.ok();
-							done();
-						});
-					}, 3000);
-				});
-			});
-		});*/
 		it('Nested listener should be called', function(done){
 			
 			var gun = Gun();
-			/*
-			var app = gun.get('nl/app').get('bar');
-
-			app.on(function(d){
-				console.log("!!", d);
-			})
-
-			app.put({wat: 1});
-
-			console.debug.i=1;console.log("------------");
-			console.log(gun._.now);
-			app.put({a: {b:2}});
-			console.log('_______________________');
-			return;*/
 
 			var app = gun.get('nl/app');
 			var node = app.get('watcher/1').put({"stats":{"num":3},"name":"trex"});
@@ -4271,69 +4170,6 @@ describe('Gun', function(){
 				},100);
 			},100);
 		});
-		/*it.skip('Memory management', function(done){
-			this.timeout(9999999);
-			var gun = Gun(), c = 100000, big = "big";
-			while(--c){big += "big"}
-			c = 0;
-			setInterval(function(){
-				var key = Gun.text.random(5);
-				gun.get(key).put({data: big});
-				setTimeout(function(){
-					gun.get(key).off();
-				},10);
-				if(typeof process === 'undefined'){ return }
-				var mem = process.memoryUsage();
-				console.log(((mem.heapUsed / mem.heapTotal) * 100).toFixed(0) + '% memory');
-				console.log(Object.keys(gun._.graph).length, 'item in memory graph:', Object.keys(gun._.graph));
-			},25);
-		});
-
-		it('Custom extensions are chainable', function(done){
-			Gun.chain.filter = function(filter){
-			  var chain = this.chain();
-			  var context = this;
-			  var _tags;
-			  context.once(function(obj, key){
-			    if(!obj.tags){
-			      console.warn('Not tagged to anything!');
-			      context._.valid = false;
-			      chain._.on('in', {get: key, $: this});
-			      return false;
-			    } else { 
-			     _tags = Gun.obj.ify(obj.tags);
-			      if(Array.isArray(filter)){
-			        context._.valid = filter.every(function(f){ return ( _tags[f] && _tags[f]==1) });
-			        if(context._.valid){
-			          chain._.on('in', {get: key, put: obj, $: this});
-			          return context;
-			        } else {
-			          console.log("that was wrong");
-			          chain._.on('in', {get: key, put: undefined, $: this});
-			        }
-			        return false;
-			      } else {
-			        console.warn('filter should be an Array');
-			        return false;
-			      }
-			    }
-			  });
-			  return chain;
-			}
-
-			var gun = Gun();
-
-			var fake1 = gun.get('fake1').put({name:'faker1',tags:JSON.stringify({a:1,b:0,c:1})});
-			var fake2 = gun.get('fake2').put({name:'faker2',tags:JSON.stringify({a:1,b:1,c:1})});
-			var list = gun.get('list');
-			list.set(fake1);
-			list.set(fake2);
-
-			gun.get('fake1')//.map()
-			      .filter(['a','b'])  // Gun.chain.filter = function(tags){ .... }
-			      .get(function(no){console.log("NO!", no)})
-			      .once(function(yes){console.log("YES!", yes)})
-		}); */
 
 		it('Check that events are called with multiple instances', function(done){
 			var gunA = Gun( { file : "A.json" } );
@@ -4431,22 +4267,6 @@ describe('Gun', function(){
 			}, 100);
 		});
 
-		/*it.only('Make sure circular contexts are not copied', function(done){
-			//let's define an appropriate deep default database...
-			var dfltSansUsers = { 1: { name : "org1", sites : { 1: {name : "site1"} } } };
-
-			var alice =  {name: "alice" }
-
-			var gun = Gun();
-
-			var root = gun.get( "root" );
-			root.put( dfltSansUsers );
-
-			var alice = gun.get( "alice" ).put( { name: "alice" } );
-			console.log( "Failed after this" );
-			root.get("1").get("sites").get("1").get("users" ).put( { 1: alice } );
-			console.log( "Failed before this" );
-		});*/
 
 		it('get any any none', function(done){
 			gun.get('full/none').get(function(at, ev){
@@ -6638,63 +6458,6 @@ describe('Gun', function(){
 			}, 100);
 		});
 
-		/* // CHANGELOG: API 0.3 BREAKING CHANGE, .set has been deprecated!
-		it('set', function(done){
-			done.c = 0;
-			var u, gun = Gun();
-			gun.get('set').set().set().once(function(val){
-				var keynode = gun.__.graph['set'];
-				expect(Gun.node.soul.ify(keynode, '.')).to.be.ok();
-				Gun.is.node(keynode, function(rel, soul){
-					rel = gun.__.by(soul).node;
-					expect(Gun.obj.empty(rel, Gun._.meta)).to.be.ok();
-				});
-				done.c += 1;
-				setTimeout(function(){
-					expect(done.c).to.be(1);
-					done()
-				},10);
-			});
-		});
-
-		it('root set', function(done){
-			var gun = Gun().set();
-			gun.on(function(val, field){
-				expect(Gun.obj.empty(val, Gun._.meta)).to.be.ok();
-				if(done.c){return} done(); done.c = 1;
-			});
-		});
-
-		// TODO: BUG! We need 2 more tests... without .set()... and multiple paths on the same node.
-		it('set multiple', function(done){ // kinda related to flip flop?
-			var gun = Gun().get('sets').set(), i = 0;
-			gun.once(function(val){
-				console.log("TEST 1", val);
-				expect(Gun.obj.empty(val, Gun._.meta)).to.be.ok();
-				expect(Gun.node.soul(val)).to.be('sets');
-				var keynode = gun.__.graph['sets'];
-				expect(Gun.obj.empty(keynode, Gun._.meta)).to.not.be.ok();
-			});
-			gun.set(1); //.set(2).set(3).set(4); // if you set an object you'd have to do a `.back`
-			gun.map(function(val, field){
-			//gun.map().once(function(val, field){ // TODO: SEAN! DON'T LET ME FORGET!
-				console.log("\n TEST 2+", field, val);
-				return;
-				i += 1;
-				expect(val).to.be(i);
-				if(i % 4 === 0){
-					setTimeout(function(){
-						done.i = 0;
-						Gun.obj.map(gun.__.graph, function(){ done.i++ });
-						expect(done.i).to.be(1); // make sure there isn't double.
-						Gun.log.verbose = false;
-						done()
-					},10);
-				}
-			});
-			gun.set(2);
-		});
-		*/
 
 		it('val should not print relation', function(done){ // #132
 			var users = Gun().get('example').path('users');
@@ -7614,14 +7377,6 @@ describe('Gun', function(){
 				}
 				return new Date().getTime() - now;
 			}
-			/*
-			put(1);
-			put(2);
-			put(10);
-			put(50);
-			put(100);
-			put(1000);
-			put(5000);*/
 			put(1000, true);
 
 			var gun2 = Gun();
@@ -7661,188 +7416,6 @@ describe('Gun', function(){
 				Gun.time.now();
 			}
 		});
-		/* // TODO: These tests should be deleted.
-		it("test timeout", function(done){ return done();
-			var i = 1000, start = Date.now();
-			while(i--){
-				setTimeout(function(){
-					console.log("ended in", (Date.now() - start)/1000);
-				},0);
-			}
-			return;
-				Gun.schedule(start, function(){
-					console.log("ended in", (Date.now() - start)/1000);
-				});
-				setImmediate(function(){
-					console.log("ended in", (Date.now() - start)/1000);
-				});
-				process.nextTick(function(){
-					console.log("ended in", (Date.now() - start)/1000);
-				});
-		});
-		it("test assignment", function(done){
-			var env = {graph: {}};
-			function speed(other){
-				var i = 10000;
-				while(i--){
-					var $ = {soul: Gun.text.random()};
-					var at = {node: {_: {}}};
-					var obj = {
-						deeply: {
-							nested: 'lol'
-						}
-					}
-					env.graph[at.node._['#'] = at.soul = $.soul] = at.node
-				}
-			}
-			var start = Date.now();
-			speed();
-			console.log('wat', (Date.now() - start)/1000);
-		});
-		it("test fn call", function(done){
-			function speed(i, cb){
-				var r = 0;
-				while(i--){
-					if(cb){
-						cb(i);
-					} else {
-						r += i;
-					}
-				}
-			}
-			var start = Date.now();
-			speed(100000000);
-			console.log('no fn', (Date.now() - start)/1000);
-			var start = Date.now(), r = 0;
-			speed(100000000, function(i){ r += i });
-			console.log('w/ fn', (Date.now() - start)/1000);
-			var start = Date.now(), r = 0;
-			function foo(i){ r += i }
-			speed(100000000, foo);
-			console.log('w/ named fn', (Date.now() - start)/1000);
-		});
-		it("gun put recursive path slowdown MUTANT TEST", function(done){
-			this.timeout(30000);
-
-			Gun.chain.put = function(val, cb, opt){
-				var gun = this.chain(), obj;
-				var drift = Gun.time.now(), call = {};
-				cb = cb || function(){};
-				gun._.at('soul').event(
-				//(
-				function($){
-					var chain = $.$ || gun;
-					var ctx = {}, obj = val, $ = Gun.obj.copy($);
-					var hash = $.field? $.soul + $.field : ($.from? $.from + ($.at || '') : $.soul);
-					if(call[hash]){ return }
-					gun.__.meta($.soul).put = true;
-					call[hash] = true;
-					if(Gun.is.once(obj)){
-						if($.from && $.at){
-							$.soul = $.from;
-							$.field = $.at;
-						} // no else!
-						if(!$.field){
-							return cb.call(gun, {err: Gun.log("No field exists for " + (typeof obj) + "!")});
-						} else
-						if(gun.__.graph[$.soul]){
-							ctx.tmp = {};
-							ctx.tmp[ctx.field = $.field] = obj;
-							obj = ctx.tmp;
-						} else {
-							return cb.call(gun, {err: Gun.log("No node exists to put " + (typeof obj) + " in!")});
-						}
-					}
-					if(Gun.obj.is(obj)){
-						if($.field && !ctx.field){
-							ctx.tmp = {};
-							ctx.tmp[ctx.field = $.field] = obj;
-							obj = ctx.tmp;
-						}
-						Gun.ify(obj || val, function(env, cb){
-							var at;
-							if(!env || !(at = env.at) || !env.at.node){ return }
-							if(!at.node._){
-								at.node._ = {};
-							}
-							if(!Gun.node.soul(at.node)){
-								if(obj === at.obj){
-									env.graph[at.node._['#'] = at.soul = $.soul] = at.node;
-									cb(at, at.soul);
-								} else {
-									function path(err, data){
-										if(at.soul){ return }
-										at.soul = Gun.node.soul(data) || Gun.node.soul(at.obj) || Gun.roulette.call(gun); // TODO: refactor Gun.roulette!
-										env.graph[at.node._['#'] = at.soul] = at.node;
-							//var start = performance.now();
-										cb(at, at.soul);
-							//first = performance.now() - start;(first > .05) && console.log('here');
-									};
-									($.empty && !$.field)? path() : chain.back().path(at.path || [], path, {once: true, end: true}); // TODO: clean this up.
-								}
-								//var diff1 = (first - start), diff2 = (second - first), diff3 = (third - second);
-								//(diff1 || diff2 || diff3) && console.log(diff1, '    ', diff2,  '    ', diff3);
-							}
-							if(!at.node._[Gun._.state]){
-								at.node._[Gun._.state] = {};
-							}
-							if(!at.field){ return }
-							at.node._[Gun._.state][at.field] = drift;
-						})(function(err, ify){
-							//console.log("chain.put PUT <----", ify.graph, '\n');
-							if(err || ify.err){ return cb.call(gun, err || ify.err) }
-							if(err = Gun.union(gun, ify.graph).err){ return cb.call(gun, err) }
-							if($.from = Gun.val.link.is(ify.root[$.field])){ $.soul = $.from; $.field = null }
-							Gun.obj.map(ify.graph, function(node, soul){ Gun.union(gun, Gun.union.pseudo(soul)) });
-							gun._.at('soul').emit({soul: $.soul, field: $.field, key: $.key, PUT: 'SOUL', WAS: 'ON'}); // WAS ON
-							//return cb(null, true);
-							if(Gun.fn.is(ctx.hook = gun.__.opt.hooks.put)){
-								ctx.hook(ify.graph, function(err, data){ // now iterate through those nodes to a persistence layer and get a callback once all are saved
-									if(err){ return cb.call(gun, err) }
-									return cb.call(gun, null, data);
-								}, opt);
-							} else {
-								//console.Log("Warning! You have no persistence layer to save to!");
-								cb.call(gun, null); // This is in memory success, hardly "success" at all.
-							}
-						});
-					}
-				})
-				gun._.at('soul').emit({soul: Gun.roulette.call(gun), field: null, empty: true});
-				return gun;
-			}
-
-			var gun = Gun(); //.get('bug').put({});
-			gun.__.opt.hooks.put = null;
-			function put(num, t) {
-				var now = new Date().getTime();
-				var cb;
-				for (var i = 1; i <= num; i++) {
-					if (i === num) {
-						cb = function (err, ok) {
-							console.log(num + 'MUTANT ops: ' + (new Date().getTime() - now)/1000 + 's');
-							t && done();
-						}
-					}
-					gun.put({   //hello: 'world'}, cb);
-						deeply: {
-							nested: i
-						}
-					}, cb);
-				}
-				return new Date().getTime() - now;
-			}
-
-			//put(1, true);
-			//put(2);
-			//put(10);
-			//put(50);
-			//put(100);
-			//put(1000);
-			//put(5000);
-			put(10000, true);
-		});
-		*/
 		it("gun get empty set, path not -> this put", function(done){ // Issue #99 #101, bug in survey and trace game.
 			var test = {c: 0}, u;
 			var gun = Gun();
@@ -7855,10 +7428,6 @@ describe('Gun', function(){
 				expect(val.a).to.be('b');
 				var meid = Gun.node.soul(val);
 				var self = this;
-				/*
-				expect(self === game).to.not.be.ok();
-				expect(self === me).to.be.ok();
-				*/
 				if(done.c){ return } done(); done.c = 1;
 			});
 			setTimeout(function(){
@@ -8096,69 +7665,6 @@ describe('Gun', function(){
 				chat.path(msg.when + '_' + Gun.text.random(4)).put(msg);
 			},100);
 		});
-		/* // This test didn't work for what I was wanting to test :(, will either remove it or modify it if I think of a clever solution to test what I want to test.
-		it("simulate json app", function(done){
-			var peers = {};
-			peers.server = Gun();
-			function wipeServer(){
-				peers.server = Gun();
-			}
-			var gopt = {wire:{
-				put: function(graph, cb){
-					Gun.union(peers.server, graph);
-					cb(null);
-				}
-				,get: function(lex, cb){
-					setTimeout(function(){
-						var soul = lex['#'];
-						if(peers.localStorage){
-							var g = peers.localStorage;
-							console.log("VIA LOCALSTORAGE!", lex, g[soul]);
-							if(g[soul]){
-								var n = g[soul];
-								cb(null, n);
-								cb(null, Gun.is.node.ify({}, soul));
-								cb(null, {});
-							}
-						}
-						setTimeout(function(){
-							var graph = peers.server.__.graph;
-							console.log("VIA the SERVER!!", lex, graph[soul]);
-							if(!graph[soul]){
-								cb(null);
-								cb(null, {});
-								return;
-							}
-							var node = graph[soul];
-							cb(null, node);
-							cb(null, Gun.is.node.ify({}, soul));
-							cb(null, {});
-						},5);
-					},5);
-				}
-			}}
-			peers.g = Gun(gopt);
-			function reload(){
-				peers.localStorage = Gun.obj.copy(peers.g.__.graph);
-				peers.g2 = Gun(gopt);
-			}
-			var ref = peers.g.get('example/json/data/test');
-			setTimeout(function(){
-				ref.path('hello').put("value");
-				setTimeout(function(){
-					wipeServer();
-					reload();
-					setTimeout(function(){
-						Gun.log.debug = 1; console.log("~~~~~~~~~~~~~~~~~~~");
-						var ref = peers.g2.get('example/json/data/test');
-						ref.on(function(data){
-							console.log("on!", data);
-						});
-					},100);
-				},100);
-			},100);
-		});
-		*/
 		it("simulate chat app", function(done){
 			var server = Gun();
 			var gopt = {wire:{
@@ -8404,12 +7910,7 @@ describe('Gun', function(){
 					item1: {
 						10: Gun.obj.copy(obj)
 					}
-				}/*,
-				group2: {
-					item2: {
-						10: Gun.obj.copy(obj)
-					}
-				}*/
+				}
 			}
 
 			var gun = Gun();

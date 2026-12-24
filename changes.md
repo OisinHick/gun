@@ -330,6 +330,46 @@ present after the prune.
 **Post-batch verification:** full suite **183 passing / 11 pending / 0 failing**
 (unchanged — nothing in `test/` requires the pruned files).
 
+### Batch 7 (2026-12-24) — test/common.js dead-comment-block cleanup
+
+`test/common.js` (8,793 lines) held 33 `/* */` blocks. Every one was
+classified before touching anything (parser inventory + manual reads):
+
+- **Kept** 11 single-line inline comments inside active code (removing them
+  would modify code lines), 2 inline multi-line comments inside active
+  statements (6794-6796, 6801-6803), and 5 descriptive/design notes
+  ("Biggest challenges so far", JSON graph sketch, cache-reasoning notes,
+  chain-architecture notes, Depp API sample trace).
+- **Deleted 13 disabled/dead blocks (~494 lines)** plus one in-line comment
+  strip on an active `}` line:
+
+| Lines | Content |
+|---|---|
+| 49-71 | disabled 'verbose console.log debugging' test |
+| 337-352 | disabled `it.skip('sum')` |
+| 1228-1235 | disabled localhost-peer setup |
+| 2906-2928 | disabled 'get recursive map' test |
+| 4184-4200 | disabled 'talk to live server' test (defunct heroku URLs) |
+| 4204-4217 | commented-out scratch (`nl/app` debugging) |
+| 4274-4336 | disabled 'Memory management' test |
+| 4434-4449 | disabled 'circular contexts are not copied' test |
+| 6641-6697 | disabled deprecated `.set` test ("API 0.3 BREAKING CHANGE") |
+| 7617-7624 | commented-out `put()` scratch |
+| 7664-7845 | **182 lines — author's own note: "TODO: These tests should be deleted."** |
+| 7858-7861 | commented-out assertions inside an active test |
+| 8099-8161 | disabled 'simulate json app' ("This test didn't work...") |
+| 8407-8412 | `}/*,` → `}` on 8407 + deleted commented-out `group2` fixture |
+
+**Investigated, kept as intentional author markers:** `describe('Streams')`
+(now ~line 8106) is deliberately disabled at the top by the author —
+`console.log("TODO: BUG! Upgrade UNION tests to new internal API!");
+return;`. That guard is the "stray `return;`" flagged in earlier notes (it
+is at ~8607, not 1225). Kept — it documents a known TODO.
+
+**Result:** 8,793 → 8,294 lines. **Verification:** `node --check`, full
+suite **183/11/0 unchanged** (common.js is the harness itself — the suite
+is the gate). Pre-edit backup: `/workspace/.scratch/common.js.bak`.
+
 ## Phase 4 — documentation cleanup
 
 README.md was modernized under Phase 3 / Batch 3. Remaining doc surfaces (types/*.d.ts,

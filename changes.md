@@ -220,6 +220,25 @@ alarm — the `../lib/file` require is commented out; real requires use correct
 tests (chain plugins, env, stats, multicast, and the full `lib/server.js`
 require graph); full suite **183 passing, 11 pending, 0 failing** (baseline).
 
+### Held-out opt-in plugins — audit result (2026-12-24): ALL KEPT
+
+The previously held-out "possible dead code" set was audited; every file is
+either functional public API or an intentional marker:
+
+| File | Verdict | Evidence |
+|---|---|---|
+| `lib/erase.js` (28 ln) | KEEP — functional plugin | `root.on('put')` handler that erases null-valued entries from the graph; opt-in via `require('gun/lib/erase')`; zero internal refs but a real public API surface |
+| `lib/forget.js` (20 ln) | KEEP — functional plugin | history-forgetting via `opt.forget`; same opt-in pattern |
+| `lib/mix.js` (16 ln) | KEEP — functional plugin | overrides `Gun.state.node` with `Gun.HAM` merge logic; opt-in |
+| `lib/book.js` (1 ln) | KEEP — intentional tombstone | prints "Officially moved to gun.js core, use gun/src/book.js on own." — a migration marker, not dead code; `src/book.js` (9.2 KB) is the real implementation, required by `src/index.js` |
+| `kit/web.js` + `kit/web.css` (36 KB) | KEEP (held) | author's browser dev kit (mobile console view, ears); ZERO references anywhere in repo/docs — but external pages could hotlink from the gun repo; deletion is the user's call |
+| `test/rad/book.js` + `book.html` | KEEP — live manual browser test pair | `book.html` loads `src/book.js` (which sets `setTimeout.Book`) + root `rad.js`; `book.js` uses `setTimeout.Book` in browser — the `lib/book` tombstone require is a Node-only fallback that never fires on that page; not run by any Node runner (by design) |
+
+**Docs/types consistency check:** no references to ANY module deleted in
+batches 1–3 (`lib/not`, `lib/evict`, `lib/super`, `lib/ipfs`, `lib/match`, …)
+in `types/`, `*.d.ts`, `README.md`, `AGENTS.md`, or `test/mocha.html` —
+deletions left no dangling doc references.
+
 ## Phase 4 — documentation cleanup
 
 README.md was modernized under Phase 3 / Batch 3. Remaining doc surfaces (types/*.d.ts,

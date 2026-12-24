@@ -239,6 +239,97 @@ batches 1–3 (`lib/not`, `lib/evict`, `lib/super`, `lib/ipfs`, `lib/match`, …
 in `types/`, `*.d.ts`, `README.md`, `AGENTS.md`, or `test/mocha.html` —
 deletions left no dangling doc references.
 
+### gun.js comment pass (commit 2f750d3)
+
+Claude Code comments-only pass over `gun.js` (2,649 → 2,876 lines): file
+header explaining module structure / chain API / HAM merge / mesh/DAM /
+entry points / the `onto` middleware convention; section dividers for all
+19 internal modules; function-level comments on the CRDT core (`ham`/`put`/
+`fire`/`back`), chain in/out handlers, get/put/set internals, mesh routing,
+websocket reconnect and the localStorage adapter.
+
+**Acceptance gate verified:** `git diff --numstat gun.js` = **227 added /
+0 deleted** (zero code lines touched), `node --check` OK, full suite
+183/11/0 baseline. Two comments corrected during hand-review (header +
+shims divider claimed `Gun.*` helpers; the section actually defines
+module-local `Type.*`/`Node`/`Val`/`Graph`).
+
+### Latent-issue investigations (found during the comment review)
+
+1. **Dangling `Gun.obj` / `Gun.text` references — DOCUMENTED, DEFERRED.**
+   The chain `output()` LEX-get branch (gun.js ~line 1042) calls
+   `Gun.obj.map` / `Gun.obj.empty` / `Gun.text.match`, and `lib/mix.js`
+   calls `Gun.obj.copy` — but nothing in the repo ever assigns `Gun.obj` or
+   `Gun.text`. Root cause: the deprecated-shims section that defines
+   `Type.obj`/`Type.text` is guarded by `if(''+u == typeof Gun){ return }`
+   and `Gun` is not a module-level identifier in Node (each USE section
+   declares its own local `var Gun = USE('./root')`), so **the whole shim
+   section is a no-op in Node** — it only runs in browsers where
+   `window.Gun` is global. The identical dangling calls exist on master
+   (gun.js:927-928 there) — pre-existing, NOT a batch-1 regression (the
+   deleted `lib/match.js` was a standalone export, never required by
+   anything). A repro attempt (`g.get('chat').get({'~':'b'}).once(...)`)
+   did NOT reach the branch — reachability via the public API is
+   unproven. A trial fix (re-export `Gun.obj`/`Gun.text` at the section
+   end) was REVERTED: it is a no-op in both environments (unreachable in
+   Node; `Type` *is* `Gun` in browsers) and real fixes need hot-path
+   surgery on a zero-coverage branch. Deferred as a design decision.
+2. **`lib/server.js` `opt.super`/`opt.faith` defaulting — UNDERSTOOD, LEFT
+   UNTOUCHED.** `var u` (server.js:4) is never assigned, so
+   `if(u === root.opt.super)` is `undefined === undefined` → true when the
+   option is absent → **the server defaults `opt.super` and `opt.faith` to
+   true via an accidental path**. Fragile but load-bearing (removing it
+   changes server behavior); documented, not touched.
+3. **`node -e "const Gun = require('./gun')"` throws — NOT A BUG.** A
+   top-level `const Gun` in a `node -e` script (script context = global
+   lexical scope) is in TDZ while `require()` runs; gun.js's module-level
+   shim IIFE does `typeof Gun`, which hits the TDZ binding and throws
+   "Gun is not defined". Real consumers are unaffected (CommonJS/ESM
+   module-scoped `const`/`var` never enter the global lexical env). No
+   action; noted because it masquerades as a load failure.
+
+### Batch 6 (2026-12-24) — examples/ prune (Claude Code audit + hand verification)
+
+Read-only Claude Code audit over all of `examples/` (239 files), then every
+candidate hand-verified (content, references inside+outside examples/, git
+tracking) before deletion.
+
+**Deleted (12 tracked entries):**
+
+| File | Reason |
+|---|---|
+| `examples/Main.js` | Broken orphan: 33 ES imports from `./iris/js/...` but `examples/iris` is a **broken symlink** to `node_modules/iris-messenger/src` (not installed). Zero references |
+| `examples/iris` | Broken symlink, tracked in git — same cause as Main.js |
+| `examples/basic/emoji.html` | 2-line "Moved to ./chat.html" redirect stub |
+| `examples/basic/paste.html` | 2-line "Moved to ./note.html" redirect stub |
+| `examples/basic/user.html` | 2-line "Moved to ./post.html" redirect stub |
+| `examples/chat/user.html` | Dead: SEA script commented out → `gun.user` undefined → body never runs; entire file a no-op |
+| `examples/hapi.js` | Broken against modern npm: requires deprecated unscoped `hapi`/`inert` (now `@hapi/*`). `express.js` remains the maintained framework example |
+| `examples/start.js.html` | 21-line XHR hash-loader scratch; not a Gun demo; zero references |
+| `examples/vanilla/{screen,todo,user,video}.html` | CDN rewrites duplicating `basic/*` + `todo/index.html`; `video.html` hard-codes defunct `gun-us/gun-eu.herokuapp.com` peers. Zero references; directory removed |
+
+**Kept (audit correction):** `examples/react/todo.html` — documented as a
+project template in `examples/react/README.md` (the audit's outside-examples
+reference check missed this internal one).
+
+**Why examples/ is runtime infrastructure, not just demos:** `examples/http.js`
+is the npm `start` relay entry (package.json, Dockerfile, `lib/tune.sh`,
+`lib/reboot.js`, needs `restart.js`); `install.sh`/`https.sh`/`relay.service`
+are run/copied by `lib/service.js` `demo()`; `examples/jquery.js` is test
+infrastructure for ~35 `test/panic/*` files + `test/gun.html`/`trace.html`/
+`ptsd/*.html`/`normalize.html`; `examples/infinite-scroll/*` is loaded by
+`test/panic/infinite-scroll/index.js`; `smoothie.js`+`stats.html` are a pair;
+`index.html`/`style.css`/`pop.png` are the public relay site. All verified
+present after the prune.
+
+**Trimmed:** `examples/contact/index.html` — removed the commented-out
+`/Users/mark/Dropbox/...` script block (5 lines); live tags untouched.
+
+**Audit bonus:** no example references ANY module deleted in batches 1–3.
+
+**Post-batch verification:** full suite **183 passing / 11 pending / 0 failing**
+(unchanged — nothing in `test/` requires the pruned files).
+
 ## Phase 4 — documentation cleanup
 
 README.md was modernized under Phase 3 / Batch 3. Remaining doc surfaces (types/*.d.ts,

@@ -184,6 +184,42 @@ each verified broken or scratch):**
 - `npx mocha --exit test/rad/migrate.js` → **31 passing** (baseline)
 - `npx mocha --exit test/sea/sea.js` → **42 passing, 1 pending** (baseline)
 
+### Batch 4 (2026-12-24) — lib module readability pass (comments + dead code only)
+
+**Policy for published lib modules:** code lines stay byte-identical; only
+explanatory header comments, misleading-comment fixes, and provably-dead line
+removals. No var→let/const conversions or renames in this pass — deliberate,
+to keep diffs zero-risk reviewable for a "precise piece of kit" whose test
+suite is ~half author-disabled. A conversion pass can follow as a separate,
+gated batch if wanted.
+
+| File | Change |
+|---|---|
+| `lib/later.js` | Header comment (delayed subscription open; loads `open` plugin) |
+| `lib/unset.js` | Header comment (unlink semantics via `node._.put._['#']` soul → null) |
+| `lib/then.js` | Header comment + fixed misleading comment on `.then()` — it claimed "promise for the data, key" but a Promise resolves a single value: the `key` from `gun.once()` is silently dropped. Quirk documented, behavior unchanged |
+| `lib/path.js` | Header comment + removed one dead commented-out line |
+| `lib/stats.js` | Header comment + removed dead code: unused module-level `exec`/`noop` (only use was a commented-out `exec("top -b -n 1")` line), orphaned `//}, 1000 * 15);`, `//return;`. Verified `console.STAT` — installed here — is a LIVE cross-module instrumentation surface (gun.js, lib/store.js, lib/wire.js, lib/radisk.js, lib/rindexed.js, lib/radmigtmp.js, src/dup.js) and kept it |
+| `lib/multicast.js` | Header comment (UDP multicast mesh transport; note: loaded BY DEFAULT via lib/server.js:25, opt out `{multicast: false}` / `MULTICAST=false`) |
+| `lib/env.js` | Header comment (env/path normalization infra required by server/service/shunt/wire/rfs/rs3/serve/fence/exit/email + stats/multicast). Author's original "lol so much code" comment kept |
+
+**Also fixed (commit 27e07e4):** `test/panic/level.js` had 5 requires pointing
+outside the repo (`../../../index`, `../../../lib/level` from a two-levels-deep
+file) — repointed to `../../index` / `../../lib/level` (both exist; `node --check`
+passes). Note: that manual panic test additionally needs panic-server/
+panic-manager/leveldown/encoding-down/levelup (not deps of this checkout) to run.
+
+**Investigated & kept:** `test/panic/` (31+ files) is the author's manual
+load/soak-test infrastructure — needs the npm packages panic-server (1.1.1) &
+panic-manager (1.2.0), which still exist on the registry, so revivable, not dead.
+`test/rad/crash.js` & `recover.js` are NOT broken (earlier report was a false
+alarm — the `../lib/file` require is commented out; real requires use correct
+`../../` depth and lib/fsrm.js + test/expect.js exist).
+
+**Post-batch verification:** `node --check` on all 7 files; module-load smoke
+tests (chain plugins, env, stats, multicast, and the full `lib/server.js`
+require graph); full suite **183 passing, 11 pending, 0 failing** (baseline).
+
 ## Phase 4 — documentation cleanup
 
 README.md was modernized under Phase 3 / Batch 3. Remaining doc surfaces (types/*.d.ts,
@@ -196,3 +232,4 @@ examples/) audited or deferred as noted inline. TBD
 | 1 | `npx mocha --exit` / sea / migrate | 183-11-0 / 42-1-0 / 31-0-0 (baseline) |
 | 2 | `npx mocha --exit` / migrate / sea | 183-11-0 / 31-0 / 42-1-0 (baseline) |
 | 3 | `npx mocha --exit` / migrate / sea | 183-11-0 / 31-0 / 42-1-0 (baseline) |
+| 4 | `npx mocha --exit` + load smoke tests | 183-11-0 (baseline) |

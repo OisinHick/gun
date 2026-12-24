@@ -83,7 +83,37 @@ root `as.js`/`axe.js`/`nts.js`/`rad.js` (live example/test-page refs), `lib/text
 
 ## Phase 2 — stale artifacts & test hygiene
 
- TBD
+### Batch 2 (2026-12-24) — 25 test files deleted, 1 packaging bug fixed
+
+**Deleted (zero references from any runner, npm script, CI workflow, or live suite;
+each verified broken or scratch):**
+| Path | Why dead |
+|---|---|
+| `test/old/` (11 files, 52K) | Broken relative requires (written for wrong directory depth: `./expect`, `../gun`, `../lib/file` don't resolve from `test/old/`); requires unpublished `theory` package; `all.js` begins with `return;` making the rest unreachable |
+| `test/tmp/` (11 files, 300K) | Scratch directory (contacts.html 244K demo dump, mitra/, bigsync.js, one-off html pages); zero references |
+| `test/sea/sea_old.js` | Superseded by `test/sea/sea.js` (run via `npm run testsea`); requires deleted `./uws` and broken `./s3`, `./wsp/server` |
+| `test/rad/rad.book.spec.js` | Requires `../../lib/radisk3` — a library that does not exist and never shipped |
+
+**Fixed:**
+- `package.json` `prepublishOnly` reminder referenced `test/rad/unified.html`, which does
+  not exist (confirmed via repo-wide find). Pointed it at the real `test/rad/mocha.html`.
+  (Reminder string only — no executed path was broken.)
+
+**Explicitly kept after audit:**
+- `test/bug/` — all 6 regression tests smoke-tested: they LOAD OK (earlier "broken require"
+  report was a false alarm; `../../gun`, `../../lib/*`, `../expect` all resolve correctly).
+- `test/https/` — required by `test/panic/scale.js` + `speak.js` (`require('gun/test/https/test')`).
+- `test/normalize/` — `lib/normalize.js` is live (script-tagged by `examples/party.html`,
+  `examples/docs.html`).
+- `test/rad/old/` + `test/rad/old2020json/` — LIVE FIXTURES for `test/rad/migrate.js`
+  historical-snapshot & crash-recovery tests (lines 719, 974, 1244, 2611).
+- `test/ptsd/`, `test/hub/`, `test/server/`, `test/debug/` — small manual/stress test pages,
+  functional, zero refs but not broken; left in place (low deletion value).
+
+**Post-batch tests (clean DB each run):**
+- `npx mocha --exit` → **183 passing, 11 pending, 0 failing** (baseline)
+- `npx mocha --exit test/rad/migrate.js` → **31 passing** (baseline; fixtures intact)
+- `npx mocha --exit test/sea/sea.js` → **42 passing, 1 pending** (baseline)
 
 ## Phase 3 — readability & modernization (source-of-truth files, test-gated)
 

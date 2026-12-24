@@ -1,0 +1,98 @@
+# changes.md — cleanup/modernize-2026 branch log
+
+Detailed record of every change made during the 2026-12 codebase cleanup pass.
+Branch: `cleanup/modernize-2026` (master untouched at e66754c until reviewed & merged).
+Method: Repowise index + reference-graph analysis for dead-code verification; Claude Code for
+bulk edits; full test suite re-run after every batch. Nothing is pushed anywhere.
+
+## Baseline (before any changes) — 2026-12-24
+
+| Suite | Command | Result |
+|---|---|---|
+| core | `npx mocha --exit test/common.js` | **181 passing, 11 pending, 1 FAILING (pre-existing)** |
+| sea | `npx mocha --exit test/sea/sea.js` | 42 passing, 1 pending |
+| radisk migration | `npx mocha --exit test/rad/migrate.js` | 31 passing |
+
+Pre-existing failure (NOT caused by this work, must not get worse):
+- `Gun > API > once on link to nothing deep @mimiza` — 2000ms timeout in test/common.js.
+
+Environment: node v26.15.1, npm 11.21.3, deps installed fresh (`npm install`, 114 packages).
+
+## Key architectural facts established (guide all edits)
+
+1. **Generated vs source**: `lib/unbuild.js` SPLITS the monolith `gun.js` into `src/*.js`
+   (`npm run unbuild`) and `sea.js` into `sea/*.js` (`npm run unbuildSea`). `gun.min.js` is
+   uglify output. Therefore: **edit `gun.js` / `sea.js` / `lib/*.js` only; never hand-edit
+   `src/`, `sea/` (generated), or `gun.min.js`.** Regenerate after source edits.
+2. `lib/` files are the **published npm API surface** (package.json has no `files` field).
+   Users `require('gun/lib/rs3')` etc. In-repo-unreferenced ≠ dead for adapters/plugins.
+   Deletion restricted to: broken modules, clearly-experimental internals, zero-mention files.
+3. `index.js` → `lib/server.js` → `gun.js` + storage/wire plugins. `browser.js` is the browser entry.
+
+## Phase 1 — dead & broken code removal
+
+Verification method for every file: repo-wide word-boundary grep of all mentions
+(code, tests, examples, html, md, json — excluding vendored `test/mocha.js`,
+`gun.min.js`, `.repowise` index, and test-data dirs), plus a load test
+(`node -e "require(...)"`) where relevant. Known false positives ruled out:
+"Carole"/"Barolet" (contact names) matched `role`, "Viafore" matched `afore`,
+"graphs"/"erase" matched `ras`, `test/mocha.js` internal `require('./utils')`
+is mocha's own module, not `lib/utils.js`.
+
+### Batch 1 (2026-12-24) — 15 files, 1,234 lines deleted
+
+**Broken on load (crash or missing dependency):**
+| File | Lines | Evidence |
+|---|---|---|
+| `lib/hot.js` | 122 | Throws `ReferenceError: meta is not defined` on require; 0 refs |
+| `lib/mobile.js` | 27 | ESM `import` in CJS file → throws on require; only ref is a commented-out line in `browser.js`; RN example uses `text-encoding` directly, not this |
+| `lib/uws.js` | 30 | `require('uws')` — package not in dependencies; only other ref is a commented-out require in `test/sea/sea_old.js`; self-labelled "Experimental" |
+| `lib/match.js` | 90 | `require('../src/type')` — target does not exist; the live `Gun.text.match` is defined inside `gun.js` itself (deprecated-shim section, ~line 2218) and used by `sea/certify.js`; standalone copy redundant + broken |
+
+**Self-declared dead / unmaintained / deprecated / experimental:**
+| File | Lines | Evidence |
+|---|---|---|
+| `lib/ipfs.js` | 45 | Header: "IPFS PLUGIN NOT OFFICIALLY MAINTAINED! PROBABLY WON'T WORK!"; 0 refs |
+| `lib/radisk2.js` | 525 | Prints "RADISK 2!!!!" on load; abandoned v2 experiment; 0 refs (live adapter is `lib/radisk.js`) |
+| `lib/rls.js` | 46 | Header: "DEPRECATED: use lib/rindexed.js or lib/ropfs.js instead"; only ref is a commented-out script tag |
+| `lib/ras.js` | 129 | Prints "DEPRECATED: lib/ras.js is deprecated..." on load (RN AsyncStorage adapter); 0 real refs |
+| `lib/wsproto.js` | 104 | Standalone WebSocket wrapper superseded by `lib/ws.js` (138 refs); 0 real refs (only its own doc comment) |
+| `lib/untitled.js` | 49 | Orphaned put-dispatch fragment; 0 refs |
+| `lib/role.js` | 60 | Experimental (`Gun.debug=1`, `console.log('********')`, unresolved design notes); 0 real refs |
+| `lib/afore.js` | 13 | 13-line listener-chain helper; 0 real refs |
+
+**Trivial zero-ref internals:**
+| File | Lines | Evidence |
+|---|---|---|
+| `lib/nomem.js` | 10 | /dev/null store stub; 0 refs |
+| `lib/rmem.js` | 21 | In-memory store stub; 0 refs |
+| `test/index.js` | 18 | Entirely commented out (`@std/esm` era), requires nonexistent `../lib/server.mjs` |
+
+**Explicitly kept after audit** (not dead — do not re-litigate without new evidence):
+root `as.js`/`axe.js`/`nts.js`/`rad.js` (live example/test-page refs), `lib/text-encoding/`
+(consumed by `sea/shim.js` and the react-native example shims), `lib/utils.js`
+(deprecated compat shim — published surface, kept), `lib/erase.js`, `lib/forget.js`,
+`lib/mix.js`, `lib/book.js`, `lib/unset.js` (user-facing opt-in plugins = published API),
+`lib/fork.js`, `lib/jsonp.js` (live refs from `lib/restart.js`, `lib/wsp.js`), `sea/secret.js`,
+`sea/https.js`, `test/mocha.js` (vendored, loaded by `test/mocha.html`).
+
+**Post-batch tests (clean DB each run):**
+- `npx mocha --exit` → **183 passing, 11 pending, 0 failing** (matches baseline exactly)
+- `npx mocha --exit test/sea/sea.js` → **42 passing, 1 pending** (baseline)
+- `npx mocha --exit test/rad/migrate.js` → **31 passing** (baseline)
+
+## Phase 2 — stale artifacts & test hygiene
+
+ TBD
+
+## Phase 3 — readability & modernization (source-of-truth files, test-gated)
+
+ TBD
+
+## Phase 4 — documentation cleanup
+
+ TBD
+
+## Test results after each batch
+
+ TBD (append: batch / command / result)

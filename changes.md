@@ -686,7 +686,8 @@ old code and passes on the new code.
   | `bug/121.js` | writing through `map()` was never built (upstream issue 121) |
   | `rad/rad.js` descending order, `rad/book.js` (2) | not built: reverse order through `map()`, and objects and NaN checks in the experimental `rad.js` |
 
-- Not run: `level`, `livestream`, `curl-server`, `bug/1243`.
+- Not run: `level` (needs `leveldown`), `livestream` (needs a camera and a CDN), `bug/1243`. `curl-server` needs
+  `npm install express body-parser` and passes with those.
 
 ### Examples
 

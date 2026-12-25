@@ -472,8 +472,21 @@ documented per batch 8 — these need explicit user approval):
 
 ## Phase 4 — documentation cleanup
 
-README.md was modernized under Phase 3 / Batch 3. Remaining doc surfaces (types/*.d.ts,
-examples/) audited or deferred as noted inline. TBD
+README.md was modernized under Phase 3 / Batch 3. The remaining doc surfaces
+(`types/*.d.ts`, `examples/`, `RELEASE.md`, `SECURITY.md`, `CHANGELOG.md`,
+`AGENTS.md`) were audited in batch 9: **clean** — no stale references to any
+of the 40+ files deleted across this branch (checked `lib/` paths and require
+statements), and the type declarations reference no dangling APIs
+(`Gun.obj`/`Gun.text`/deleted modules). No doc changes were needed. (There is
+no `docs/` directory in this repo.)
+
+**Build-artifact note (`src/`):** `src/*.js` (21 tracked files) are generated
+from `gun.js` by `lib/unbuild.js`, and are only regenerated at publish time via
+`prepublishOnly` → `npm run unbuild`. Nothing requires `src/` at runtime
+(`package.json` `main` is the root `index.js`). `src/` is therefore deliberately
+left stale relative to this branch's `gun.js` edits — regenerating it on a
+cleanup branch would add noise to an unused artifact that is recreated on
+publish anyway.
 
 ## Test results after each batch
 

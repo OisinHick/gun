@@ -1,6 +1,6 @@
 // Infinite scroll demo: shows a long list of posts from GUN with a fixed number of DOM elements.
-// ScrollWindow keeps the posts around the current position; an IntersectionObserver on the first and
-// last element moves that window while paddings keep the scroll position stable.
+// ScrollWindow keeps the posts around the current position. When the first or last element is reached
+// that window moves on, while paddings keep the scroll position stable.
 // Browser-only, loaded by index.html after jQuery, gun.js and ScrollWindow.js.
 // window.onRender(elements), if set, is called after each render (used by the PANIC test).
 
@@ -18,12 +18,12 @@ function debounce(callback, wait) {
 	};
 }
 
-let topSentinelPreviousY = 0;
-let topSentinelPreviousRatio = 0;
-let bottomSentinelPreviousY = 0;
-let bottomSentinelPreviousRatio = 0;
-let previousDownIndex = -1;
-let previousUpIndex = previousDownIndex;
+// The center before the last move in each direction; when it did not change, there are no more posts.
+let previousDownCenter = -1;
+let previousUpCenter = -1;
+// Set from a move until its posts are shown, or until none came for a second.
+let isMoving = false;
+let moveTimeout;
 
 // Show the posts (oldest first in `elements`) in the fixed set of elements, newest on top.
 const render = (elements) => {
@@ -40,6 +40,7 @@ const render = (elements) => {
 	if (window.onRender) {
 		window.onRender(elements);
 	}
+	endMove();
 };
 
 const onChange = debounce(render, 20);
@@ -93,71 +94,47 @@ const adjustPaddings = (isScrollDown) => {
 	}
 };
 
-// First element came into view: load newer posts if the user scrolls up.
-const topSentCallback = (entry) => {
-	const currentY = entry.boundingClientRect.top;
-	const currentRatio = entry.intersectionRatio;
-	const isIntersecting = entry.isIntersecting;
-
-	// conditional check for Scrolling up
-	if (
-		currentY > topSentinelPreviousY &&
-		isIntersecting &&
-		currentRatio >= topSentinelPreviousRatio &&
-		scroller.center !== previousUpIndex && // stop if no new results were received
-		scroller.opts.stickTo !== 'top'
-	) {
-		previousUpIndex = scroller.center;
-		adjustPaddings(false);
-		scroller.up(size / 2);
+// Move the window when the user has scrolled to its first or last element, or past it. This checks where
+// the elements are, not whether they just came into view, because fast scrolling can skip that moment.
+const loadMore = () => {
+	if (isMoving) {
+		return;
 	}
-	topSentinelPreviousY = currentY;
-	topSentinelPreviousRatio = currentRatio;
-};
-
-// Last element came into view: load older posts if the user scrolls down.
-const botSentCallback = (entry) => {
-	const currentY = entry.boundingClientRect.top;
-	const currentRatio = entry.intersectionRatio;
-	const isIntersecting = entry.isIntersecting;
-
-	// conditional check for Scrolling down
+	const getBox = (index) => document.getElementById('post' + index).getBoundingClientRect();
+	const { center, opts } = scroller;
 	if (
-		currentY < bottomSentinelPreviousY &&
-		currentRatio > bottomSentinelPreviousRatio &&
-		isIntersecting &&
-		scroller.center !== previousDownIndex && // stop if no new results were received
-		scroller.opts.stickTo !== 'bottom'
+		getBox(size - 1).top < window.innerHeight &&
+		opts.stickTo !== 'bottom' &&
+		center !== previousDownCenter
 	) {
-		previousDownIndex = scroller.center;
-		adjustPaddings(true);
-		scroller.down(size / 2);
+		previousDownCenter = center;
+		previousUpCenter = -1;
+		move(true);
+	} else if (getBox(0).bottom > 0 && opts.stickTo !== 'top' && center !== previousUpCenter) {
+		previousUpCenter = center;
+		previousDownCenter = -1;
+		move(false);
 	}
-	bottomSentinelPreviousY = currentY;
-	bottomSentinelPreviousRatio = currentRatio;
 };
-
-const initIntersectionObserver = () => {
-	const options = {};
-
-	const callback = (entries) => {
-		entries.forEach((entry) => {
-			if (entry.target.id === 'post0') {
-				topSentCallback(entry);
-			} else if (entry.target.id === `post${size - 1}`) {
-				botSentCallback(entry);
-			}
-		});
-	};
-
-	// TODO: It's possible to quickly scroll past the sentinels without them firing. Top and bottom sentinels should extend to page top & bottom?
-	const observer = new IntersectionObserver(callback, options);
-	observer.observe(document.querySelector('#post0'));
-	observer.observe(document.querySelector(`#post${size - 1}`));
+const endMove = () => {
+	clearTimeout(moveTimeout);
+	isMoving = false;
+	loadMore();
+};
+const move = (isScrollDown) => {
+	isMoving = true;
+	const previousCenter = scroller.center;
+	const newCenter = isScrollDown ? scroller.down(size / 2) : scroller.up(size / 2);
+	if (newCenter === previousCenter) {
+		isMoving = false; // no more posts this way, so nothing will be rendered
+		return;
+	}
+	moveTimeout = setTimeout(endMove, 1000);
+	adjustPaddings(isScrollDown);
 };
 
 initList();
-initIntersectionObserver();
+window.addEventListener('scroll', loadMore);
 
 $('#top').click(() => {
 	scroller.top();

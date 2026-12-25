@@ -141,8 +141,7 @@ describe('RAD Lexical search', function () {
 	it('Query server - Lower(<)', function () {
 		return expectCount(server, { '<': '2020-02-06' }, 31 + 5);
 	});
-	// Skipped: a `=` query gets no reply when the relay already has the field in memory.
-	it.skip('Query server - Exact match(=)', function () {
+	it('Query server - Exact match(=)', function () {
 		return expectCount(server, { '=': '2020-03-01T00:00:00.000Z' }, 1);
 	});
 	it('Query server - Prefix match(*)', function () {
@@ -203,8 +202,7 @@ describe('RAD Lexical search', function () {
 	it('Query browser - Lower(<)', function () {
 		return expectCount(browsers, { '<': '2020-02-05' }, 35);
 	});
-	// Skipped: a `=` query gets no reply when the relay already has the field in memory.
-	it.skip('Query browser - Exact match(=)', function () {
+	it('Query browser - Exact match(=)', function () {
 		return expectCount(browsers, { '=': '2020-06-01T00:00:00.000Z' }, 1);
 	});
 	it('Query browser - Prefix match(*)', function () {

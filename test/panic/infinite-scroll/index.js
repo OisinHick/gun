@@ -98,8 +98,7 @@ describe(
 			return browsers.atLeast(config.browsers);
 		});
 
-		// Skipped: the example page stops loading after its first 20 posts, so the rest never render.
-		it.skip('Data was saved and synced across all browsers!', function () {
+		it('Data was saved and synced across all browsers!', function () {
 			const tests = [];
 			let i = 0;
 			browsers.each(function (client) {
@@ -125,29 +124,39 @@ describe(
 								.text(verified + ' / ' + total + ' Verified')
 								.prependTo('body');
 
-							// Count the posts that are visible for the first time, then scroll on to load more.
-							const countAndScroll = () => {
+							// Count the posts that are visible for the first time.
+							const count = () => {
 								$('.post b').each(function () {
 									const postDate = $(this).text();
-									if (check[postDate]) {
+									if (!postDate || check[postDate]) {
 										return;
 									}
+									check[postDate] = true;
 									verified += 1;
 									report.text(verified + ' / ' + total + ' Verified');
 									if (verified === total) {
+										clearInterval(scrolling);
 										test.done();
 									}
-									check[postDate] = true;
 								});
-								$(window).scrollTop($(document).height());
 							};
+							// The page follows the newest post while posts are being added. Start to scroll when it shows
+							// the last one, or the posts that are added above the current position are never shown.
+							const day = 24 * 60 * 60 * 1000;
+							const newest = new Date(40 * 365 * day + (total - 1) * day); // see #generate in index.js
+							const newestText = newest.toLocaleDateString() + ' ' + newest.toLocaleTimeString();
+							let scrolling;
 							window.onRender = () => {
-								countAndScroll();
+								count();
+								if (!scrolling && $('#date0').text() === newestText) {
+									scrolling = setInterval(() => {
+										$(window).scrollTop($(document).height());
+									}, 50);
+								}
 							};
 
 							$('#number').val(env.config.each);
 							$('#generate button').click();
-							countAndScroll();
 						},
 						{ i: (i += 1), config }
 					)

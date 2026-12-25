@@ -92,8 +92,7 @@ describe('No Empty Object on .Once', function () {
 		});
 	});
 
-	// Skipped: once() never calls back when it follows two puts below the same node directly.
-	it.skip('Server reads x and y right after writing them', function () {
+	it('Server reads x and y right after writing them', function () {
 		return server.run(function (test) {
 			test.async();
 			node.get('x').put({ z: 2 });

@@ -645,15 +645,31 @@ old code and passes on the new code.
 - `SEA.keyid` works in browsers. A relay no longer keeps connecting to itself (`lib/axe.js`).
 - `gun.js` localStorage: an error thrown by an ack callback is no longer treated as a storage error.
 
+- `lib/store.js`: a relay did not answer `{'=': key}` or `{'*': prefix}` when the node was in its memory.
+  `test/bug/store-lex.js` fails on the old code. (A prefix query without `%` returns only the first chunk
+  by design, to prevent flooding: the answer has `'%': 1`, and the RAD wiki page explains how to go on.)
+
 ### Tests
 
 - `npx mocha --exit`: 228 passing, 2 skipped (was 183 and 11). SEA: 43 (was 42). Migration: 31.
   In Chromium `test/mocha.html`: 227 (was 182), `test/rad/mocha.html`: 34.
 - Tests for removed APIs are deleted; tests that sat in code that never ran are ported and enabled.
 - The PANIC tests were run with a stand-in for the `panic-*` packages, with real relays and Chromium.
-  Failures in them used to go unnoticed. Steps that now show a fault in GUN are skipped, with the reason
-  in the file: `lexical`, `no-override`, `infinite-scroll`, `axe/{2no_dup,4get_subs,5mob,data_balance,
-  data_balance_webrtc}`. `axe/4get_subs` and `chat-user` (50,000 records) fail now and then.
+  Failures in them used to go unnoticed. `axe/4get_subs` and `chat-user` (50,000 records) fail now and then.
+- `test/https` has a new certificate for localhost, valid until 2126. The old one expired in 2019, and its
+  unused key and request files are removed.
+- Still skipped, because the feature is missing or changing it is a design decision for GUN itself:
+
+  | Test | Reason |
+  |---|---|
+  | `axe/2no_dup` | closing duplicate connections for good broke syncing between relays, see "Known limits" |
+  | `axe/4get_subs`, `axe/5mob` | AXE subscribes every relay that replied, and moving a browser to another relay is unfinished; both are marked TODO in `lib/axe.js` |
+  | `axe/data_balance` | GUN has no queue for writes that are made while the relay is down |
+  | `axe/data_balance_webrtc` (4) | WebRTC peers are not all connected to each other and get no subscriptions |
+  | `common.js` "do not refire" | `on()` runs once per batch of changes; joining them would delay every listener |
+  | `bug/121.js` | writing through `map()` was never built (upstream issue 121) |
+  | `rad/rad.js` descending order, `rad/book.js` (2) | not built: reverse order through `map()`, and objects and NaN checks in the experimental `rad.js` |
+
 - Not run: `level`, `livestream`, `curl-server`, `bug/1243`.
 
 ### Examples
@@ -664,6 +680,8 @@ All 33 HTML examples load without page errors in headless Chromium, and their ma
   inside scripts no longer.
 - `examples/contact`: sign-up works, and the private messages page is finished, with encryption.
 - `examples/basic`: `private`, `tables`, `poll`, `schedule`, `screen` and `stream` work again.
+- `examples/infinite-scroll` stalled when scrolling fast, and could skip posts. `ScrollWindow` now
+  remembers the items it has received; the PANIC test shows all 1,500 posts.
 - `examples/party`, `docs`, `game/*`, `vue/*`, `axe` and `wave` pages are repaired. `docs` inserted remote
   HTML without cleaning it.
 - `examples/relay-sqlite-example` builds, saves notes, and lists only the packages it uses.
@@ -689,9 +707,6 @@ All 33 HTML examples load without page errors in headless Chromium, and their ma
 - AXE: duplicate connections between two relays come back after 2 seconds, and relays only link to each
   other once they have traffic of their own. Dropping duplicates for good was tried: syncing between
   relays became slow or failed, so it was undone.
-- Reading a range of souls without `%` returns only the first chunk, and `{'=': key}` gets no reply when
-  the field is in memory only (`lib/store.js`).
-- The certificates in `test/https` expired in 2019.
 
 | Batch | Command | Result |
 |---|---|---|

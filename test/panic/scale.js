@@ -18,9 +18,7 @@ var config = {
 var fs = require('fs');
 var server = require('https').createServer({
 	key: fs.readFileSync(__dirname + '/../https/server.key'),
-	cert: fs.readFileSync(__dirname + '/../https/server.crt'),
-	ca: fs.readFileSync(__dirname + '/../https/ca.crt'),
-	rejectUnauthorized: false
+	cert: fs.readFileSync(__dirname + '/../https/server.crt')
 });
 
 var panic = require('panic-server');

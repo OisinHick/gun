@@ -1,4 +1,5 @@
 // ScrollWindow: a moving window over a large, sorted GUN table, for infinite scrolling.
+// It remembers every item it has received, because they can arrive in any order.
 // Browser-only, loaded with a <script> tag; needs lexical search (range queries) in GUN.
 //
 // new ScrollWindow(gunNode, {size, stickTo, startAt, onChange})
@@ -16,7 +17,8 @@ const DEFAULT_OPTIONS = {
 class ScrollWindow {
 	constructor(gunNode, options = {}) {
 		this.opts = Object.assign({}, DEFAULT_OPTIONS, options);
-		this.elements = new Map();
+		this.items = new Map(); // all items received so far
+		this.sortedKeys = []; // their keys
 		this.node = gunNode;
 		this.center = this.opts.startAt;
 		this.updateSubscriptions();
@@ -41,7 +43,10 @@ class ScrollWindow {
 					} else {
 						this.upSubscription = event;
 					}
-					this._addElement(key, value);
+					// map() also reports the fields of an item when they change; those are not items.
+					if (message.$._.back === this.node._) {
+						this._setItem(key, value);
+					}
 				});
 		};
 
@@ -53,22 +58,49 @@ class ScrollWindow {
 		}
 	}
 
-	_getSortedKeys() {
-		this.sortedKeys = this.sortedKeys || [...this.elements.keys()].sort();
-		return this.sortedKeys;
+	// Index of `key` in sortedKeys, or where it belongs.
+	_indexOf(key) {
+		let low = 0;
+		let high = this.sortedKeys.length;
+		while (low < high) {
+			const middle = (low + high) >> 1;
+			if (this.sortedKeys[middle] < key) {
+				low = middle + 1;
+			} else {
+				high = middle;
+			}
+		}
+		return low;
+	}
+
+	// Index of the first item in the window.
+	_getStart() {
+		const last = Math.max(this.sortedKeys.length - this.opts.size, 0);
+		if (this.opts.stickTo === 'top') {
+			return last;
+		}
+		if (this.opts.stickTo === 'bottom' || !this.center) {
+			return 0;
+		}
+		return Math.min(Math.max(this._indexOf(this.center) - Math.floor(this.opts.size / 2), 0), last);
+	}
+
+	_getKeys() {
+		const start = this._getStart();
+		return this.sortedKeys.slice(start, start + this.opts.size);
 	}
 
 	// Move the center by `count` items (default: half a window) and return its key.
 	_upOrDown(count, up) {
+		const half = Math.floor(this.opts.size / 2);
+		const middle = this._getStart() + half;
+		const index = middle + (up ? 1 : -1) * (count || half);
 		this.opts.stickTo = null;
-		const keys = this._getSortedKeys();
-		count = count || keys.length / 2;
-		count = up ? count : -count;
-		const half = Math.floor(keys.length / 2);
-		const newMiddleIndex = Math.max(Math.min(half + count, keys.length - 1), 0);
-		if (this.center !== keys[newMiddleIndex]) {
-			this.center = keys[newMiddleIndex];
+		const center = this.sortedKeys[Math.max(Math.min(index, this.sortedKeys.length - 1), 0)];
+		if (this.center !== center) {
+			this.center = center;
 			this.updateSubscriptions();
+			this._changed();
 		}
 		return this.center;
 	}
@@ -86,6 +118,7 @@ class ScrollWindow {
 		this.opts.stickTo = top ? 'top' : 'bottom';
 		this.center = null;
 		this.updateSubscriptions();
+		this._changed();
 	}
 
 	top() {
@@ -96,42 +129,35 @@ class ScrollWindow {
 		this._topOrBottom(false);
 	}
 
-	// Add a new item if it belongs in the window, dropping one at the other end when it is full.
-	_addElement(key, value) {
-		if (!value || this.elements.has(key)) {
+	// Add, replace or (null) remove an item. Reports a change only when it is in the window.
+	_setItem(key, value) {
+		const isKnown = this.items.has(key);
+		if (isKnown ? this.items.get(key) === value : !value) {
 			return;
 		}
-		const add = () => {
-			this.elements.set(key, value);
-			this.sortedKeys = [...this.elements.keys()].sort();
-			const sortedElements = this.sortedKeys.map((key) => this.elements.get(key));
-			if (this.opts.onChange) {
-				this.opts.onChange(sortedElements);
+		const wasShown = isKnown && this._getKeys().includes(key);
+		if (!value) {
+			this.items.delete(key);
+			this.sortedKeys.splice(this._indexOf(key), 1);
+		} else {
+			this.items.set(key, value);
+			if (!isKnown) {
+				this.sortedKeys.splice(this._indexOf(key), 0, key);
 			}
-		};
-		const keys = this._getSortedKeys();
-		if (keys.length < this.opts.size) {
-			add();
-		} else if (this.opts.stickTo === 'top' && key > keys[0]) {
-			this.elements.delete(keys[0]);
-			add();
-		} else if (this.opts.stickTo === 'bottom' && key < keys[keys.length - 1]) {
-			this.elements.delete(keys[keys.length - 1]);
-			add();
-		} else if (this.center) {
-			if (keys.indexOf(this.center) < keys.length / 2) {
-				if (key < keys[keys.length - 1]) {
-					this.elements.delete(keys[keys.length - 1]);
-					add();
-				}
-			} else if (key > keys[0]) {
-				this.elements.delete(keys[0]);
-				add();
-			}
+		}
+		if (wasShown || this._getKeys().includes(key)) {
+			this._changed();
 		}
 	}
 
+	_changed() {
+		if (this.opts.onChange) {
+			this.opts.onChange([...this.getElements().values()]);
+		}
+	}
+
+	// The items in the window, sorted by key.
 	getElements() {
-		return this.elements;
+		return new Map(this._getKeys().map((key) => [key, this.items.get(key)]));
 	}
 }

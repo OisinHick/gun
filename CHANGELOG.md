@@ -8,6 +8,7 @@ Code cleanup: clearer names, comments and formatting. The API, wire format and t
  - Fixed, these only threw or did nothing: `user.alive()`, `user.trust()`, the callback of `user.leave()`, and `lib/fork.js`, `lib/level.js`, `lib/list.js`, `lib/mix.js`, `lib/forget.js`, `lib/radix2.js`, `lib/time.js`, `lib/space.js`.
  - Security: `lib/verify.js` checks clients also when it is loaded after `gun`. SEA refuses old-format signatures over objects (except old account records), encryption with a pair that lacks `epriv`, and certificates with an unusable expiry. `lib/normalize.js` no longer lets scripts through. `gun stop <number>` only stops relays.
  - Fixed: `set()` with a chain runs its callback and uses its options. `map()` with different filters. `user.delete()` deletes the account.
+ - Fixed: relays answer `{'=': key}` and `{'*': prefix}` queries for nodes that are in memory (`lib/store.js`).
  - Fixed: `lib/rindexed.js` recovers from a failed open. `rad.js` (experimental) no longer loses words; words with `|`, `:` or a backtick are now written differently.
  - Fixed, these did not work: `lib/file.js`, `lib/memdisk.js`, `lib/aws.js`, `lib/les.js`, `lib/cya.js`, `lib/promise.js` and others.
  - Removed from `lib/`, because they were broken, empty or abandoned: `afore`, `erase`, `evict`, `hot`, `http`, `ipfs`, `jsonp`, `match`, `nomem`, `not`, `radisk2`, `rls`, `rmem`, `role`, `super`, `untitled`, `uws`, `wsp`, `wsproto`. If you import one of these, stay on your current version or copy the file into your project.

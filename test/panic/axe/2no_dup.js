@@ -111,8 +111,7 @@ describe('Do not connect twice', function () {
 		return Promise.all(tests);
 	});
 
-	// Skipped: a dropped duplicate connects again after 2 seconds, see mesh.hear['?'] in lib/axe.js.
-	it.skip('Drop duplicates', function () {
+	it('Drop duplicates', function () {
 		const tests = [];
 		let i = 0;
 		relays.each(function (client) {

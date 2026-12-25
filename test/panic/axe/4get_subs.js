@@ -249,8 +249,7 @@ describe('GET GET', function () {
 		return Promise.all(tests);
 	});
 
-	// Skipped: AXE also asks Ed for the data and then subscribes every relay that replied (see the TODO in lib/axe.js).
-	it.skip('Ed NOT subscribed', function () {
+	it('Ed NOT subscribed', function () {
 		return ed.run(function (test) {
 			test.async();
 

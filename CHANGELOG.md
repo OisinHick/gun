@@ -11,6 +11,7 @@ Code cleanup: clearer names, comments and formatting. The API, wire format and t
  - Fixed: relays answer `{'=': key}` and `{'*': prefix}` queries for nodes that are in memory (`lib/store.js`).
  - Fixed: "Maximum call stack size exceeded" on a read after thousands of overlapping puts below one node.
  - Fixed: `once(cb, {wait: 0})` does not wait; `lib/file.js` and `lib/memdisk.js` work with `require('gun')`.
+ - Fixed: slow or missing answers between relays: AXE could close both of two duplicate connections, and a relay kept answers to itself when it already had the data.
  - Fixed: `lib/rindexed.js` recovers from a failed open. `rad.js` (experimental) no longer loses words; words with `|`, `:` or a backtick are now written differently.
  - Fixed, these did not work: `lib/file.js`, `lib/memdisk.js`, `lib/aws.js`, `lib/les.js`, `lib/cya.js`, `lib/promise.js` and others.
  - Removed from `lib/`, because they were broken, empty or abandoned: `afore`, `erase`, `evict`, `hot`, `http`, `ipfs`, `jsonp`, `match`, `nomem`, `not`, `radisk2`, `rls`, `rmem`, `role`, `super`, `untitled`, `uws`, `wsp`, `wsproto`. If you import one of these, stay on your current version or copy the file into your project.

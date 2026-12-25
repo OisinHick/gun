@@ -653,6 +653,15 @@ old code and passes on the new code.
   fail with "Maximum call stack size exceeded", so `chat-user` failed in most runs. Each put now removes
   its own marks when it ends, instead of leaving them to that read. Test: `test/bug/put-overlap.js`.
 - `once(callback, {wait: 0})` no longer waits 99 ms. Test: `test/bug/once-wait.js`.
+- `axe/4get_subs` failed now and then, and a read across two relays could take up to 87 seconds. Causes:
+  - `lib/axe.js`: relays that dialed each other each chose which connection to close by the order in which
+    they heard of them, so they could close both, again and again. Now both keep the one that was dialed by
+    the smaller pid, move the subscriptions to it, and only dial again when it closes.
+  - `gun.js`: a relay did not pass on an answer whose data it already had. When two peers asked for the same
+    data, the second one got nothing (since f8a6fb3). It now sends its own, checked copy.
+
+  Tests: `test/bug/relay-answers.js`; `axe/2no_dup` and the Ed check in `axe/4get_subs` are enabled again.
+- `axe/data_balance_webrtc`: two checks failed when browsers happened to get a WebRTC connection.
 - `lib/file.js` and `lib/memdisk.js` failed with EISDIR after a plain `require('gun')`, because RAD made a
   folder with the name of their file. They now switch RAD off for that instance, unless `opt.store` is
   set. Test: `test/bug/file-storage.js`.
@@ -663,15 +672,14 @@ old code and passes on the new code.
   In Chromium `test/mocha.html`: 227 (was 182), `test/rad/mocha.html`: 34.
 - Tests for removed APIs are deleted; tests that sat in code that never ran are ported and enabled.
 - The PANIC tests were run with a stand-in for the `panic-*` packages, with real relays and Chromium.
-  Failures in them used to go unnoticed. `axe/4get_subs` fails now and then.
+  Failures in them used to go unnoticed.
 - `test/https` has a new certificate for localhost, valid until 2126. The old one expired in 2019, and its
   unused key and request files are removed.
 - Still skipped, because the feature is missing or changing it is a design decision for GUN itself:
 
   | Test | Reason |
   |---|---|
-  | `axe/2no_dup` | closing duplicate connections for good broke syncing between relays, see "Known limits" |
-  | `axe/4get_subs`, `axe/5mob` | AXE subscribes every relay that replied, and moving a browser to another relay is unfinished; both are marked TODO in `lib/axe.js` |
+  | `axe/5mob` | moving a browser to another relay is unfinished, see the TODO in `lib/axe.js` |
   | `axe/data_balance` | GUN has no queue for writes that are made while the relay is down |
   | `axe/data_balance_webrtc` (4) | WebRTC peers are not all connected to each other and get no subscriptions |
   | `common.js` "do not refire" | `on()` runs once per batch of changes; joining them would delay every listener |
@@ -711,9 +719,8 @@ All 33 HTML examples load without page errors in headless Chromium, and their ma
 - `lib/service.js`: while a relay has no certificate, any peer can start making one.
 - `lib/axe.js`: any peer can make the relay send mail to any address, once per 2 minutes per connection.
 - `lib/env.js`: password guesses are not limited.
-- AXE: duplicate connections between two relays come back after 2 seconds, and relays only link to each
-  other once they have traffic of their own. Dropping duplicates for good was tried: syncing between
-  relays became slow or failed, so it was undone.
+- AXE: relays only link to each other once they have traffic of their own. A relay does not subscribe
+  again at a relay that has restarted (`opt.super` in `gun.js`): it reads new data when it is asked for.
 
 | Batch | Command | Result |
 |---|---|---|

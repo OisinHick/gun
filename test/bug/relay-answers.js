@@ -1,0 +1,96 @@
+// A relay between several peers: answers must reach everyone who asked, and two relays that dialed each
+// other must keep the same connection. Both made test/panic/axe/4get_subs.js slow or fail now and then.
+// Run with `npx mocha --exit test/bug/relay-answers.js`.
+const expect = require('../expect');
+const Gun = require('../..');
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const off = { localStorage: false, radisk: false, rfs: false, multicast: false, file: 'radatatest_relay' };
+
+// A connected peer that keeps the messages it is sent.
+function connect(mesh, id, url) {
+	const peer = { id: url || id, url, heard: [], wire: { close() {} } };
+	peer.wire.send = (raw) => peer.heard.push(...[].concat(JSON.parse(raw)));
+	mesh.hi(peer);
+	return peer;
+}
+
+describe('Relay', () => {
+	it('passes on the second answer with the same data', async () => {
+		const mesh = Gun({ ...off, axe: false }).back('opt.mesh');
+		const [source, alice, bob] = ['source', 'alice', 'bob'].map((id) => connect(mesh, id));
+		const answer = (request, hello, state) =>
+			mesh.hear(
+				{
+					'#': 'answer-' + request,
+					'@': request,
+					'##': 1,
+					put: { a: { _: { '#': 'a', '>': { hello: state } }, hello } }
+				},
+				source
+			);
+		const heard = (peer, request) => peer.heard.find((msg) => msg['@'] === request && msg.put);
+
+		mesh.hear({ '#': 'from-alice', get: { '#': 'a' } }, alice);
+		mesh.hear({ '#': 'from-bob', get: { '#': 'a' } }, bob);
+		mesh.hear({ '#': 'late', get: { '#': 'a' } }, bob);
+		await wait(50);
+		answer('from-alice', 'world', 5);
+		answer('from-bob', 'world', 5);
+		answer('late', 'old', 2); // older than what the relay has by now
+		await wait(300);
+		expect(heard(alice, 'from-alice').put.a.hello).to.be('world');
+		expect(heard(bob, 'from-bob').put.a.hello).to.be('world');
+		expect(heard(bob, 'late').put.a.hello).to.be('world');
+	});
+
+	describe('that dialed another relay, which dialed back', () => {
+		const url = 'http://other.invalid/gun';
+
+		// Returns whether our own connection is the one that stays.
+		async function keepsOurs(ourPid, theirPid, order) {
+			const mesh = Gun({ ...off, pid: ourPid, axe: true }).back('opt.mesh');
+			const peers = { ours: connect(mesh, null, url), theirs: connect(mesh, 'theirs') };
+			for (const name of order) {
+				mesh.hear({ '#': String.random(9), dam: '?', pid: theirPid, '@': 'x' }, peers[name]);
+			}
+			await wait(20);
+			expect(!!peers.ours.wire).not.to.be(!!peers.theirs.wire);
+			return !!peers.ours.wire;
+		}
+
+		it('moves subscriptions to the connection that stays, and dials again when that closes', async () => {
+			const gun = Gun({ ...off, pid: 'b', axe: true });
+			const mesh = gun.back('opt.mesh');
+			const dialed = [];
+			mesh.wire = (peer) => dialed.push(peer.url);
+			const ours = connect(mesh, null, url);
+			const theirs = connect(mesh, 'theirs');
+			mesh.hear({ '#': 'ask', get: { '#': 'subscribed' } }, ours);
+			['ours', 'theirs'].forEach((name, i) =>
+				mesh.hear({ '#': 'pid' + i, dam: '?', pid: 'a', '@': 'x' }, i ? theirs : ours)
+			);
+			expect(ours.wire).not.to.be.ok();
+			gun.get('subscribed').put({ news: 1 });
+			await wait(300);
+			expect(theirs.heard.some((msg) => msg.put && msg.put.subscribed)).to.be(true);
+
+			expect(gun.back('opt.peers')).not.to.have.key(url);
+			dialed.length = 0;
+			mesh.bye(theirs);
+			expect(dialed).to.eql([url]);
+			expect(gun.back('opt.peers')).to.have.key(url);
+		});
+
+		[
+			['ours', 'theirs'],
+			['theirs', 'ours'],
+			['ours', 'theirs', 'ours']
+		].forEach((order) => {
+			it('keeps the one dialed by the smaller pid: ' + order.join(', '), async () => {
+				expect(await keepsOurs('a', 'b', order)).to.be(true);
+				expect(await keepsOurs('b', 'a', order)).to.be(false);
+			});
+		});
+	});
+});

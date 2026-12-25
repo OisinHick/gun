@@ -397,6 +397,29 @@ Gun.ask = require('./ask');
 		fire(ctx);
 		listener.to.next(msg);
 	}
+	// Replace the fields of a message by what we have. ham() skipped them, so ours are the same or newer,
+	// and unlike those in the message they have been checked (by SEA, for example).
+	function useOwnData(msg, graph) {
+		Object.keys(msg.put).forEach((soul) => {
+			const theirs = msg.put[soul];
+			const node = graph[soul];
+			let ours;
+			Object.keys(theirs).forEach((key) => {
+				if (key === '_' || !node || !objectHas(node, key)) {
+					return;
+				}
+				if (node[key] !== theirs[key] || getState(node, key) !== getState(theirs, key)) {
+					delete msg['##']; // the hash of their data
+				}
+				ours = setState(ours, key, getState(node, key), node[key], soul);
+			});
+			if (ours) {
+				msg.put[soul] = ours;
+			} else {
+				delete msg.put[soul];
+			}
+		});
+	}
 	// Called as each unit of put work finishes; acts only when ctx.stun reaches 0 (or on error).
 	// Then runs the batch-end "hatch" callbacks queued by readers and relays the
 	// original put on 'out' to peers, unless it errored or nothing new was accepted.
@@ -435,8 +458,19 @@ Gun.ask = require('./ask');
 		if (!msg || ctx.err || msg.err) {
 			return;
 		}
-		if ((!ctx.all && !ctx.lag) || (ctx.cut && msg.put && Object.empty(msg.put))) {
+		if (ctx.cut && msg.put && Object.empty(msg.put)) {
 			return;
+		}
+		if (!ctx.all && !ctx.lag) {
+			// Nothing new, so do not pass it on. But an answer has to reach the peer that asked: two peers
+			// can ask for the same data, and then the second answer is not new here.
+			if (!msg['@']) {
+				return;
+			}
+			useOwnData(msg, root.graph);
+			if (Object.empty(msg.put)) {
+				return;
+			}
 		}
 		msg.out = universe;
 		ctx.root.on('out', msg);

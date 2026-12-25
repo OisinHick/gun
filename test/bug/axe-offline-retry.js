@@ -20,7 +20,7 @@ function loadAxe(navigator) {
 	function Gun() {}
 	Gun.window = {
 		GUN: Gun,
-		localStorage: { peers: 'https://relay.example/gun' },
+		localStorage: { peers: 'https://relay.example/gun https://fallback.network/gun' },
 		location: { origin: 'https://app.example', search: '' },
 		navigator
 	};
@@ -65,7 +65,7 @@ describe('AXE offline retry guard', () => {
 		const peer = { id: 'peer-a', url: 'https://peer-a.example/gun', retry: 0 };
 		loaded.bye.call({ to: { next: function () {} } }, peer);
 		assert.strictEqual(peer.retry, 0);
-		assert.strictEqual(loaded.mesh.hiCalls.length, 1);
+		assert.deepStrictEqual(loaded.mesh.hiCalls, ['https://fallback.network/gun']);
 	});
 
 	it('keeps retry suppressed while explicitly offline', () => {
@@ -81,6 +81,6 @@ describe('AXE offline retry guard', () => {
 		const peer = { id: 'peer-c', url: 'https://peer-c.example/gun', retry: 1 };
 		loaded.bye.call({ to: { next: function () {} } }, peer);
 		assert.strictEqual(peer.retry, 0);
-		assert.strictEqual(loaded.mesh.hiCalls.length, 1);
+		assert.deepStrictEqual(loaded.mesh.hiCalls, ['https://fallback.network/gun']);
 	});
 });

@@ -43,6 +43,7 @@
 <div id="https-box" class="center none">
 	<button id="https" type="button">click here to try generating https certs</button>
 	<input id="email" placeholder="email"/>
+	<input id="code" placeholder="setup code from the relay log" autocomplete="off"/>
 	<p id="https-ip" class="none"></p>
 </div>
 
@@ -136,7 +137,7 @@
 		if (location.protocol !== 'https:' && location.protocol !== 'file:' && !local) {
 			$('#https-box').removeClass('none');
 			if (/^(?!0)(?!.*\.$)((1?\d?\d|25[0-5]|2[0-4]\d)(\.|$)){4}$/.test(host) || host.indexOf(':') >= 0) {
-				$('#https, #email').addClass('none');
+				$('#https, #email, #code').addClass('none');
 				$('#https-ip')
 					.removeClass('none')
 					.text(
@@ -147,7 +148,12 @@
 				return;
 			}
 			$('#https').on('click', function () {
-				$(this).text('Asking the relay... errors are shown in the console.');
+				const code = $('#code').val().trim();
+				$(this).text(
+					code
+						? 'Asking the relay... errors are shown in the console.'
+						: 'The relay has printed a setup code in its log. Type it in & click here again.'
+				);
 				const gun = GUN(location.origin + '/gun');
 				if (!$('#email').val()) {
 					$(this).text('email necessary for certs! Type it in & click here again.');
@@ -158,8 +164,12 @@
 						dam: 'service',
 						try: 'https',
 						email: $('#email').val(),
-						domain: location.hostname
+						domain: location.hostname,
+						code
 					});
+					if (!code) {
+						return;
+					}
 					setTimeout(() => {
 						if (gun._.opt.mesh.near) {
 							return;

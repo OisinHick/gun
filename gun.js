@@ -4252,6 +4252,7 @@
 					if (!peer || !peer.url) {
 						return previousWire && previousWire(peer);
 					}
+					clearTimeout(peer.defer); // a retry that is still planned would open a second socket
 					const url = peer.url.replace(/^http/, 'ws');
 					const wire = (peer.wire = new opt.WebSocket(url));
 					wire.onclose = function () {

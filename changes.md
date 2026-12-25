@@ -724,11 +724,26 @@ All 33 HTML examples load without page errors in headless Chromium, and their ma
 
 - A `map()` listener can run more than once for the same item, more often since f8a6fb3. The data is right.
 - The old `{ek, s}` account record can still be verified with an old, weak signature.
-- `lib/service.js`: while a relay has no certificate, any peer can start making one.
-- `lib/axe.js`: any peer can make the relay send mail to any address, once per 2 minutes per connection.
-- `lib/env.js`: password guesses are not limited.
-- AXE: relays only link to each other once they have traffic of their own. A relay does not subscribe
-  again at a relay that has restarted (`opt.super` in `gun.js`): it reads new data when it is asked for.
+- Relays do not agree on who is a relay: a peer that sends `dam: 'resub'` is asked once per connection for
+  everything that the other peers are subscribed to. Requests already went to every peer before.
+
+### Relays: what strangers can do, and restarts
+
+- **Passwords.** A client that tried 10 wrong admin passwords is refused for 15 minutes (`lib/attempts.js`),
+  for files (answer 429) and for the `update` command. `env.pass()` has a third parameter for the request.
+- **Certificates.** The `https` command of `lib/service.js` needs a setup code that the relay prints in its own
+  log. `examples/stats.html` has a field for it. Before, any peer could start this on a relay without one.
+- **Mail (changed default).** The `tag` command of `lib/axe.js` is off until the operator lists who may get mail
+  in the environment variable `EMAIL_TAG`, such as `me@example.com, @example.org`. `*` allows everyone, as
+  before. The limit of one per 2 minutes now counts per address of the client instead of per connection.
+- **Restarts.** When relays connect, both now ask again for what their peers are subscribed to, and pass on what was
+  missed (`resub` in `lib/axe.js`). Before, updates stopped until someone asked for the data again.
+  Relays with a web server connect to their peers when they start, not at the first message.
+- `gun.js`: a retry that was still planned opened a second socket to a peer that was connected by then.
+- `axe.js`: fallback relays with a long top-level domain, such as `.network`, were ignored. The test
+  `axe-offline-retry` had been failing since the dead Heroku fallback was removed.
+
+Tests: `test/bug/relay-security.js`, `test/bug/relay-restart.js`.
 
 | Batch | Command | Result |
 |---|---|---|

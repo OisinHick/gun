@@ -698,7 +698,7 @@ function Mesh(root) {
 			mesh.fix.sync(peer);
 		}
 		// TODO: temporary until there is a better solution
-		if (opt.super) {
+		if (opt.super && !peer.url) {
 			return;
 		}
 		const souls = Object.keys(root.next || ''); // TODO: PERF: Object.keys is slow
@@ -710,7 +710,7 @@ function Mesh(root) {
 		}
 		setTimeout.each(souls, (soul) => {
 			const node = root.next[soul];
-			if (opt.super || (node.ask || '')['']) {
+			if ((node.ask || '')['']) {
 				mesh.say({ get: { '#': soul } }, peer);
 				return;
 			}

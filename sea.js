@@ -80,6 +80,7 @@
 		try {
 			if (SEA.window) {
 				if (
+					!SEA.window.isSecureContext &&
 					location.protocol.indexOf('s') < 0 &&
 					location.host.indexOf('localhost') < 0 &&
 					!/^127\.\d+\.\d+\.\d+$/.test(location.hostname) &&
@@ -1630,6 +1631,14 @@
 					return;
 				}
 				context.ing = false;
+				// Point the user chain at the account, as auth() does. Otherwise its writes go to another node.
+				const user = context.root.user;
+				if (user) {
+					const userOptions = user._.opt;
+					user._ = root.get('~' + act.pair.pub)._;
+					user._.opt = userOptions;
+					user._.sea = act.pair;
+				}
 				// ok is 0 because we did not wait for storage to acknowledge.
 				callback({ ok: 0, pub: act.pair.pub });
 				// No callback was passed: log in.
@@ -2152,16 +2161,20 @@
 				const prefix = pattern['*'];
 				if (typeof prefix === 'string' && hasOwn.call(pattern, '*') && !hasOwn.call(pattern, '=')) {
 					if (!prefix.length) {
-						return true;
+						return String.match(target, pattern);
 					}
 					if (target.slice(0, prefix.length) !== prefix) {
 						return false;
 					}
-					return (
-						prefix[prefix.length - 1] === '/' ||
-						target.length === prefix.length ||
-						target[prefix.length] === '/'
-					);
+					if (
+						prefix[prefix.length - 1] !== '/' &&
+						target.length !== prefix.length &&
+						target[prefix.length] !== '/'
+					) {
+						return false;
+					}
+					// String.match() checks '>' and '<', if there are any.
+					return String.match(target, pattern);
 				}
 			}
 			return String.match(target, pattern);

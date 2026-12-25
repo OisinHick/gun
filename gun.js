@@ -81,7 +81,12 @@
 			}
 			operand = pattern['*'];
 			if (operand !== undefined && hasOwn.call(pattern, '*')) {
-				return typeof operand === 'string' && text.slice(0, operand.length) === operand;
+				if (typeof operand !== 'string' || text.slice(0, operand.length) !== operand) {
+					return false;
+				}
+				if (!hasOwn.call(pattern, '>') && !hasOwn.call(pattern, '<')) {
+					return true;
+				}
 			}
 			operand = pattern['>'];
 			const lowerBound = operand !== undefined && hasOwn.call(pattern, '>') ? operand : undefined;
@@ -1825,7 +1830,7 @@
 				context.opt.uuid =
 					context.opt.uuid ||
 					function uuid(length) {
-						return Gun.state().toString(36).replace('.', '') + String.random(length || 12);
+						return Gun.state().toString(36).replace('.', '') + '-' + String.random(length || 12);
 					};
 				return gun;
 			};
@@ -2718,7 +2723,9 @@
 			const gun = this;
 			const context = gun._;
 			const root = context.root;
-			job = job || {};
+			if (!job || !job.run) {
+				job = Object.assign({}, job); // the caller may use its options again
+			}
 			job.root = context.root;
 			if (!job.run) {
 				job.run = root.once;
@@ -2972,6 +2979,15 @@
 			}
 			if (job.todo.length || job.end || !Object.empty(job.wait)) {
 				return;
+			}
+			// A new empty object has no fields to send, only the link to it.
+			const souls = Object.keys(job.graph);
+			if (souls.length > 1) {
+				souls.forEach((soul) => {
+					if (!job.graph[soul]._['>']) {
+						delete job.graph[soul];
+					}
+				});
 			}
 			job.end = 1;
 			const rootContext = job.$.back(-1)._;
@@ -3375,7 +3391,7 @@
 			const gun = this;
 			const root = gun.back(-1);
 			callback = callback || function () {};
-			options = options || {};
+			options = Object.assign({}, options);
 			options.item = options.item || item;
 			// An existing node: store a link to it.
 			let soul = ((item || '')._ || '')['#'];
@@ -4116,7 +4132,7 @@
 					mesh.fix.sync(peer);
 				}
 				// TODO: temporary until there is a better solution
-				if (opt.super) {
+				if (opt.super && !peer.url) {
 					return;
 				}
 				const souls = Object.keys(root.next || ''); // TODO: PERF: Object.keys is slow
@@ -4128,7 +4144,7 @@
 				}
 				setTimeout.each(souls, (soul) => {
 					const node = root.next[soul];
-					if (opt.super || (node.ask || '')['']) {
+					if ((node.ask || '')['']) {
 						mesh.say({ get: { '#': soul } }, peer);
 						return;
 					}
@@ -4164,10 +4180,17 @@
 			let previousWire;
 			let opt;
 			this.to.next(root);
+			opt = root.opt;
 			if (root.once) {
+				// Peers added later: connect to them now.
+				Object.keys(opt.peers || '').forEach((id) => {
+					const peer = opt.peers[id];
+					if (opt.mesh && opt.mesh.wire && peer && peer.url && !peer.wire && !peer.defer) {
+						opt.mesh.wire(peer);
+					}
+				});
 				return;
 			}
-			opt = root.opt;
 			if (opt.WebSocket === false) {
 				return;
 			}
@@ -4354,6 +4377,41 @@
 		const diskCache = Object.create(null);
 		const hasOwn = Object.prototype.hasOwnProperty;
 
+		// Without any storage adapter nobody replies "not found", and a put that first has to look up
+		// the souls on its path would wait forever. So answer it here, unless there are peers to ask.
+		// An adapter is anything that listens to 'get'.
+		function answerWithoutStorage(root) {
+			root.on('get', function (msg) {
+				this.to.next(msg);
+				if (this.the.to !== this || this.the.last !== this) {
+					return;
+				}
+				const peers = root.opt.peers || {};
+				const via = (msg._ || '').via;
+				if (Object.keys(peers).some((id) => peers[id] !== via)) {
+					return; // one of them may have it
+				}
+				const query = msg.get;
+				const soul = (query || '')['#'];
+				if (typeof soul !== 'string') {
+					return;
+				}
+				const node = root.graph[soul];
+				const field = query['.'];
+				let found;
+				if (node && Object.plain(field)) {
+					Object.keys(node).forEach((key) => {
+						if (key !== '_' && String.match(key, field)) {
+							found = Gun.state.ify(found, key, Gun.state.is(node, key), node[key], soul);
+						}
+					});
+				} else if (node && (!field || Object.has(node, field))) {
+					return; // gun.js has answered from memory
+				}
+				Gun.on.get.ack(msg, found);
+			});
+		}
+
 		// Loads the whole store from localStorage[opt.prefix] into `disk`. 'get' replies from disk via
 		// Gun.on.get.ack. 'put' merges fields into disk (only for souls in root.next, i.e. in use) and
 		// writes the store after a delay that grows with its size. Its acks use ok: 0 because
@@ -4373,6 +4431,7 @@
 			acks = [];
 			let browserStorage;
 			if (opt.localStorage === false) {
+				answerWithoutStorage(root);
 				return;
 			}
 			try {
@@ -4398,6 +4457,7 @@
 						};
 					})());
 			if (!store) {
+				answerWithoutStorage(root);
 				return;
 			}
 			stringify =

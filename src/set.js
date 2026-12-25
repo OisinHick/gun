@@ -7,7 +7,7 @@ Gun.chain.set = function (item, callback, options) {
 	const gun = this;
 	const root = gun.back(-1);
 	callback = callback || function () {};
-	options = options || {};
+	options = Object.assign({}, options);
 	options.item = options.item || item;
 	// An existing node: store a link to it.
 	let soul = ((item || '')._ || '')['#'];

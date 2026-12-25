@@ -9,10 +9,17 @@ Gun.on('opt', function (root) {
 	let previousWire;
 	let opt;
 	this.to.next(root);
+	opt = root.opt;
 	if (root.once) {
+		// Peers added later: connect to them now.
+		Object.keys(opt.peers || '').forEach((id) => {
+			const peer = opt.peers[id];
+			if (opt.mesh && opt.mesh.wire && peer && peer.url && !peer.wire && !peer.defer) {
+				opt.mesh.wire(peer);
+			}
+		});
 		return;
 	}
-	opt = root.opt;
 	if (opt.WebSocket === false) {
 		return;
 	}

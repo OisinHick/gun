@@ -128,6 +128,14 @@ User.prototype.create = function (...args) {
 			return;
 		}
 		context.ing = false;
+		// Point the user chain at the account, as auth() does. Otherwise its writes go to another node.
+		const user = context.root.user;
+		if (user) {
+			const userOptions = user._.opt;
+			user._ = root.get('~' + act.pair.pub)._;
+			user._.opt = userOptions;
+			user._.sea = act.pair;
+		}
 		// ok is 0 because we did not wait for storage to acknowledge.
 		callback({ ok: 0, pub: act.pair.pub });
 		// No callback was passed: log in.

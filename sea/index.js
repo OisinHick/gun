@@ -24,16 +24,20 @@ function matchPath(target, pattern) {
 		const prefix = pattern['*'];
 		if (typeof prefix === 'string' && hasOwn.call(pattern, '*') && !hasOwn.call(pattern, '=')) {
 			if (!prefix.length) {
-				return true;
+				return String.match(target, pattern);
 			}
 			if (target.slice(0, prefix.length) !== prefix) {
 				return false;
 			}
-			return (
-				prefix[prefix.length - 1] === '/' ||
-				target.length === prefix.length ||
-				target[prefix.length] === '/'
-			);
+			if (
+				prefix[prefix.length - 1] !== '/' &&
+				target.length !== prefix.length &&
+				target[prefix.length] !== '/'
+			) {
+				return false;
+			}
+			// String.match() checks '>' and '<', if there are any.
+			return String.match(target, pattern);
 		}
 	}
 	return String.match(target, pattern);

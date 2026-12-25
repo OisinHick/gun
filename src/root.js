@@ -771,7 +771,7 @@ Gun.ask = require('./ask');
 		context.opt.uuid =
 			context.opt.uuid ||
 			function uuid(length) {
-				return Gun.state().toString(36).replace('.', '') + String.random(length || 12);
+				return Gun.state().toString(36).replace('.', '') + '-' + String.random(length || 12);
 			};
 		return gun;
 	};

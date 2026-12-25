@@ -6,6 +6,7 @@ const SEA = require('./root');
 try {
 	if (SEA.window) {
 		if (
+			!SEA.window.isSecureContext &&
 			location.protocol.indexOf('s') < 0 &&
 			location.host.indexOf('localhost') < 0 &&
 			!/^127\.\d+\.\d+\.\d+$/.test(location.hostname) &&

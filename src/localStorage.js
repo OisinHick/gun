@@ -6,6 +6,41 @@ const EMPTY = Object.create(null);
 const diskCache = Object.create(null);
 const hasOwn = Object.prototype.hasOwnProperty;
 
+// Without any storage adapter nobody replies "not found", and a put that first has to look up
+// the souls on its path would wait forever. So answer it here, unless there are peers to ask.
+// An adapter is anything that listens to 'get'.
+function answerWithoutStorage(root) {
+	root.on('get', function (msg) {
+		this.to.next(msg);
+		if (this.the.to !== this || this.the.last !== this) {
+			return;
+		}
+		const peers = root.opt.peers || {};
+		const via = (msg._ || '').via;
+		if (Object.keys(peers).some((id) => peers[id] !== via)) {
+			return; // one of them may have it
+		}
+		const query = msg.get;
+		const soul = (query || '')['#'];
+		if (typeof soul !== 'string') {
+			return;
+		}
+		const node = root.graph[soul];
+		const field = query['.'];
+		let found;
+		if (node && Object.plain(field)) {
+			Object.keys(node).forEach((key) => {
+				if (key !== '_' && String.match(key, field)) {
+					found = Gun.state.ify(found, key, Gun.state.is(node, key), node[key], soul);
+				}
+			});
+		} else if (node && (!field || Object.has(node, field))) {
+			return; // gun.js has answered from memory
+		}
+		Gun.on.get.ack(msg, found);
+	});
+}
+
 // Loads the whole store from localStorage[opt.prefix] into `disk`. 'get' replies from disk via
 // Gun.on.get.ack. 'put' merges fields into disk (only for souls in root.next, i.e. in use) and
 // writes the store after a delay that grows with its size. Its acks use ok: 0 because
@@ -25,6 +60,7 @@ Gun.on('create', function attachLocalStorage(root) {
 	acks = [];
 	let browserStorage;
 	if (opt.localStorage === false) {
+		answerWithoutStorage(root);
 		return;
 	}
 	try {
@@ -50,6 +86,7 @@ Gun.on('create', function attachLocalStorage(root) {
 				};
 			})());
 	if (!store) {
+		answerWithoutStorage(root);
 		return;
 	}
 	stringify =

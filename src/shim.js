@@ -29,7 +29,12 @@ String.match = function (text, pattern) {
 	}
 	operand = pattern['*'];
 	if (operand !== undefined && hasOwn.call(pattern, '*')) {
-		return typeof operand === 'string' && text.slice(0, operand.length) === operand;
+		if (typeof operand !== 'string' || text.slice(0, operand.length) !== operand) {
+			return false;
+		}
+		if (!hasOwn.call(pattern, '>') && !hasOwn.call(pattern, '<')) {
+			return true;
+		}
 	}
 	operand = pattern['>'];
 	const lowerBound = operand !== undefined && hasOwn.call(pattern, '>') ? operand : undefined;

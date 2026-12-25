@@ -13,7 +13,9 @@ Gun.chain.put = function (data, callback, job) {
 	const gun = this;
 	const context = gun._;
 	const root = context.root;
-	job = job || {};
+	if (!job || !job.run) {
+		job = Object.assign({}, job); // the caller may use its options again
+	}
 	job.root = context.root;
 	if (!job.run) {
 		job.run = root.once;
@@ -267,6 +269,15 @@ function ran(job) {
 	}
 	if (job.todo.length || job.end || !Object.empty(job.wait)) {
 		return;
+	}
+	// A new empty object has no fields to send, only the link to it.
+	const souls = Object.keys(job.graph);
+	if (souls.length > 1) {
+		souls.forEach((soul) => {
+			if (!job.graph[soul]._['>']) {
+				delete job.graph[soul];
+			}
+		});
 	}
 	job.end = 1;
 	const rootContext = job.$.back(-1)._;

@@ -105,8 +105,8 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 		// One browser has to be opened by hand (or by puppeteer); it can then open the others.
 		require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
 
-		browsers.atLeast(1).then(function () {
-			browsers.run(
+		const prepared = browsers.atLeast(1).then(function () {
+			return browsers.run(
 				function (test) {
 					// This function runs in the browser: it can only use test.props.
 					const env = test.props;
@@ -128,7 +128,7 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 			);
 		});
 		// Wait until all tabs have connected to the PANIC server.
-		return browsers.atLeast(config.browsers);
+		return Promise.all([prepared, browsers.atLeast(config.browsers)]);
 	});
 
 	it('Data was saved and synced across all browsers!', function () {

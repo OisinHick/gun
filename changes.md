@@ -661,6 +661,10 @@ old code and passes on the new code.
     data, the second one got nothing (since f8a6fb3). It now sends its own, checked copy.
 
   Tests: `test/bug/relay-answers.js`; `axe/2no_dup` and the Ed check in `axe/4get_subs` are enabled again.
+- The PANIC pages reported to the test server before `gun.js` and jQuery were loaded, so any test could start
+  too early (seen in `load`: "$ is not defined"). They now do that last.
+- `bug/1243` went on to force-push to the remote `heroku` when it could not create its app. It now stops, and
+  uses a remote of its own.
 - `axe/data_balance_webrtc`: two checks failed when browsers happened to get a WebRTC connection.
 - `lib/file.js` and `lib/memdisk.js` failed with EISDIR after a plain `require('gun')`, because RAD made a
   folder with the name of their file. They now switch RAD off for that instance, unless `opt.store` is
@@ -686,8 +690,11 @@ old code and passes on the new code.
   | `bug/121.js` | writing through `map()` was never built (upstream issue 121) |
   | `rad/rad.js` descending order, `rad/book.js` (2) | not built: reverse order through `map()`, and objects and NaN checks in the experimental `rad.js` |
 
-- Not run: `level` (needs `leveldown`), `livestream` (needs a camera and a CDN), `bug/1243`. `curl-server` needs
-  `npm install express body-parser` and passes with those.
+- `level` and `curl-server` pass, but need extra packages: `npm install leveldown levelup encoding-down` and
+  `npm install express body-parser`. `level` had lost the `require` of `lib/level.js` for its second server.
+- `radisk_split_failure` has no mocha tests: it runs with `node` and passes.
+- Not run: `livestream` (needs a camera and a script from a CDN) and `bug/1243` (creates a real Heroku app and
+  pushes to it; its steps were checked with stand-ins for `heroku`, `git` and HTTPS).
 
 ### Examples
 

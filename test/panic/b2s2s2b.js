@@ -105,8 +105,8 @@ describe(
 
 		it(config.browsers + ' browser(s) have joined!', function () {
 			require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
-			browsers.atLeast(1).then(function () {
-				browsers.run(
+			const prepared = browsers.atLeast(1).then(function () {
+				return browsers.run(
 					function (test) {
 						const env = test.props;
 						$('body').prepend("<button onclick='allopen()'>Open All Browsers</button>");
@@ -125,7 +125,7 @@ describe(
 					{ config }
 				);
 			});
-			return browsers.atLeast(config.browsers);
+			return Promise.all([prepared, browsers.atLeast(config.browsers)]);
 		});
 
 		it('Data was saved and synced across all browsers!', function () {

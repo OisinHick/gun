@@ -7,9 +7,6 @@
     <script src="/gun.js"></script>
     <script src="./ScrollWindow.js"></script>
     <script src='panic.js'></script>
-    <script>
-    	panic.server(location.origin);
-    </script>
   </head>
 
   <body>
@@ -28,5 +25,9 @@
     <button id="bottom">Bottom</button>
 
     <script src="./index.js"></script>
+    <!-- Last: the test starts as soon as this page has reported to the PANIC server. -->
+    <script>
+    	panic.server(location.origin);
+    </script>
   </body>
 </html>

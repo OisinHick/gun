@@ -1,8 +1,9 @@
 <script src='panic.js'></script>
-<script>
-	panic.server(location.origin);
-</script>
 <script src='gun.js'></script>
 <script src='jquery.js'></script>
 <h1>Running Tests.</h1>
 <div id="log"></div>
+<!-- Last: the test starts as soon as this page has reported to the PANIC server. -->
+<script>
+	panic.server(location.origin);
+</script>

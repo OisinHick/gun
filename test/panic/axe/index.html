@@ -1,7 +1,4 @@
 <script src='panic.js'></script>
-<script>
-	panic.server(location.origin);
-</script>
 <script src='gun.js'></script>
 <script src='gun/axe.js'></script>
 <script src="gun/lib/radix.js"></script>
@@ -12,3 +9,7 @@
 <div><span>Name: </span><span id="name"></span></div>
 <div><span>PID: </span><span id="pid"></span></div>
 <div id="log"></div>
+<!-- Last: the test starts as soon as this page has reported to the PANIC server. -->
+<script>
+	panic.server(location.origin);
+</script>

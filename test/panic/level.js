@@ -7,7 +7,8 @@
 const panic = require('panic-server');
 const clients = panic.clients;
 const manager = require('panic-manager')();
-const opts = { radisk: false, localStorage: false, file: false };
+// Without AXE, because with it Alice would only send her data to a server that has asked for it.
+const opts = { radisk: false, localStorage: false, file: false, axe: false };
 
 require('events').EventEmitter.defaultMaxListeners = Infinity;
 
@@ -175,6 +176,7 @@ describe('Make sure the leveldb storage engine works', function () {
 
 				// Load the libraries under test
 				const Gun = require('gun');
+				require('gun/lib/level');
 
 				// Create server
 				opts.web = require('http').createServer((req, res) => {

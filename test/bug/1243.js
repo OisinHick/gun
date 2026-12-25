@@ -22,10 +22,8 @@ function runCommand(command, onExit) {
 	};
 	child.stdout.on('data', append);
 	child.stderr.on('data', append);
-	child.on('error', (error) => {
-		append(error.message);
-		onExit(output);
-	});
+	// For example when the program is not installed. 'close' follows.
+	child.on('error', (error) => append(error.message));
 	child.on('close', () => {
 		onExit(output);
 	});
@@ -41,6 +39,15 @@ function expectOutput(command, expected, done) {
 describe('Heroku deploy', () => {
 	const appName = 'test-gun-' + Math.random().toString(36).slice(2, 7);
 	let url;
+	let isStarted = false;
+
+	// Without an app there is nothing to push to or to destroy.
+	beforeEach(function () {
+		if (isStarted && !url) {
+			this.skip();
+		}
+		isStarted = true;
+	});
 
 	it('create herokuapp ' + appName, function (done) {
 		this.timeout(15 * 1000);
@@ -53,12 +60,13 @@ describe('Heroku deploy', () => {
 
 	it('add git remote', function (done) {
 		this.timeout(15 * 1000);
-		expectOutput('heroku git:remote -a ' + appName, 'set git', done);
+		// Its own remote, so that an existing one called `heroku` is left alone.
+		expectOutput('heroku git:remote -a ' + appName + ' -r ' + appName, 'set git', done);
 	});
 
-	it('git push heroku', function (done) {
+	it('git push to heroku', function (done) {
 		this.timeout(1000 * 60 * 2);
-		expectOutput('git push heroku HEAD:refs/heads/main --force', 'deployed to Heroku', done);
+		expectOutput('git push ' + appName + ' HEAD:refs/heads/main --force', 'deployed to Heroku', done);
 	});
 
 	it('fetch heroku app via https', function (done) {

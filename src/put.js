@@ -239,6 +239,7 @@ function stun(job, chainOrId) {
 	const probe = {};
 	if (!job.stun) {
 		job.stun = registry.on('stun', () => {});
+		job.stun.marks = [];
 	}
 	const existing = registry.on('' + chainOrId);
 	if (existing) {
@@ -247,15 +248,12 @@ function stun(job, chainOrId) {
 	if (probe.run >= job.run) {
 		return;
 	}
-	registry.on('' + chainOrId, function (check) {
-		if (job.stun.end) {
-			this.off();
-			this.to.next(check);
-			return;
-		}
-		check.run = check.run || job.run;
-		check.stun = check.stun || job.stun;
-	});
+	job.stun.marks.push(
+		registry.on('' + chainOrId, (check) => {
+			check.run = check.run || job.run;
+			check.stun = check.stun || job.stun;
+		})
+	);
 }
 
 // Finish a put once nothing is pending: register an ask() for acks (the callback runs per ack, until
@@ -322,6 +320,9 @@ ran.end = function (stunHandle, root) {
 		delete root.stun;
 	}
 	stunHandle.off();
+	// Remove the marks now. When they were left for the next read, that read could overflow the stack
+	// after thousands of puts below one node.
+	stunHandle.marks.forEach((mark) => mark.off());
 };
 ran.err = function (job, message) {
 	(job.ack || noop).call(job, (job.out = { err: (job.err = Gun.log(message)) }));

@@ -2910,6 +2910,7 @@
 			const probe = {};
 			if (!job.stun) {
 				job.stun = registry.on('stun', () => {});
+				job.stun.marks = [];
 			}
 			const existing = registry.on('' + chainOrId);
 			if (existing) {
@@ -2918,15 +2919,12 @@
 			if (probe.run >= job.run) {
 				return;
 			}
-			registry.on('' + chainOrId, function (check) {
-				if (job.stun.end) {
-					this.off();
-					this.to.next(check);
-					return;
-				}
-				check.run = check.run || job.run;
-				check.stun = check.stun || job.stun;
-			});
+			job.stun.marks.push(
+				registry.on('' + chainOrId, (check) => {
+					check.run = check.run || job.run;
+					check.stun = check.stun || job.stun;
+				})
+			);
 		}
 
 		// Finish a put once nothing is pending: register an ask() for acks (the callback runs per ack, until
@@ -2993,6 +2991,9 @@
 				delete root.stun;
 			}
 			stunHandle.off();
+			// Remove the marks now. When they were left for the next read, that read could overflow the stack
+			// after thousands of puts below one node.
+			stunHandle.marks.forEach((mark) => mark.off());
 		};
 		ran.err = function (job, message) {
 			(job.ack || noop).call(job, (job.out = { err: (job.err = Gun.log(message)) }));
@@ -3099,6 +3100,7 @@
 			if (!callback) {
 				return chainableOnce(this, options);
 			}
+			const wait = options.wait === 0 ? 0 : options.wait || 99;
 			const gun = this;
 			const context = gun._;
 			const root = context.root;
@@ -3126,7 +3128,7 @@
 					clearTimeout((context.one || '')[onceId]); // "not found" timers are only set on this context
 					// TODO: BUG? This does not handle chains with several items.
 					clearTimeout(timers[onceId]);
-					timers[onceId] = setTimeout(fireOnce, options.wait || 99);
+					timers[onceId] = setTimeout(fireOnce, wait);
 					function fireOnce(isRetry) {
 						// Non-core chain types.
 						if (!dataContext.has && !dataContext.soul) {
@@ -3142,7 +3144,7 @@
 								// TODO: Quick fix. Counting acks might be more predictable.
 								timers[onceId] = setTimeout(() => {
 									fireOnce(1);
-								}, options.wait || 99);
+								}, wait);
 								return;
 							}
 						}

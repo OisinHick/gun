@@ -649,13 +649,21 @@ old code and passes on the new code.
   `test/bug/store-lex.js` fails on the old code. (A prefix query without `%` returns only the first chunk
   by design, to prevent flooding: the answer has `'%': 1`, and the RAD wiki page explains how to go on.)
 
+- `gun.js`: thousands of overlapping puts below one node (such as signed chat messages) made the next read
+  fail with "Maximum call stack size exceeded", so `chat-user` failed in most runs. Each put now removes
+  its own marks when it ends, instead of leaving them to that read. Test: `test/bug/put-overlap.js`.
+- `once(callback, {wait: 0})` no longer waits 99 ms. Test: `test/bug/once-wait.js`.
+- `lib/file.js` and `lib/memdisk.js` failed with EISDIR after a plain `require('gun')`, because RAD made a
+  folder with the name of their file. They now switch RAD off for that instance, unless `opt.store` is
+  set. Test: `test/bug/file-storage.js`.
+
 ### Tests
 
 - `npx mocha --exit`: 228 passing, 2 skipped (was 183 and 11). SEA: 43 (was 42). Migration: 31.
   In Chromium `test/mocha.html`: 227 (was 182), `test/rad/mocha.html`: 34.
 - Tests for removed APIs are deleted; tests that sat in code that never ran are ported and enabled.
 - The PANIC tests were run with a stand-in for the `panic-*` packages, with real relays and Chromium.
-  Failures in them used to go unnoticed. `axe/4get_subs` and `chat-user` (50,000 records) fail now and then.
+  Failures in them used to go unnoticed. `axe/4get_subs` fails now and then.
 - `test/https` has a new certificate for localhost, valid until 2126. The old one expired in 2019, and its
   unused key and request files are removed.
 - Still skipped, because the feature is missing or changing it is a design decision for GUN itself:
@@ -699,7 +707,6 @@ All 33 HTML examples load without page errors in headless Chromium, and their ma
 ### Known limits
 
 - A `map()` listener can run more than once for the same item, more often since f8a6fb3. The data is right.
-- `once({wait: 0})` counts as not set.
 - The old `{ek, s}` account record can still be verified with an old, weak signature.
 - `lib/service.js`: while a relay has no certificate, any peer can start making one.
 - `lib/axe.js`: any peer can make the relay send mail to any address, once per 2 minutes per connection.

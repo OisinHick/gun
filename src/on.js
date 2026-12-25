@@ -37,6 +37,7 @@ Gun.chain.once = function (callback, options) {
 	if (!callback) {
 		return chainableOnce(this, options);
 	}
+	const wait = options.wait === 0 ? 0 : options.wait || 99;
 	const gun = this;
 	const context = gun._;
 	const root = context.root;
@@ -64,7 +65,7 @@ Gun.chain.once = function (callback, options) {
 			clearTimeout((context.one || '')[onceId]); // "not found" timers are only set on this context
 			// TODO: BUG? This does not handle chains with several items.
 			clearTimeout(timers[onceId]);
-			timers[onceId] = setTimeout(fireOnce, options.wait || 99);
+			timers[onceId] = setTimeout(fireOnce, wait);
 			function fireOnce(isRetry) {
 				// Non-core chain types.
 				if (!dataContext.has && !dataContext.soul) {
@@ -80,7 +81,7 @@ Gun.chain.once = function (callback, options) {
 						// TODO: Quick fix. Counting acks might be more predictable.
 						timers[onceId] = setTimeout(() => {
 							fireOnce(1);
-						}, options.wait || 99);
+						}, wait);
 						return;
 					}
 				}

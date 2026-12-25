@@ -29,10 +29,11 @@ class RequestQueue {
           try {
             if (!this.storageServ.db) throw new Error('Database connection not available');
             const result = await this.storageServ.query('SELECT value FROM gun_nodes WHERE key = ?', [key]);
-            const data = result.values && result.values.length > 0 ? JSON.parse(result.values[0].value) : null;
-            handlers.forEach(h => h.resolve(data));
+            const data =
+              result.values && result.values.length > 0 ? JSON.parse(result.values[0].value) : null;
+            handlers.forEach((h) => h.resolve(data));
           } catch (err) {
-            handlers.forEach(h => h.reject(err));
+            handlers.forEach((h) => h.reject(err));
           }
         }, 50);
         this.debounceTimers.set(key, timer);
@@ -41,10 +42,11 @@ class RequestQueue {
   }
 
   async put(soul: string, node: any): Promise<void> {
-    await this.storageServ.run(
-      'INSERT OR REPLACE INTO gun_nodes (key, value, timestamp) VALUES (?, ?, ?)',
-      [soul, JSON.stringify(node), Date.now()]
-    );
+    await this.storageServ.run('INSERT OR REPLACE INTO gun_nodes (key, value, timestamp) VALUES (?, ?, ?)', [
+      soul,
+      JSON.stringify(node),
+      Date.now(),
+    ]);
   }
 
   async batchPut(nodes: Record<string, any>): Promise<void> {
@@ -53,8 +55,9 @@ class RequestQueue {
       updates.push([soul, JSON.stringify(nodes[soul]), Date.now()]);
     }
     await this.storageServ.run(
-      'INSERT OR REPLACE INTO gun_nodes (key, value, timestamp) VALUES ' + updates.map(() => '(?, ?, ?)').join(','),
-      updates.flat()
+      'INSERT OR REPLACE INTO gun_nodes (key, value, timestamp) VALUES ' +
+        updates.map(() => '(?, ?, ?)').join(','),
+      updates.flat(),
     );
   }
 }
@@ -76,55 +79,28 @@ export interface IGunSQLiteAdapter {
 let instance: IGunSQLiteAdapter | null = null;
 
 export function useGunSQLiteAdapter(
-  sqliteService: ISQLiteService,
-  dbVersionService: IDbVersionService,
-  storageService: StorageService
+  _sqliteService: ISQLiteService,
+  _dbVersionService: IDbVersionService,
+  storageService: StorageService,
 ): IGunSQLiteAdapter {
   if (instance) return instance;
 
   const isReady: Ref<boolean> = ref(false);
-  const storageServ = storageService;
   let queue: RequestQueue | null = null;
 
   async function initialize() {
     if (isReady.value) return;
-    try {
-      // Make sure that StorageService has opened its database
-      if (!storageServ.db) {
-        const dbName = 'talkflowdb';
-        const loadToVersion = storageServ.loadToVersion || 2;
-        storageServ.db = await sqliteService.openDatabase(dbName, loadToVersion, false);
-      } else {
-        const isOpen = await storageServ.db.isDBOpen();
-        if (!isOpen) {
-          await storageServ.db.open();
-        }
-      }
-
-      // Create the gun_nodes table
-      const result = await storageServ.execute(`
-        CREATE TABLE IF NOT EXISTS gun_nodes (
-          key TEXT PRIMARY KEY NOT NULL,
-          value TEXT NOT NULL,
-          timestamp INTEGER DEFAULT (strftime('%s', 'now'))
-        )
-      `);
-      if (result.changes && result.changes.changes >= 0) {
-      } else {
-        throw new Error('Failed to create gun_nodes table: no changes returned');
-      }
-
-      queue = new RequestQueue(storageServ);
-      isReady.value = true;
-    } catch (err) {
-      throw err;
+    if (!storageService.db) {
+      await storageService.initializeDatabase(); // also creates the gun_nodes table
+    } else if (!(await storageService.db.isDBOpen()).result) {
+      await storageService.db.open();
     }
+    queue = new RequestQueue(storageService);
+    isReady.value = true;
   }
 
   const adapterCore = {
-    storageServ,
-    queue,
-    opt: async function (context: any, options: any) {
+    opt: async function (_context: any, options: any) {
       await initialize();
       return options;
     },
@@ -143,12 +119,13 @@ export function useGunSQLiteAdapter(
         if (!isReady.value) await initialize();
         if (!queue) throw new Error('Adapter not initialized');
         if (typeof node !== 'object' || node === null) throw new Error('Invalid node');
-        const souls = Object.keys(node).length > 1 ? Object.keys(node) : [node._?.['#'] || node._.id];
-        if (!souls[0]) throw new Error('Missing soul in node');
-        if (souls.length > 1) {
+        if (node._) {
+          // One node
+          if (!node._['#']) throw new Error('Missing soul in node');
+          await queue.put(node._['#'], node);
+        } else if (Object.keys(node).length > 0) {
+          // A graph: {soul: node}
           await queue.batchPut(node);
-        } else {
-          await queue.put(souls[0], node[souls[0]] || node);
         }
         done(null);
       } catch (err) {
@@ -173,12 +150,9 @@ export function useGunSQLiteAdapter(
 export function getGunSQLiteAdapter(
   sqliteService: ISQLiteService,
   dbVersionService: IDbVersionService,
-  storageService: StorageService
+  storageService: StorageService,
 ): IGunSQLiteAdapter {
-  if (!instance) {
-    instance = useGunSQLiteAdapter(sqliteService, dbVersionService, storageService);
-  }
-  return instance;
+  return useGunSQLiteAdapter(sqliteService, dbVersionService, storageService);
 }
 
 export default getGunSQLiteAdapter;

@@ -29,8 +29,6 @@
 
 	// Browser part; runs once per root.
 	function start(root) {
-		let url;
-
 		if (root.axe) {
 			return;
 		}
@@ -50,22 +48,21 @@
 		const axe = (root.axe = {});
 		const mesh = (opt.mesh = opt.mesh || Gun.Mesh(root));
 
-		let peer = (peers[(url = pageLocation.origin + '/gun')] = peers[url] || {});
-		peer.id = peer.url = url;
-		peer.retry = peer.retry || 0;
-		peer = peers[(url = 'http://localhost:8765/gun')] = peers[url] || {};
-		peer.id = peer.url = url;
-		peer.retry = peer.retry || 0;
+		[pageLocation.origin + '/gun', 'http://localhost:8765/gun'].forEach((url) => {
+			const peer = (peers[url] = peers[url] || {});
+			peer.id = peer.url = url;
+			peer.retry = peer.retry || 0;
+		});
 		Gun.log.once(
 			'AXE',
-			'AXE enabled: Trying to find network via (1) local peer (2) last used peers (3) a URL parameter, and last (4) hard coded peers.'
+			'AXE enabled: Trying to find network via (1) local peer (2) last used peers and (3) a URL parameter.'
 		);
 		Gun.log.once('AXEWarn', 'Warning: AXE is in alpha, use only for testing!');
 		let last = storage.peers || '';
 		if (last) {
 			last += ' ';
 		}
-		last += ((pageLocation.search || '').split('peers=')[1] || '').split('&')[0];
+		last += pageParameter('peers');
 
 		root.on('bye', function (peer) {
 			this.to.next(peer);
@@ -73,16 +70,14 @@
 			if (!peer.url) {
 				return;
 			}
+			// We are offline: keep trying this peer.
 			if (nav.onLine === false) {
 				peer.retry = 1;
-			} else {
-				peer.retry = 0;
-			}
-			if (peer.retry) {
 				return;
 			}
+			peer.retry = 0;
 			if (axe.fall) {
-				delete axe.fall[peer.url || peer.id];
+				delete axe.fall[peer.url];
 			}
 			(function next() {
 				// Fallback peers are not known yet.
@@ -90,32 +85,39 @@
 					setTimeout(next, 9);
 					return;
 				}
-				const fall = Object.keys(axe.fall || '');
-				let chosen = fall[(Math.random() * fall.length) >> 0];
+				const fall = Object.keys(axe.fall);
 				// Out of peers.
 				if (!fall.length) {
-					storage.peers = '';
-					chosen = 'https://gunjs.herokuapp.com/gun';
-				}
-				// Already in use.
-				if (peers[chosen]) {
-					next();
+					storage.peers = ''; // so that the next page load asks for a new list
 					return;
 				}
-				mesh.hi(chosen);
+				const unused = fall.filter((url) => !peers[url]);
+				if (unused.length) {
+					mesh.hi(unused[(Math.random() * unused.length) >> 0]);
+				}
 			})();
 		});
 
-		root.on('hi', function (peer) {
-			this.to.next(peer);
-		});
+		// The value of a parameter in the address of the page, or ''.
+		function pageParameter(name) {
+			const pair = (pageLocation.search || '')
+				.slice(1)
+				.split('&')
+				.find((part) => part.indexOf(name + '=') === 0);
+			const value = (pair || '').slice(name.length + 1);
+			try {
+				return decodeURIComponent(value);
+			} catch (error) {
+				return value;
+			}
+		}
 
 		// Collects the fallback peers: every url in the text.
 		function found(text) {
 			axe.fall = {};
 			(
 				(text || '').match(
-					/https?:\/\/(www\.)?[-a-zA-Z0-9@:%._\+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_\+.~#?&//=]*)/gi
+					/https?:\/\/(www\.)?[-a-zA-Z0-9@:%._+~#=]{1,256}\.[a-zA-Z0-9()]{1,6}\b([-a-zA-Z0-9()@:%_+.~#?&/=]*)/gi
 				) || []
 			).forEach((url) => {
 				axe.fall[url] = { url, id: url, retry: 0 };
@@ -128,13 +130,11 @@
 		}
 		try {
 			fetch(
-				((pageLocation.search || '').split('axe=')[1] || '').split('&')[0] ||
+				pageParameter('axe') ||
 					pageLocation.axe ||
 					'https://raw.githubusercontent.com/wiki/amark/gun/volunteer.dht.md'
 			)
-				.then((response) => {
-					return response.text();
-				})
+				.then((response) => response.text())
 				.then((text) => {
 					found((storage.peers = text));
 				})

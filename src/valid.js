@@ -47,8 +47,7 @@ module.exports = function (value) {
 		typeof value === 'string' ||
 		typeof value === 'boolean' ||
 		// Infinity would be nice to have, but JSON does not support it.
-		// The self-comparison rejects NaN.
-		(typeof value === 'number' && value != Infinity && value != -Infinity && value === value) ||
+		(typeof value === 'number' && isFinite(value)) ||
 		(!!value && typeof value === 'object' && link(value))
 	);
 };

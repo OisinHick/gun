@@ -42,7 +42,6 @@ manager.start({
 
 var servers = clients.filter('Node.js');
 var server = servers.pluck(1);
-var spawn = servers.excluding(server).pluck(1);
 var browsers = clients.excluding(servers);
 var alice = browsers.pluck(1);
 var bob = browsers.excluding(alice).pluck(1);
@@ -61,17 +60,17 @@ describe('Make sure SEA syncs correctly', function () {
 				const env = test.props;
 				test.async();
 				try {
-					require('fs').unlinkSync(env.i + 'data');
+					require('gun/lib/fsrm')('', env.i + 'data');
 				} catch (e) {}
 				try {
-					require('fs').unlinkSync(env.i + 1 + 'data');
+					require('gun/lib/fsrm')('', env.i + 1 + 'data');
 				} catch (e) {}
 				const port = env.config.port + env.i;
 				const server = require('http').createServer(function (req, res) {
 					res.end('I am ' + env.i + '!');
 				});
 				const Gun = require('gun');
-				const gun = Gun({ file: env.i + 'data', web: server });
+				Gun({ file: env.i + 'data', web: server });
 				server.listen(port, function () {
 					test.done();
 				});
@@ -81,14 +80,15 @@ describe('Make sure SEA syncs correctly', function () {
 	});
 
 	it(config.browsers + ' browser(s) have joined!', function () {
-		require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
+		// SEA needs WebCrypto, which browsers only offer on https or localhost.
+		require('./util/open').web(config.browsers, 'http://localhost:' + config.port);
 		return browsers.atLeast(config.browsers);
 	});
 
 	it('Browsers load SEA!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -99,7 +99,9 @@ describe('Make sure SEA syncs correctly', function () {
 							script.src = src;
 							document.head.appendChild(script);
 						}
-						test.done();
+						load('sea.js', function () {
+							test.done();
+						});
 					},
 					{ i: (i += 1), config }
 				)
@@ -111,7 +113,7 @@ describe('Make sure SEA syncs correctly', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -119,7 +121,7 @@ describe('Make sure SEA syncs correctly', function () {
 						const env = test.props;
 						const gun = Gun('http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun');
 						window.gun = gun;
-						const user = (window.user = gun.get('pub/alice'));
+						window.user = gun.get('pub/alice');
 					},
 					{ i: (i += 1), config }
 				)
@@ -134,6 +136,7 @@ describe('Make sure SEA syncs correctly', function () {
 			test.async();
 			user.put({ pub: 'alice' }, function (ack) {
 				if (ack.err) {
+					test.fail(ack.err);
 					return;
 				}
 				console.log('write...');
@@ -146,6 +149,7 @@ describe('Make sure SEA syncs correctly', function () {
 						},
 						function (ack) {
 							if (ack.err) {
+								test.fail(ack.err);
 								return;
 							}
 							test.done();
@@ -175,7 +179,7 @@ describe('Make sure SEA syncs correctly', function () {
 	});
 
 	it('Alice reloading.', function () {
-		return alice.run(function (test) {
+		return alice.run(function () {
 			location.reload();
 		});
 	});
@@ -191,7 +195,7 @@ describe('Make sure SEA syncs correctly', function () {
 				const env = test.props;
 				const gun = Gun('http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun');
 				window.gun = gun;
-				const user = (window.user = gun.get('pub/alice'));
+				window.user = gun.get('pub/alice');
 			},
 			{ i: 1, config }
 		);
@@ -210,6 +214,7 @@ describe('Make sure SEA syncs correctly', function () {
 					},
 					function (ack) {
 						if (ack.err) {
+							test.fail(ack.err);
 							return;
 						}
 						test.done();
@@ -221,12 +226,13 @@ describe('Make sure SEA syncs correctly', function () {
 	it('Bob got', function () {
 		return bob.run(function (test) {
 			test.async();
-			console.log(window.count);
 			setTimeout(function () {
-				if (window.count[1].what === 'AAA') {
-					test.done();
+				if ((window.count[1] || '').what !== 'AAA') {
+					test.fail("Bob did not get Alice's second message.");
+					return;
 				}
-			}, 100);
+				test.done();
+			}, 500);
 		});
 	});
 

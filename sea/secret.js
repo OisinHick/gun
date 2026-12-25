@@ -1,9 +1,23 @@
 ;(function(){
 
-let keysToEcdhJwk;
 const SEA = require('./root');
 const shim = require('./shim');
 require('./settings');
+// Arguments for subtle.importKey for an ECDH key; spread them, then add the
+// `extractable` flag and usages. Similar to settings.jwk, which is for ECDSA.
+const keysToEcdhJwk = (pub, priv) => {
+	if (typeof pub !== 'string') {
+		throw 'Invalid public key.';
+	}
+	const [x, y] = pub.split('.');
+	const jwk = priv ? { d: priv } : {};
+	return [
+		'jwk',
+		Object.assign(jwk, { x, y, kty: 'EC', crv: 'P-256', ext: true }),
+		{ name: 'ECDH', namedCurve: 'P-256' }
+	];
+};
+
 // SEA.secret(key, pair, callback, opt): ECDH. Combines the other party's epub (`key` is
 // that text or their pair) with my pair into a secret that only the two of us can derive.
 // Returns it as base64url text, to be used as a key for SEA.encrypt / SEA.decrypt.
@@ -39,7 +53,7 @@ SEA.secret =
 				{ name: 'ECDH', namedCurve: 'P-256' }
 			);
 			const privKeyData = keysToEcdhJwk(epub, epriv);
-			const derived = await ecdhSubtle
+			const secret = await ecdhSubtle
 				.importKey(...privKeyData, false, ['deriveBits'])
 				.then(async (privKey) => {
 					const derivedBits = await ecdhSubtle.deriveBits(props, privKey, 256);
@@ -53,7 +67,6 @@ SEA.secret =
 					);
 					return ecdhSubtle.exportKey('jwk', derivedKey).then(({ k: aesKey }) => aesKey);
 				});
-			const secret = derived;
 			if (callback) {
 				try {
 					callback(secret);
@@ -73,21 +86,6 @@ SEA.secret =
 			}
 		}
 	});
-
-// Arguments for subtle.importKey for an ECDH key; spread them, then add the
-// `extractable` flag and usages. Similar to settings.jwk, which is for ECDSA.
-keysToEcdhJwk = (pub, priv) => {
-	if (typeof pub !== 'string') {
-		throw 'Invalid public key.';
-	}
-	var [x, y] = pub.split('.');
-	const jwk = priv ? { d: priv } : {};
-	return [
-		'jwk',
-		Object.assign(jwk, { x, y, kty: 'EC', crv: 'P-256', ext: true }),
-		{ name: 'ECDH', namedCurve: 'P-256' }
-	];
-};
 
 module.exports = SEA.secret;
 	

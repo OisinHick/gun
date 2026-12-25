@@ -1,75 +1,26 @@
+<!-- Memory stress page: "spam" writes 10000 nodes in bursts and keeps them in memory; watch the tab's heap use. -->
 <button onclick="START()">spam</button>
 <button onclick="STOP()">stop</button>
+<div id="count"></div>
 <script src="../../gun.js"></script>
 <script>
-	(function () {
-		window.SPAM = function (callback, opt) {
-			let raw;
-			let total;
-			let logEvery;
-			let ackCount;
-			let sent;
-			opt = Gun.num.is(opt) ? { each: opt } : opt || {};
-			setInterval(burst, opt.wait);
-
-			const startedAt = Gun.time.is();
-			sent = 0;
-			ackCount = 0;
-			logEvery = opt.burst || 1;
-			total = opt.each || 100;
-			raw =
-				'AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA AAAAA ';
-
-			function save(i) {
-				let isDone;
-				if (!window.SPAM) {
-					return;
-				}
-				if (i > total) {
-					return clearTimeout(undefined);
-				}
-				callback(i, raw + i);
-				return;
-
-				const ref = window.gun.get('asdf' + i);
-				ref.put({ hello: raw + i }, (ack) => {
-					if (isDone) {
-						return;
-					}
-					isDone = true;
-					ackCount++;
-					if (!(i % logEvery)) {
-						console.log(i + '/' + total);
-					} //, '@'+Math.floor(b/((-n + (n = Gun.time.is()))/1000))+'/sec');
-					//localStorage.clear();
-					ref.off();
-					//console.log("gl:", Object.keys(window.gun._.graph).length);
-					if (ackCount < total) {
-						return;
-					}
-					setTimeout(() => {
-						test.done();
-					}, 1000);
-				});
-			}
-			function burst() {
-				for (let j = 0; j <= logEvery; j++) {
-					save(++sent);
-				}
-			}
-		};
-	})();
-
 	var gun = Gun();
-	window.foo = [];
+	var timer;
 	function START() {
-		alert(1);
-		SPAM((i, v) => {
-			//foo.push(Gun.text.random(1000));
-			gun.get('asdf/' + i).put({ data: Gun.text.random(1000), i });
-		}, 10000);
+		const total = 10000;
+		let sent = 0;
+		STOP();
+		timer = setInterval(() => {
+			if (sent >= total) {
+				STOP();
+				return;
+			}
+			sent++;
+			gun.get('asdf/' + sent).put({ data: String.random(1000), i: sent });
+			document.getElementById('count').textContent = sent + '/' + total;
+		}, 1);
 	}
 	function STOP() {
-		window.SPAM = false;
+		clearInterval(timer);
 	}
 </script>

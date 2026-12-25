@@ -1,10 +1,18 @@
 # Angular
 
+A todo list with GUN and Angular 4. The parts that matter are `src/app/gun.service.ts` (the connection) and `src/app/gun.helper.ts` (GUN data as RxJS observables).
+
+## Setup
+
+Rename `example_package.json` to `package.json` and run `npm install`. It needs a version of Node.js from the time of Angular 4 (2017).
+
+The app connects to `/gun` on its own address. Run `node server.js` next to `ng serve`: it serves GUN on port 8765, and passes everything else on to `ng serve`. Then open `http://localhost:8765/`.
+
 This project was generated with [Angular CLI](https://github.com/angular/angular-cli) version 1.0.0.
 
 ## Development server
 
-Run `ng serve` for a dev server. Navigate to `http://localhost:4200/`. The app will automatically reload if you change any of the source files.
+Run `ng serve` for a dev server on port 4200. The app will automatically reload if you change any of the source files.
 
 ## Code scaffolding
 

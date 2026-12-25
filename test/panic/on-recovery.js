@@ -65,9 +65,32 @@ var alice = browsers.pluck(1);
 /** The "receiving" browser */
 var dave = browsers.excluding(alice).pluck(1);
 
+// Starts a relay on the first relay port with an empty store.
+function startRelay(client) {
+	return client.run(
+		function (test) {
+			const env = test.props;
+			const filepath = env.dir + '/data';
+			test.async();
+			const fs = require('fs');
+			fs.rmSync(filepath, { recursive: true, force: true });
+			const server = require('http').createServer(function (req, res) {
+				res.end('I am a relay!');
+			});
+			const port = env.config.port + 1;
+			const Gun = require(env.dir + '/../../index.js');
+			Gun({ file: filepath, web: server });
+			server.listen(port, function () {
+				test.done();
+			});
+		},
+		{ config, dir: __dirname }
+	);
+}
+
 // Describe the test itself
 describe('gun.on should receive updates after crashed relay peer comes back online', function () {
-	this.timeout(10 * 1000);
+	this.timeout(70 * 1000); // longer than the longest wait of a step
 	config.variants.forEach((variant) => {
 		const variantConfig = config.variantConfigs[variant] || {};
 
@@ -93,38 +116,7 @@ describe('gun.on should receive updates after crashed relay peer comes back onli
 			});
 
 			it('GUN started!', function () {
-				return bob.run(
-					function (test) {
-						let Gun;
-						const env = test.props;
-						const filepath = env.dir + '/data';
-						test.async();
-						const fs = require('fs');
-						try {
-							if (fs.existsSync(filepath)) {
-								fs.rmdirSync(filepath, { recursive: true });
-							}
-						} catch (e) {
-							console.error(e);
-							test.fail('');
-						}
-						const server = require('http').createServer(function (req, res) {
-							res.end('I AM BOB');
-						});
-						const port = env.config.port + 1;
-						try {
-							Gun = require(env.dir + '/../../index.js');
-						} catch (e) {
-							console.error(e);
-							test.fail('');
-						}
-						const gun = Gun({ file: filepath, web: server });
-						server.listen(port, function () {
-							test.done();
-						});
-					},
-					{ config, dir: __dirname }
-				);
+				return startRelay(bob);
 			});
 
 			it(config.browsers + ' browser(s) have joined!', function () {
@@ -141,7 +133,7 @@ describe('gun.on should receive updates after crashed relay peer comes back onli
 			it('Browsers initialized gun!', function () {
 				const tests = [];
 				let i = 0;
-				browsers.each(function (client, id) {
+				browsers.each(function (client) {
 					tests.push(
 						client.run(
 							function (test) {
@@ -194,8 +186,7 @@ describe('gun.on should receive updates after crashed relay peer comes back onli
 						if (!ack.err) {
 							test.done();
 						} else {
-							console.log('ALICE WAS UNABLE TO PUT DATA!');
-							test.fail();
+							test.fail('Alice was unable to put data: ' + ack.err);
 						}
 					});
 				});
@@ -230,57 +221,25 @@ describe('gun.on should receive updates after crashed relay peer comes back onli
 				return alice.run(function (test) {
 					test.async();
 					ref.put({ foo: 'bar' }, function (ack) {
-						if (!ack.err) {
-							test.done();
+						if (ack.err) {
+							test.fail(ack.err);
+							return;
 						}
+						test.done();
 					});
 				});
 			});
 
-			// FIXME: Don't copy paste the entire block!!
 			it('Restored relay peer', function () {
-				return carl.run(
-					function (test) {
-						let Gun;
-						const env = test.props;
-						const filepath = env.dir + '/data';
-						test.async();
-						const fs = require('fs');
-						try {
-							if (fs.existsSync(filepath)) {
-								fs.rmdirSync(filepath, { recursive: true });
-							}
-						} catch (e) {
-							console.error(e);
-							test.fail('');
-						}
-						const server = require('http').createServer(function (req, res) {
-							res.end('I AM CARL');
-						});
-						const port = env.config.port + 1;
-						try {
-							Gun = require(env.dir + '/../../index.js');
-						} catch (e) {
-							console.error(e);
-							test.fail('');
-						}
-						const gun = Gun({ file: filepath, web: server });
-						server.listen(port, function () {
-							test.done();
-						});
-					},
-					{ config, dir: __dirname }
-				);
+				return startRelay(carl);
 			});
 
 			it('Browsers reconnected', function () {
 				const tests = [];
-				const i = 0;
-				browsers.each(function (client, id) {
+				browsers.each(function (client) {
 					tests.push(
 						client.run(
 							function (test) {
-								let i;
 								test.async();
 								const config = test.props.config;
 								const seconds = 15;
@@ -288,13 +247,14 @@ describe('gun.on should receive updates after crashed relay peer comes back onli
 								const url = 'http://' + config.IP + ':' + (config.port + 1) + '/gun';
 								const peers = ref.back(1)._.opt.peers;
 
-								i = setInterval(function () {
-									if (peers[url] && peers[url].wire.readyState === 1) {
-										clearInterval(i);
+								const timer = setInterval(function () {
+									if (((peers[url] || '').wire || '').readyState === 1) {
+										clearInterval(timer);
 										test.done();
 										return;
 									}
 									if (Date.now() >= timeout) {
+										clearInterval(timer);
 										test.fail('Timed out after ' + seconds + ' seconds');
 									}
 								}, 10);
@@ -312,12 +272,14 @@ describe('gun.on should receive updates after crashed relay peer comes back onli
 					const seconds = 60;
 					const timeout = Date.now() + seconds * 1000;
 
-					const i = setInterval(function () {
+					const timer = setInterval(function () {
 						if (window.receivedSecond) {
+							clearInterval(timer);
 							test.done();
 							return;
 						}
 						if (Date.now() >= timeout) {
+							clearInterval(timer);
 							test.fail('Timed out after ' + seconds + ' seconds');
 						}
 					}, 10);

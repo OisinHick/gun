@@ -11,11 +11,12 @@ var config = {
 	port: 8765,
 	servers: 1,
 	browsers: 4,
-	i: 0,
 	route: {
 		'/': __dirname + '/index.html',
 		'/gun.js': __dirname + '/../../../gun.js',
 		'/gun/axe.js': __dirname + '/../../../axe.js',
+		'/gun/lib/radix.js': __dirname + '/../../../lib/radix.js',
+		'/gun/lib/webrtc.js': __dirname + '/../../../lib/webrtc.js',
 		'/jquery.js': __dirname + '/../../../examples/jquery.js'
 	}
 };
@@ -58,10 +59,10 @@ describe('AXE Test: LOADBALANCE', function () {
 				const env = test.props;
 				test.async();
 				try {
-					require('fs').unlinkSync(env.i + 'dataaxe');
+					require('gun/lib/fsrm')('', env.i + 'dataaxe');
 				} catch (e) {}
 				try {
-					require('fs').unlinkSync(env.i + 1 + 'dataaxe');
+					require('gun/lib/fsrm')('', env.i + 1 + 'dataaxe');
 				} catch (e) {}
 				const port = env.config.port + env.i;
 				const server = require('http').createServer(function (req, res) {
@@ -70,17 +71,6 @@ describe('AXE Test: LOADBALANCE', function () {
 				const Gun = require('gun');
 				const gun = (global.gun = Gun({ file: env.i + 'dataaxe', web: server, pid: 'Relay_pid' }));
 				console.log('		 [ RELAY PID ] ' + gun._.opt.pid);
-				Gun.on('create', function (root) {
-					this.to.next(root);
-					root.on('in', function (msg) {
-						console.log('[ GET RELAY ]* PID:' + gun._.opt.pid + ' RELAY MESSAGE: ', msg);
-						this.to.next(msg);
-					});
-					root.on('out', function (msg) {
-						console.log('[ OUT RELAY ]* ', msg);
-						this.to.next(msg);
-					});
-				});
 				server.listen(port, function () {
 					test.done();
 				});
@@ -98,7 +88,7 @@ describe('AXE Test: LOADBALANCE', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -119,7 +109,6 @@ describe('AXE Test: LOADBALANCE', function () {
 								this.to.next(msg);
 								if (msg.get && msg.get['#'] && msg.get['#'] !== 'balance') {
 									++gun.total_gets; // count the GETs that this peer receives
-									const hash = (msg['#'] ? '_' + msg['#'] : '') + (msg['><'] ? '_O ' : '');
 									gun.get('balance').set(gun._.opt.pid + ' ' + (msg['#'] ? '_msg_id_' + msg['#'] : ''));
 								}
 							});
@@ -130,7 +119,6 @@ describe('AXE Test: LOADBALANCE', function () {
 					{ i: (i += 1), config }
 				)
 			);
-			++config.i;
 		});
 		return Promise.all(tests);
 	});
@@ -138,15 +126,14 @@ describe('AXE Test: LOADBALANCE', function () {
 	it('Peers subscribe', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
 						test.async();
-						function done(value, key) {
+						gun.get('ref_soul').once(function () {
 							test.done();
-						}
-						gun.get('ref_soul').once(done);
+						});
 					},
 					{ i: (i += 1), config }
 				)
@@ -157,64 +144,25 @@ describe('AXE Test: LOADBALANCE', function () {
 
 	it('Check balance!', function () {
 		return server.run(function (test) {
-			// Array filter that keeps the first of equal values.
-			function onlyUnique(value, index, list) {
-				return list.indexOf(value) === index;
-			}
-			console.log('RELAY PID:' + gun._.opt.pid);
 			test.async();
-			gun.get('balance').once(function (balance, key) {
-				const unused = [];
-				let i = 0;
-				const participants = [];
-				const keys = Object.keys(balance._).sort();
-				for (i = 0; i < keys.length; ++i) {
-					participants.push(balance[keys[i]]);
+			gun.get('balance').once(function (balance) {
+				if (!balance) {
+					test.fail('No browser reported a GET.');
+					return;
 				}
-				participants.sort();
-				const pids = Object.keys(balance).sort();
-				const sortedPids = Object.keys(balance._['>'])
-					.map((soul) => balance[soul].split(' ')[0])
-					.filter(onlyUnique)
-					.sort();
-				const messageIds = Object.keys(balance._['>'])
-					.map((soul) => balance[soul].split(' ')[1])
-					.filter(onlyUnique);
-				const soulsByTime = Object.keys(balance._['>']).sort();
+				// Every entry is '<peer id> <message id>': collect which peers got each message.
 				const table = {};
-
-				for (i = 0; i < soulsByTime.length; ++i) {
-					const parts = balance[soulsByTime[i]].split(' ');
-					const peerId = parts[0];
-					const messageId = parts[1];
-					if (!table[messageId]) {
-						table[messageId] = [];
-					}
-					table[messageId].push(peerId);
-					if (table[messageId].length > 4) {
-						console.log('Ouch!!!!', table);
-						test.fail('Msg (' + messageId + ') with more then 4 requests.');
-						return;
-					}
-				}
-				for (i = 0; i < sortedPids.length; ++i) {
-					if (typeof sortedPids[i] !== 'string') {
-						continue;
-					}
-					const pid = sortedPids[i];
-				}
-				for (i = 0; i < pids.length; ++i) {
-					const previousPid = pids[i - 1];
-					const currentPid = pids[i];
-					if (!balance[previousPid] || !balance[currentPid]) {
-						continue;
-					}
-					if (typeof balance[previousPid] !== 'string') {
-						balance[previousPid] = 'relay';
-					}
-					if (typeof balance[currentPid] !== 'string') {
-						balance[currentPid] = 'relay';
-					}
+				Object.keys(balance._['>']).forEach(function (soul) {
+					const parts = balance[soul].split(' ');
+					(table[parts[1]] = table[parts[1]] || []).push(parts[0]);
+				});
+				console.log(table);
+				const tooMany = Object.keys(table).filter(function (messageId) {
+					return table[messageId].length > 4;
+				});
+				if (tooMany.length) {
+					test.fail('Messages with more than 4 requests: ' + tooMany.join(', '));
+					return;
 				}
 				setTimeout(test.done, 1000);
 			});

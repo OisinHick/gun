@@ -29,8 +29,8 @@ module.exports = {
 								.newPage()
 								.then((page) => {
 									page.on('console', (msg) => {
+										// Objects are shown as "JSHandle@object", which says nothing.
 										if (msg.text() === 'JSHandle@object') {
-											// FIXME: Avoid text comparison
 											return;
 										}
 										console.log(`${i} [${msg.type()}]: ${msg.text()}`);
@@ -39,8 +39,15 @@ module.exports = {
 								})
 								.then(() => {
 									console.log('Browser page ' + i + ' open');
+								})
+								.catch((err) => {
+									console.error('Browser page ' + i + ' failed:', err.message);
 								});
 						});
+				})
+				.catch((err) => {
+					console.error('Puppeteer could not start a browser:', err.message);
+					console.log('PLEASE OPEN ' + url + ' IN ' + count + ' BROWSER(S)!');
 				});
 		} catch (err) {
 			console.log('PLEASE OPEN ' + url + ' IN ' + count + ' BROWSER(S)!');

@@ -1,8 +1,7 @@
 {
   "name": "gun",
   "main": "gun.js",
-  "version": "0.1.5",
-  "homepage": "http://gunDB.io",
+  "homepage": "https://gun.eco",
   "authors": [
     { "name": "Mark Nadal",     "email": "mark@accelsor.com"    },
     { "name": "Alex LaFroscia", "email": "alex@lafroscia.com"   }

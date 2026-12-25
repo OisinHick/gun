@@ -31,20 +31,9 @@ var config = {
 		OUTGOINGS: 'outgoings',
 		MESSAGES: 'messages',
 		STORED_REQS: 'storedReqs'
-	},
-	stoppers: {}
+	}
 };
 var testData = Array(config.servers - 2).fill();
-// Random alphanumeric string. The client processes get their own copy as global.rands.
-const rands = (length) => {
-	let result = '';
-	const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-	const charactersLength = characters.length;
-	for (let i = 0; i < length; i++) {
-		result += characters.charAt(Math.floor(Math.random() * charactersLength));
-	}
-	return result;
-};
 
 var panic = require('panic-server');
 panic
@@ -78,7 +67,6 @@ var peerClients = new panic.ClientList([peer1, peer2]);
 var serverClients = servers.excluding(new panic.ClientList([peer1, peer2]));
 var alice = serverClients.pluck(1);
 var bob = serverClients.excluding(alice).pluck(1);
-var again = {};
 
 describe('Shocknet Test!', function () {
 	let handshakeRequestID;
@@ -91,23 +79,17 @@ describe('Shocknet Test!', function () {
 	it('Server Peer initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		peerClients.each(function (client, id) {
+		peerClients.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(3 + env.i + 'data');
+							require('gun/lib/fsrm')('', 3 + env.i + 'data');
 						} catch (e) {}
 						try {
-							require('fs').unlinkSync(env.i + 1 + 3 + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(3 + env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 1 + 3 + 'data');
+							require('gun/lib/fsrm')('', env.i + 1 + 3 + 'data');
 						} catch (e) {}
 						const port = env.config.port + 3 + env.i;
 						const server = require('http').createServer(function (req, res) {
@@ -116,7 +98,7 @@ describe('Shocknet Test!', function () {
 						const peerPort = env.i === 1 ? 5 : 4;
 						const peerAddr = 'http://' + env.config.IP + ':' + (env.config.port + peerPort) + '/gun';
 						const Gun = require('gun');
-						const gun = Gun({ file: 3 + env.i + 'data', web: server, peers: [peerAddr], axe: false });
+						Gun({ file: 3 + env.i + 'data', web: server, peers: [peerAddr], axe: false });
 						console.log(
 							'\x1b[32m',
 							` I am peer #${env.i}, I am listening on port ${port} and connecting to ${peerAddr}`,
@@ -136,10 +118,11 @@ describe('Shocknet Test!', function () {
 	it('Server Clients initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		serverClients.each(function (client, id) {
+		serverClients.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
+						// Random alphanumeric string.
 						global.rands = (length) => {
 							let result = '';
 							const characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
@@ -151,16 +134,10 @@ describe('Shocknet Test!', function () {
 						};
 						const env = test.props;
 						try {
-							require('fs').unlinkSync(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						try {
-							require('fs').unlinkSync(env.i + 1 + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 1 + 'data');
+							require('gun/lib/fsrm')('', env.i + 1 + 'data');
 						} catch (e) {}
 						const Gun = require('gun');
 						const peerAddr = 'http://' + env.config.IP + ':' + (env.config.port + 3 + env.i) + '/gun';
@@ -182,7 +159,7 @@ describe('Shocknet Test!', function () {
 	it('Server Clients auth with gun!', function () {
 		const tests = [];
 		let i = 0;
-		serverClients.each(function (client, id) {
+		serverClients.each(function (client) {
 			tests.push(
 				client
 					.run(
@@ -226,12 +203,11 @@ describe('Shocknet Test!', function () {
 	it('Server Clients generating SEA secret!', function () {
 		const tests = [];
 		let i = 0;
-		serverClients.each(function (client, id) {
+		serverClients.each(function (client) {
 			tests.push(
 				client.run(
 					async function (test) {
 						const done = test.async();
-						const env = test.props;
 						const SEA = require('gun/sea');
 						const user = global.user;
 						return SEA.secret(user._.sea.epub, user._.sea).then((mySecret) => {
@@ -250,7 +226,7 @@ describe('Shocknet Test!', function () {
 	it('Server Clients set display name!', function () {
 		const tests = [];
 		let i = 0;
-		serverClients.each(function (client, id) {
+		serverClients.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -287,7 +263,7 @@ describe('Shocknet Test!', function () {
 					.get(keys.PROFILE)
 					.get(keys.DISPLAY_NAME)
 					.on((displayName) => {
-						if (!displayName.startsWith('alice')) {
+						if (!displayName || !displayName.startsWith('alice')) {
 							test.fail(`display Name > ${displayName}`);
 						} else {
 							console.log(displayName);
@@ -342,7 +318,7 @@ describe('Shocknet Test!', function () {
 	it('Server Clients generate handshake node!', function () {
 		const tests = [];
 		let i = 0;
-		serverClients.each(function (client, id) {
+		serverClients.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -357,7 +333,7 @@ describe('Shocknet Test!', function () {
 								global.user
 									.get(keys.HANDSHAKE_NODES)
 									.get(address)
-									.put({ unused: 0 }, (ack1) => {
+									.put({ unused: 0 }, () => {
 										if (ack.err) {
 											test.fail('error fail ack:' + JSON.stringify(ack.err));
 										} else {
@@ -376,7 +352,7 @@ describe('Shocknet Test!', function () {
 	it('Server Clients generate order address!', function () {
 		const tests = [];
 		let i = 0;
-		serverClients.each(function (client, id) {
+		serverClients.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -402,7 +378,7 @@ describe('Shocknet Test!', function () {
 	it('Server Clients set bio!', function () {
 		const tests = [];
 		let i = 0;
-		serverClients.each(function (client, id) {
+		serverClients.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -438,7 +414,7 @@ describe('Shocknet Test!', function () {
 	it('Server Clients registering helpers', function () {
 		const tests = [];
 		let i = 0;
-		serverClients.each(function (client, id) {
+		serverClients.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -449,7 +425,7 @@ describe('Shocknet Test!', function () {
 							if (typeof epub === 'string') {
 								return epub;
 							} else {
-								fail(`Expected epub ti be string found ${typeof epub}`);
+								fail(`Expected epub to be a string, found ${typeof epub}`);
 							}
 						};
 						global.successfulHandshakeAlreadyExists = async (pub) => {
@@ -536,7 +512,7 @@ describe('Shocknet Test!', function () {
 				const { pub } = env.testData[index];
 				const keys = env.config.keys;
 				const maybeEncryptedOutgoingID = await global.user.get(keys.RECIPIENT_TO_OUTGOING).get(pub).then();
-				if (maybeEncryptedOutgoingID === 'string') {
+				if (typeof maybeEncryptedOutgoingID === 'string') {
 					global.hsData.maybeEncryptedOutgoingID = maybeEncryptedOutgoingID;
 				} else {
 					global.hsData.outgoingID = maybeEncryptedOutgoingID;
@@ -547,14 +523,9 @@ describe('Shocknet Test!', function () {
 		it(`Sending handshake request to ${name} 1: cleanup 5:decrypt recipientToOutgoingID !`, function () {
 			return testClient.run(function (test) {
 				const done = test.async();
-				const env = test.props;
-				const { index } = env;
-				const { pub } = env.testData[index];
-				const keys = env.config.keys;
 				const { maybeEncryptedOutgoingID } = global.hsData;
 
-				if (maybeEncryptedOutgoingID === 'string') {
-					global.hsData.maybeEncryptedOutgoingID = maybeEncryptedOutgoingID;
+				if (typeof maybeEncryptedOutgoingID === 'string') {
 					global.SEA.decrypt(maybeEncryptedOutgoingID, global.mySecret).then((outgoingID) => {
 						if (outgoingID) {
 							global.hsData.outgoingID = outgoingID;
@@ -572,20 +543,17 @@ describe('Shocknet Test!', function () {
 			return testClient.run(function (test) {
 				const done = test.async();
 				const env = test.props;
-				const { index } = env;
-				const { pub } = env.testData[index];
 				const keys = env.config.keys;
 				const { outgoingID } = global.hsData;
 
 				if (outgoingID) {
 					user
 						.get(keys.OUTGOINGS)
-						.get(outGoingID)
+						.get(outgoingID)
 						.put(null, (ack) => {
 							if (ack.err) {
 								test.fail('error fail ack:' + JSON.stringify(ack.err));
 							} else {
-								console.log('ok');
 								done();
 							}
 						});
@@ -602,7 +570,6 @@ describe('Shocknet Test!', function () {
 			function (test) {
 				const done = test.async();
 				const { pub } = test.props;
-				const { keys } = test.props.config;
 				const { user, pubToEpub, SEA } = global;
 				pubToEpub(pub, test.fail).then((bobEpub) => {
 					SEA.secret(bobEpub, user._.sea).then((ourSecret) => {
@@ -620,7 +587,6 @@ describe('Shocknet Test!', function () {
 			function (test) {
 				const done = test.async();
 				const { pub } = test.props;
-				const { keys } = test.props.config;
 				const { successfulHandshakeAlreadyExists } = global;
 				return successfulHandshakeAlreadyExists(pub).then((alreadyHandshaked) => {
 					if (alreadyHandshaked) {
@@ -663,6 +629,7 @@ describe('Shocknet Test!', function () {
 				if (typeof maybeLastRequestIDSentToUser === 'string') {
 					if (maybeLastRequestIDSentToUser.length < 5) {
 						test.fail('maybeLastRequestIDSentToUser.length < 5');
+						return;
 					}
 					const lastRequestIDSentToUser = maybeLastRequestIDSentToUser;
 					const hrInHandshakeNode = await gun
@@ -700,9 +667,6 @@ describe('Shocknet Test!', function () {
 		it(`${name}: create outgoing feed 2:ourSecret !`, function () {
 			return testClient.run(function (test) {
 				const done = test.async();
-				const env = test.props;
-				const { index } = env;
-				const { pub } = env.testData[index];
 				const { user, SEA } = global;
 				const { otherEpub } = global.hsData;
 				SEA.secret(otherEpub, user._.sea).then((ourSecret) => {
@@ -719,7 +683,7 @@ describe('Shocknet Test!', function () {
 				const { pub } = env.testData[index];
 				const keys = env.config.keys;
 				const maybeEncryptedOutgoingID = await global.user.get(keys.RECIPIENT_TO_OUTGOING).get(pub).then();
-				if (maybeEncryptedOutgoingID === 'string') {
+				if (typeof maybeEncryptedOutgoingID === 'string') {
 					global.hsData.maybeEncryptedOutgoingID = maybeEncryptedOutgoingID;
 				} else {
 					global.hsData.maybeOutgoingID = maybeEncryptedOutgoingID;
@@ -730,14 +694,9 @@ describe('Shocknet Test!', function () {
 		it(`${name}: create outgoing feed 2.9:decrypt maybeOutgoingID !`, function () {
 			return testClient.run(function (test) {
 				const done = test.async();
-				const env = test.props;
-				const { index } = env;
-				const { pub } = env.testData[index];
-				const keys = env.config.keys;
 				const { maybeEncryptedOutgoingID } = global.hsData;
 
-				if (maybeEncryptedOutgoingID === 'string') {
-					global.hsData.maybeEncryptedOutgoingID = maybeEncryptedOutgoingID;
+				if (typeof maybeEncryptedOutgoingID === 'string') {
 					global.SEA.decrypt(maybeEncryptedOutgoingID, global.mySecret).then((outgoingID) => {
 						if (outgoingID) {
 							global.hsData.maybeOutgoingID = outgoingID;
@@ -782,10 +741,7 @@ describe('Shocknet Test!', function () {
 		it(`${name}: create outgoing feed 3.2:encryptedForUsInitialMessage !`, function () {
 			return testClient.run(function (test) {
 				const done = test.async();
-				const env = test.props;
-				const { index } = env;
-				const { pub } = env.testData[index];
-				const { mySecret, SEA } = global;
+				const { SEA } = global;
 				const { ourSecret } = global.hsData;
 				SEA.encrypt('$$__SHOCKWALLET__INITIAL__MESSAGE', ourSecret).then((encryptedForUsInitialMessage) => {
 					global.hsData.encryptedForUsInitialMessage = encryptedForUsInitialMessage;
@@ -798,7 +754,7 @@ describe('Shocknet Test!', function () {
 				const done = test.async();
 				const env = test.props;
 				const keys = env.config.keys;
-				const { user, SEA } = global;
+				const { user } = global;
 				const { maybeOutgoingID, newOutgoingFeedID, encryptedForUsInitialMessage } = global.hsData;
 				if (typeof maybeOutgoingID === 'string') {
 					done();
@@ -866,28 +822,26 @@ describe('Shocknet Test!', function () {
 		it(`${name}: create outgoing feed 3.6:check OutgoingFeedID !`, function () {
 			return testClient.run(function (test) {
 				const done = test.async();
-				const env = test.props;
-				const keys = env.config.keys;
-				const { index } = env;
-				const { pub } = env.testData[index];
-				const { user } = global;
 				const { maybeOutgoingID, newOutgoingFeedID } = global.hsData;
 
 				if (typeof maybeOutgoingID === 'string') {
-					global.hsData.OutgoingFeedID = maybeOutgoingID;
+					global.hsData.outgoingFeedID = maybeOutgoingID;
 					done();
 				} else {
 					const outgoingFeedID = newOutgoingFeedID;
 					if (typeof outgoingFeedID === 'undefined') {
 						test.fail('__createOutgoingFeed() -> typeof outgoingFeedID === "undefined"');
+						return;
 					}
 
 					if (typeof outgoingFeedID !== 'string') {
 						test.fail('__createOutgoingFeed() -> expected outgoingFeedID to be an string');
+						return;
 					}
 
 					if (outgoingFeedID.length === 0) {
 						test.fail('__createOutgoingFeed() -> expected outgoingFeedID to be a populated string.');
+						return;
 					}
 					global.hsData.outgoingFeedID = outgoingFeedID;
 					done();
@@ -900,10 +854,6 @@ describe('Shocknet Test!', function () {
 		return alice.run(
 			function (test) {
 				const done = test.async();
-				const env = test.props;
-				const keys = env.config.keys;
-				const { index } = env;
-				const { pub } = env.testData[index];
 				const { SEA } = global;
 				const { outgoingFeedID, ourSecret } = global.hsData;
 				SEA.encrypt(outgoingFeedID, ourSecret).then((encryptedForUsOutgoingFeedID) => {
@@ -921,8 +871,6 @@ describe('Shocknet Test!', function () {
 					const done = test.async();
 					const env = test.props;
 					const keys = env.config.keys;
-					const { index } = env;
-					const { pub } = env.testData[index];
 					const { user, gun } = global;
 					const { currentHandshakeAddress, encryptedForUsOutgoingFeedID } = global.hsData;
 					const timestamp = Date.now();
@@ -977,10 +925,6 @@ describe('Shocknet Test!', function () {
 		return alice.run(
 			function (test) {
 				const done = test.async();
-				const env = test.props;
-				const keys = env.config.keys;
-				const { index } = env;
-				const { pub } = env.testData[index];
 				const { SEA, mySecret } = global;
 				const { newHandshakeRequestID } = global.hsData;
 				SEA.encrypt(newHandshakeRequestID, mySecret).then((encryptedHandshakeRequestID) => {
@@ -995,10 +939,6 @@ describe('Shocknet Test!', function () {
 		return alice.run(
 			function (test) {
 				const done = test.async();
-				const env = test.props;
-				const keys = env.config.keys;
-				const { index } = env;
-				const { pub } = env.testData[index];
 				const { SEA, mySecret } = global;
 				const { currentHandshakeAddress } = global.hsData;
 				SEA.encrypt(currentHandshakeAddress, mySecret).then((encryptedHandshakeAddress) => {
@@ -1015,9 +955,6 @@ describe('Shocknet Test!', function () {
 				const done = test.async();
 				const env = test.props;
 				const keys = env.config.keys;
-				const { index } = env;
-				const { pub } = env.testData[index];
-				const { SEA, mySecret } = global;
 				const {
 					encryptedHandshakeAddress,
 					encryptedForMeRecipientPub,
@@ -1085,18 +1022,19 @@ describe('Shocknet Test!', function () {
 				const done = test.async();
 				const env = test.props;
 				const { handshakeRequestID } = env;
-				const keys = env.config.keys;
-				const { gun } = global;
 				const { receivedReqs } = global.hsData;
 				const data = receivedReqs[handshakeRequestID];
 				if (typeof data.from !== 'string') {
 					test.fail(`expected "from" to be string, found ${typeof data.from}`);
+					return;
 				}
 				if (typeof data.response !== 'string') {
 					test.fail(`expected "response" to be string, found ${typeof data.response}`);
+					return;
 				}
 				if (typeof data.timestamp !== 'number') {
-					test.fail(`expected "timestamp" to be string, found ${typeof data.timestamp}`);
+					test.fail(`expected "timestamp" to be a number, found ${typeof data.timestamp}`);
+					return;
 				}
 				global.hsData.handshakeRequestID = handshakeRequestID;
 				global.hsData.data = receivedReqs[handshakeRequestID];
@@ -1110,8 +1048,6 @@ describe('Shocknet Test!', function () {
 		return bob.run(
 			function (test) {
 				const done = test.async();
-				const env = test.props;
-				const keys = env.config.keys;
 				const { pubToEpub } = global;
 				const { data } = global.hsData;
 				pubToEpub(data.from, test.fail).then((aliceEpub) => {
@@ -1126,8 +1062,6 @@ describe('Shocknet Test!', function () {
 		return bob.run(
 			function (test) {
 				const done = test.async();
-				const env = test.props;
-				const keys = env.config.keys;
 				const { SEA, user } = global;
 				const { otherEpub } = global.hsData;
 				SEA.secret(otherEpub, user._.sea).then((ourSecret) => {
@@ -1142,7 +1076,7 @@ describe('Shocknet Test!', function () {
 		return bob.run(
 			function (test) {
 				const done = test.async();
-				const { SEA, user } = global;
+				const { SEA } = global;
 				const { data, ourSecret } = global.hsData;
 				SEA.decrypt(data.response, ourSecret).then((incomingID) => {
 					if (typeof incomingID !== 'string') {

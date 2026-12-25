@@ -1,15 +1,8 @@
-import { createApp } from 'vue'
-import App from './src/App.vue'
+import { createApp } from 'vue';
+import App from './App.vue';
 import router from './router';
 
 import { IonicVue } from '@ionic/vue';
-
-
-import { useRouter } from 'vue-router'
-
-
-
-
 
 /* Core CSS required for Ionic components to work properly */
 import '@ionic/vue/css/core.css';
@@ -18,7 +11,7 @@ import '@ionic/vue/css/core.css';
 import '@ionic/vue/css/normalize.css';
 import '@ionic/vue/css/structure.css';
 import '@ionic/vue/css/typography.css';
-import '@ionic/vue/css/ionic.bundle.css'
+import '@ionic/vue/css/ionic.bundle.css';
 /* Optional CSS utils that can be commented out */
 import '@ionic/vue/css/padding.css';
 import '@ionic/vue/css/float-elements.css';
@@ -32,26 +25,20 @@ import './theme/variables.css';
 
 import { Capacitor } from '@capacitor/core';
 import { JeepSqlite } from 'jeep-sqlite/dist/components/jeep-sqlite';
-import { defineCustomElements as pwaElements} from '@ionic/pwa-elements/loader';
-import SqliteService from './services/sqliteService'; 
+import { defineCustomElements as pwaElements } from '@ionic/pwa-elements/loader';
+import SqliteService from './services/sqliteService';
 import DbVersionService from './services/dbVersionService';
 import StorageService from './services/storageService';
 import InitializeAppService from './services/initializeAppService';
-
-
-
 
 pwaElements(window);
 customElements.define('jeep-sqlite', JeepSqlite);
 const platform = Capacitor.getPlatform();
 
 const app = createApp(App)
-
   .use(IonicVue)
-  .use(useRouter)
 
   .use(router);
- 
 
 // Set the platform as global properties on the app
 app.config.globalProperties.$platform = platform;
@@ -67,30 +54,32 @@ app.config.globalProperties.$storageServ = storageServ;
 
 //Define and instantiate the InitializeAppService
 const initAppServ = new InitializeAppService(sqliteServ, storageServ);
- 
+
 const mountApp = () => {
-  initAppServ.initializeApp()
-  .then(() => {
-    router.isReady().then(() => {
-
-      app.mount('#app');
+  initAppServ
+    .initializeApp()
+    .then(() => {
+      router.isReady().then(() => {
+        app.mount('#app');
+      });
+    })
+    .catch((error) => {
+      console.error('App Initialization error:', error);
     });
-  })
-  .catch((error) => {
-    console.error('App Initialization error:', error);
-  });
-}
+};
 
-if (platform !== "web") {
+if (platform !== 'web') {
   mountApp();
 } else {
   window.addEventListener('DOMContentLoaded', async () => {
-      const jeepEl = document.createElement("jeep-sqlite");
-      document.body.appendChild(jeepEl);
-      customElements.whenDefined('jeep-sqlite').then(() => {
+    const jeepEl = document.createElement('jeep-sqlite');
+    document.body.appendChild(jeepEl);
+    customElements
+      .whenDefined('jeep-sqlite')
+      .then(() => {
         mountApp();
       })
-      .catch ((err) => {
+      .catch((err) => {
         console.error('jeep-sqlite creation error:', err);
       });
   });

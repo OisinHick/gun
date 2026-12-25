@@ -1,20 +1,15 @@
 // Browser UI for running and comparing benchmarks with Benchmark.js (used by ptsd.html and radix.html).
 // Needs jQuery and benchmark.js on the page; exports the global `stool`:
-//   add(title, code), setup(code), run(), abort(), clear(), share(), parse(gistId), text(code)
+//   add(title, code), setup(code), run(), abort(), clear(), parse(gistId), text(code)
 // Case code is edited in text areas, so it is handled as source text rather than as functions.
 (function () {
 	let suite;
-	const console = window.console || {
-		log: function (message) {
-			alert(message);
-		}
-	};
 	const stool = {};
 
 	// Stops the running suite and marks unfinished rows as aborted.
 	function abort() {
-		if (!suite || (suite && !suite.running)) {
-			return;
+		if (!suite || !suite.running) {
+			return stool;
 		}
 
 		suite.abort();
@@ -29,11 +24,9 @@
 
 	// Aborts any run and resets the results.
 	function clear() {
-		if (suite && suite.running) {
-			abort();
-		}
+		abort();
 
-		$('.results').each(function () {
+		$('.result').each(function () {
 			$(this).text('').removeClass('running');
 		});
 		return stool;
@@ -60,8 +53,9 @@
 			const result = $(this).addClass('running').text('queued');
 			suite.add(titles[i].value, cases[i].value, {
 				setup: common.val(),
-				onError: function (errorEvent, secondArg, thirdArg) {
-					console.log(errorEvent.message.message);
+				onError: function (event) {
+					result.text(String(event.target.error)).removeClass('running');
+					console.log(titles[i].value, event.target.error);
 				},
 				onCycle: (function (resultCell) {
 					return function (event) {
@@ -103,12 +97,8 @@
 			};
 		})(row);
 
-		const inputs = row.find('.input').each(function () {
-			this.onkeydown = function () {
-				abort();
-				const shareResult = $('#share-result').text('');
-				shareResult.attr('href', '');
-			};
+		row.find('.input').each(function () {
+			this.onkeydown = abort;
 		});
 		if (code) {
 			code = stool.text(code);
@@ -131,44 +121,6 @@
 	}
 	stool.setup = setup;
 
-	// Saves all cases as an anonymous public GitHub gist and shows a link that reloads them from its id.
-	function share() {
-		const body = {
-			public: true,
-			files: {}
-		};
-
-		const titles = document.getElementsByClassName('title');
-		const cases = document.getElementsByClassName('case');
-		const common = document.getElementById('common');
-
-		for (let i = 0; i < cases.length; i++) {
-			if (cases[i].value) {
-				body.files[titles[i].value || '__empty' + i] = { content: cases[i].value };
-			}
-		}
-
-		if (common.value) {
-			body.files.__common = { content: common.value };
-		}
-
-		if (Object.keys(body.files).length == 0) {
-			return;
-		}
-
-		const req = new XMLHttpRequest();
-		req.open('post', 'https://api.github.com/gists', true);
-		req.onload = function () {
-			const result = JSON.parse(req.responseText);
-			const shareResult = document.getElementById('share-result');
-			const location = window.location.toString().replace(/#.*$/, '');
-			shareResult.href = shareResult.innerText = location + '#' + result.id;
-		};
-		req.send(JSON.stringify(body));
-		return stool;
-	}
-	stool.share = share;
-
 	// Loads the cases of a gist, by id or from the URL hash. Returns false when there is no id to load.
 	function parse(id) {
 		if (!id && !window.location.hash.length) {
@@ -185,17 +137,13 @@
 				if (file == '__common') {
 					document.getElementById('common').value = files[file].content;
 				} else {
-					// BUG: add() returns a jQuery object, which has no getElementsByClassName, so this throws for every case.
 					const row = add();
-					row.getElementsByClassName('title')[0].value = file;
-					row.getElementsByClassName('case')[0].value = files[file].content;
+					row.find('.title').val(file);
+					row.find('.case').val(files[file].content);
 				}
 			}
 		};
 		req.send();
-
-		const shareResult = document.getElementById('share-result');
-		shareResult.href = shareResult.innerText = window.location;
 
 		return true;
 	}
@@ -218,9 +166,7 @@
 	};
 	document.getElementById('run').onclick = run;
 	document.getElementById('abort').onclick = abort;
-	document.getElementById('share').onclick = share;
 
-	if (!parse()) {
-	}
+	parse();
 	window.stool = stool; // export
 })();

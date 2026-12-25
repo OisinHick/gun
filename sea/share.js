@@ -14,34 +14,48 @@ User.prototype.pair = function () {
 		proxy = new Proxy(
 			{ DANGER: '\u2620' },
 			{
-				get: function (target, property, receiver) {
-					let sea;
-					if (!get(user, 'is') || !(sea = get(get(user, '_'), 'sea'))) {
-						return;
-					}
-					return get(sea, property);
+				get: function (target, property) {
+					return get(user, 'is') && get(get(get(user, '_'), 'sea'), property);
 				}
 			}
 		);
 	} catch (error) {}
 	return proxy;
 };
-// Deprecated: logs in, writes null to every property of the account, then logs out.
+// Deprecated: logs in, writes null to every property of the account, then logs out. Calls back
+// {ok: 0} or {err}. The public key and the link in the alias list cannot be removed.
 User.prototype.delete = async function (alias, pass, callback) {
 	console.log('user.delete() IS DEPRECATED AND WILL BE MOVED TO A MODULE!!!');
 	const gun = this;
 	const user = gun.back('user');
-	try {
-		user.auth(alias, pass, (ack) => {
-			user.map().once(function () {
-				this.put(null);
+	callback = callback || noop;
+	user.auth(alias, pass, (ack) => {
+		if (ack.err) {
+			return callback(ack);
+		}
+		user.once((data) => {
+			const keys = Object.keys(data || {}).filter((key) => key !== '_' && key !== 'pub');
+			let waiting = keys.length;
+			let err;
+			// The writes are signed, so stay logged in until all of them are done.
+			const done = function () {
+				user.leave();
+				callback(err ? { err } : { ok: 0 });
+			};
+			if (!waiting) {
+				return done();
+			}
+			keys.forEach((key) => {
+				user.get(key).put(null, (ack) => {
+					// `lack` means that no peer or storage answered, not that it failed.
+					err = err || (!ack.lack && ack.err);
+					if (!--waiting) {
+						done();
+					}
+				});
 			});
-			user.leave();
-			(callback || noop)({ ok: 0 });
 		});
-	} catch (error) {
-		Gun.log('User.delete failed! Error:', error);
-	}
+	});
 	return gun;
 };
 // Deprecated: check `user.is` instead. Resolves to the user's context if someone is logged in,
@@ -73,7 +87,6 @@ function pathInUser(chain) {
 // for every trusted key, then mix the results.
 User.prototype.trust = async function (otherUser) {
 	console.log('`.trust` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
-	// TODO: BUG: the SEA read listener needs to be async, so core needs to be async too.
 	const user = this.back(-1).user();
 	const path = pathInUser(this);
 	const theirPub = await otherUser.get('pub').then();
@@ -82,8 +95,28 @@ User.prototype.trust = async function (otherUser) {
 	}
 	user.get('trust').get(path).put(theirPub);
 };
-// Experimental: lets `recipient` (a user chain) decrypt the value at this path. The path has
-// one random secret, stored encrypted for us and, here, for the recipient.
+// The random secret of a path, stored encrypted for ourselves in our `grant` table. Creates
+// one when there is none.
+async function secretOfPath(user, pair, path) {
+	// user.secret() used to keep it in the `trust` table, where user.grant() did not find it.
+	for (const table of ['grant', 'trust']) {
+		const stored = await user.get(table).get(pair.pub).get(path).then();
+		const secret = stored && (await SEA.decrypt(stored, pair));
+		if (secret) {
+			return secret;
+		}
+	}
+	const secret = SEA.random(16).toString('base64');
+	user
+		.get('grant')
+		.get(pair.pub)
+		.get(path)
+		.put(await SEA.encrypt(secret, pair));
+	return secret;
+}
+// Experimental: lets `recipient` (a user chain) decrypt what user.secret() saves at this path.
+// Stores the secret of the path at our grant/<their pub>/<path>, encrypted with
+// SEA.secret(their epub, our pair).
 User.prototype.grant = function (recipient, callback) {
 	console.log('`.grant` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
 	const gun = this;
@@ -91,22 +124,14 @@ User.prototype.grant = function (recipient, callback) {
 	const pair = user._.sea;
 	const path = pathInUser(gun);
 	(async function () {
-		let encrypted;
-		let secret = await user.get('grant').get(pair.pub).get(path).then();
-		secret = await SEA.decrypt(secret, pair);
-		if (!secret) {
-			secret = SEA.random(16).toString();
-			encrypted = await SEA.encrypt(secret, pair);
-			user.get('grant').get(pair.pub).get(path).put(encrypted);
-		}
-		let pub = recipient.get('pub').then();
-		let epub = recipient.get('epub').then();
-		pub = await pub;
-		epub = await epub;
-		const sharedSecret = await SEA.secret(epub, pair);
-		encrypted = await SEA.encrypt(secret, sharedSecret);
+		const secret = await secretOfPath(user, pair, path);
+		const pub = await recipient.get('pub').then();
+		const epub = await recipient.get('epub').then();
+		const encrypted = await SEA.encrypt(secret, await SEA.secret(epub, pair));
 		user.get('grant').get(pub).get(path).put(encrypted, callback);
-	})();
+	})().catch((error) => {
+		(callback || noop)({ err: Gun.log('' + error) });
+	});
 	return gun;
 };
 // Experimental: saves `data` at this path, encrypted with the path's own secret.
@@ -115,25 +140,12 @@ User.prototype.secret = function (data, callback) {
 	const gun = this;
 	const user = gun.back(-1).user();
 	const pair = user.pair();
-	let path = '';
-	gun.back((context) => {
-		if (context.is) {
-			return;
-		}
-		path += context.get || '';
-	});
+	const path = pathInUser(gun);
 	(async function () {
-		let encrypted;
-		let secret = await user.get('trust').get(pair.pub).get(path).then();
-		secret = await SEA.decrypt(secret, pair);
-		if (!secret) {
-			secret = SEA.random(16).toString();
-			encrypted = await SEA.encrypt(secret, pair);
-			user.get('trust').get(pair.pub).get(path).put(encrypted);
-		}
-		encrypted = await SEA.encrypt(data, secret);
-		gun.put(encrypted, callback);
-	})();
+		gun.put(await SEA.encrypt(data, await secretOfPath(user, pair, path)), callback);
+	})().catch((error) => {
+		(callback || noop)({ err: Gun.log('' + error) });
+	});
 	return gun;
 };
 

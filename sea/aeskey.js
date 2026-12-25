@@ -5,8 +5,7 @@ const settings = require('./settings');
 const sha256 = require('./sha256');
 
 // Derives the AES-GCM key for one message: SHA-256 of the key text followed by the salt.
-const importAesKey = async (key, salt, opt) => {
-	opt = opt || {};
+const importAesKey = async (key, salt) => {
 	const combo = key + (salt || shim.random(8)).toString('utf8');
 	const hash = shim.Buffer.from(await sha256(combo), 'binary');
 

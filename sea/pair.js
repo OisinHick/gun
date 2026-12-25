@@ -8,24 +8,9 @@ require('./settings');
 // when it gets no credentials; an extension may define SEA.name first.
 SEA.name =
 	SEA.name ||
-	(async (callback, opt) => {
-		try {
-			if (callback) {
-				try {
-					callback();
-				} catch (error) {
-					console.log(error);
-				}
-			}
-		} catch (error) {
-			console.log(error);
-			SEA.err = error;
-			if (SEA.throw) {
-				throw error;
-			}
-			if (callback) {
-				callback();
-			}
+	(async (callback) => {
+		if (callback) {
+			callback();
 		}
 	});
 

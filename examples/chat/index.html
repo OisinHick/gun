@@ -133,9 +133,9 @@
     <div class="chat__form-container hue2">
       <form class="chat__form">
         <label for="name-input" class="visually-hidden">Name</label>
-        <input id="name-input" class="chat__name-input" placeholder="Name"></input>
+        <input id="name-input" class="chat__name-input" placeholder="Name">
         <label for="message-input" class="visually-hidden">Message</label>
-        <input id="message-input" class="chat__message-input" placeholder="Write a message..."></input>
+        <input id="message-input" class="chat__message-input" placeholder="Write a message...">
         <button class="chat__submit say hue2">say</button>
       </form>
     </div>
@@ -152,20 +152,12 @@
 
   <script src="/jquery.js"></script>
   <script src="/gun.js"></script>
-  <script src="/gun/nts.js"></script>
   <script>
   	// Chat room: each message is added to a set, and shown in order of time.
   	var gun = Gun(location.origin + '/gun');
   	var chat = gun.get('converse/' + location.hash.slice(1));
 
-  	$('.chat__submit').on('click', submit);
-  	$('.chat_form').on('keydown', enter);
-  	function enter(event) {
-  		if (event.which !== 13) {
-  			return;
-  		}
-  		submit(event);
-  	}
+  	$('.chat__form').on('submit', submit);
   	function submit(event) {
   		event.preventDefault();
 
@@ -187,21 +179,17 @@
   	}
 
   	chat.map().once((msg, id) => {
-  		if (!msg) {
+  		if (!msg || !msg.when || document.getElementById('msg-' + id)) {
   			return;
   		}
   		const messageList = $('.chat__message-list');
-  		const last = sort(msg.when, messageList.children('li').last());
-
-  		let item = $('#msg-' + id)[0];
-  		if (!item) {
-  			item = $('.model li')
-  				.clone(true) // else create it
-  				.attr('id', 'msg-' + id)
-  				.insertAfter(last);
-  		}
-
-  		item = $(item);
+  		const earlier = messageList.children('li').filter(function () {
+  			return parseFloat($(this).find('.sort').text() || 0) <= msg.when; // always includes the empty first item
+  		});
+  		const item = $('.model li')
+  			.clone()
+  			.attr('id', 'msg-' + id)
+  			.insertAfter(earlier.last());
   		item.find('.chat__name').text(msg.who);
   		item.find('.chat__message-text').text(msg.what);
   		item.find('.sort').text(msg.when);
@@ -211,13 +199,6 @@
 
   		$('html, body').stop(true, true).animate({ scrollTop: messageList.height() });
   	});
-
-  	// The last item that is not later than `time`, searching upwards from `item`.
-  	function sort(time, item) {
-  		return parseFloat(time) >= parseFloat($(item).find('.sort').text() || -Infinity)
-  			? item
-  			: sort(time, item.prev());
-  	}
   </script>
 </body>
 

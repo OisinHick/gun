@@ -7,7 +7,7 @@ require('./base64');
 // https://github.com/feross/safe-buffer#update
 const SeaArray = require('./array');
 function SafeBuffer(...props) {
-	console.warn('new SafeBuffer() is depreciated, please use SafeBuffer.from()');
+	console.warn('new SafeBuffer() is deprecated, please use SafeBuffer.from()');
 	return SafeBuffer.from(...props);
 }
 SafeBuffer.prototype = Object.create(Array.prototype);
@@ -25,8 +25,8 @@ Object.assign(SafeBuffer, {
 		if (typeof input === 'string') {
 			const encoding = arguments[1] || 'utf8';
 			if (encoding === 'hex') {
-				const bytes = input.match(/([\da-fA-F]{2})/g).map((byte) => parseInt(byte, 16));
-				if (!bytes || !bytes.length) {
+				const bytes = (input.match(/[\da-fA-F]{2}/g) || []).map((byte) => parseInt(byte, 16));
+				if (!bytes.length) {
 					throw new TypeError("Invalid first argument for type 'hex'.");
 				}
 				buffer = SeaArray.from(bytes);
@@ -43,10 +43,6 @@ Object.assign(SafeBuffer, {
 				const bytes = new Uint8Array(length);
 				Array.from({ length }, (_, i) => (bytes[i] = decoded.charCodeAt(i)));
 				buffer = SeaArray.from(bytes);
-			} else if (encoding === 'binary') {
-				// Never reached: 'binary' is handled above. Kept from the old version,
-				// which mishandled some btoa calls.
-				buffer = SeaArray.from(input);
 			} else {
 				console.info('SafeBuffer.from unknown encoding: ' + encoding);
 			}

@@ -141,10 +141,7 @@ function Mesh(root) {
 		if (field) {
 			return;
 		}
-		// TODO: Hashing unhashed puts here is disabled. Add a warning or penalty instead?
 		const hash = msg['##'];
-		if (!hash && false && msg.put !== undefined) {
-		}
 		// When C and D both reply to B with the same data their message ids differ, but the hash is
 		// the same, so B can drop the second. Also skip a GET whose sender already has this data.
 		if (hash && (field = msg['@'] || (msg.get && id)) && dup.check((ackHash = field + hash))) {
@@ -610,18 +607,19 @@ function Mesh(root) {
 	};
 	// Peer disconnected.
 	mesh.bye = function (peer) {
-		if (peer.met) {
-			--mesh.near;
-		}
+		const metAt = peer.met;
 		delete peer.met;
+		if (metAt) {
+			--mesh.near;
+			// Running average of how long peers stay connected, for lib/stats.js.
+			const connectedMs = Date.now() - metAt;
+			mesh.bye.time = ((mesh.bye.time || connectedMs) + connectedMs) / 2;
+		}
 		root.on('bye', peer);
-		let connectedMs = Date.now();
-		connectedMs = connectedMs - (peer.met || connectedMs);
-		mesh.bye.time = ((mesh.bye.time || connectedMs) + connectedMs) / 2;
 	};
 	// Built-in DAM control handlers: '!' logs a remote error, '?' exchanges peer ids (pid),
 	// 'mob' asks us to move to another peer (AXE overrides this).
-	mesh.hear['!'] = function (msg, peer) {
+	mesh.hear['!'] = function (msg) {
 		opt.log('Error:', msg.err);
 	};
 	mesh.hear['?'] = function (msg, peer) {

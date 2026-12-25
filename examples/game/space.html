@@ -10,7 +10,6 @@
 	<p id="debug" style="position: fixed; bottom: 0px; color: white; height: 1em;"></p>
 	<script src="../jquery.js"></script>
 	<script src="../../../gun/gun.js"></script>
-	<!-- script src="../../../gun/nts.js"></script -->
 	<script src="../../../gun/lib/webrtc.js"></script>
 	<script>
 		// Space ships that fly, shoot and explode, shared between all players through GUN.
@@ -19,8 +18,11 @@
 		var game = { gun: gun.get('example/game/space'), area: {}, ships: {} };
 		game.keys = { 38: 'up', 37: 'left', 39: 'right', 40: 'down', 32: 'space' };
 		$(document).on('keydown', (event) => {
-			let key = event.keyCode;
-			game.keys[(key = game.keys[key])] = true;
+			const key = game.keys[event.keyCode];
+			if (!key) {
+				return;
+			}
+			game.keys[key] = true;
 			const me = game.me;
 			if (!me) {
 				return;
@@ -32,7 +34,10 @@
 		});
 		$(document).on('keyup', (event) => {
 			game.sync();
-			game.keys[game.keys[event.keyCode]] = false;
+			const key = game.keys[event.keyCode];
+			if (key) {
+				game.keys[key] = false;
+			}
 		});
 		// Fire the laser of a ship. Our own ship only records the time and syncs it; the update that comes
 		// back then shows the laser, as it does for the other players.
@@ -61,7 +66,7 @@
 			);
 		};
 		// Without data: spawn our own ship. With data: create or update the ship of a player.
-		game.ship = function (data, unusedElement) {
+		game.ship = function (data) {
 			if (!data) {
 				// spawn our ship
 				const id = String.random(1, 'abcdefghijklmno');
@@ -87,8 +92,9 @@
 			thisShip.ay = thisShip.ay || 0;
 			thisShip.ar = thisShip.ar || 0;
 			thisShip.data = data;
-			thisShip.$ = thisShip.$ || (thisShip.gun ? $('#me') : $('#me').clone(true).attr('id', data.id).appendTo('#area'));
-			if (!thisShip.l) {
+			thisShip.$ =
+				thisShip.$ || (thisShip.gun ? $('#me') : game.model.clone().attr('id', data.id).appendTo('#area'));
+			if (data.l) {
 				game.shoot(thisShip, data.l);
 			}
 			// Called for every animation frame.
@@ -123,15 +129,17 @@
 						thisShip.ay = 0;
 					}
 
-					Object.keys(game.ships).forEach((key, ship) => {
-						ship = game.ships[key];
-						if (ship.gun) {
+					Object.keys(game.ships).forEach((key) => {
+						const ship = game.ships[key];
+						if (ship.gun || !ship.l) {
 							return;
 						}
-						if (!ship.l) {
-							return;
-						}
-						if (ship.x - 50 <= thisShip.x && thisShip.x <= ship.x + 50 && ship.y - 50 <= thisShip.y && thisShip.y <= ship.y + 50) {
+						if (
+							ship.x - 50 <= thisShip.x &&
+							thisShip.x <= ship.x + 50 &&
+							ship.y - 50 <= thisShip.y &&
+							thisShip.y <= ship.y + 50
+						) {
 							thisShip.data.t = -1;
 							game.sync(true);
 							thisShip.boom = true;
@@ -162,14 +170,16 @@
 				thisShip.calc ||
 				function (elapsed, now) {
 					const data = thisShip.data;
+					if (!data) {
+						return;
+					}
 					const age = now - data.t || 0;
 					if (age > 30 * 1000) {
 						delete game.ships[data.id];
-						thisShip.$.remove();
+						// Explode, unless the ship was already gone when this page was opened.
+						thisShip.$.toggleClass('boom', !!thisShip.css);
+						setTimeout(() => thisShip.$.remove(), 500);
 						return true;
-					}
-					if (!data) {
-						return;
 					}
 					const speed = Math.sqrt(data.vx * data.vx + data.vy * data.vy);
 					if (speed > 0.15) {
@@ -204,17 +214,12 @@
 			}
 			const keys = game.keys;
 			if (shoot || keys.up || keys.right || keys.left || keys.down) {
-				const data = {};
-				// 1 layer clone.
-				Object.keys(me.data).forEach((field) => {
-					data[field] = me.data[field];
-				});
+				const data = Object.assign({}, me.data);
 				data.x = data.x / game.area.x;
 				data.y = data.y / game.area.y;
 				me.gun.put(data);
 			}
 		};
-		game.frame = window.requestAnimationFrame || setTimeout;
 		game.resize = function () {
 			game.area.x = $('#area').innerWidth();
 			game.area.y = $('#area').innerHeight();
@@ -225,69 +230,60 @@
 			let now;
 			game.now = Gun.state();
 			game.resize();
+			game.model = $('#me').clone();
 			game.ship();
 			game.gun
 				.get('players')
 				.map()
 				.on((data, id) => {
-					data = JSON.parse(JSON.stringify(data)); // clone the object; slow, but simple
+					data = Object.assign({}, data);
+					delete data._; // GUN's own data, must not be saved as fields of the ship
 					data.x = data.x * game.area.x;
 					data.y = data.y * game.area.y;
 					data.id = data.id || id;
 					game.ship(data);
 				});
-			const frame = game.frame;
 			const ships = game.ships;
 			let last = game.now;
 			setInterval(game.sync, 99);
-			frame(function next(unusedTime) {
-				frame(next, 1000 / 60);
+			requestAnimationFrame(function next() {
+				requestAnimationFrame(next);
 				now = game.now = Gun.state();
 				diff = now - last;
 				last = now;
-				Object.keys(ships).forEach((key, ship) => {
-					ship = ships[key];
-					if (!ship.frame) {
-						return;
+				Object.keys(ships).forEach((key) => {
+					if (ships[key].frame) {
+						ships[key].frame(diff, now);
 					}
-					ship.frame(diff, now);
 				});
-			}, 1000 / 60);
+			});
 		};
 		$(() => {
 			game.start();
 		});
 
-		// WebRTC test: only send WebRTC setup messages through relays, so that game data has to go peer to peer.
-		gun.on('hi', (peer) => {
-			console.log('hi!', peer);
+		// WebRTC test: once another player is connected directly, send only WebRTC setup messages through
+		// relays, so that game data has to go peer to peer.
+		gun.on('hi', function (peer) {
+			this.to.next(peer);
 			if (peer.url) {
 				return;
 			}
 			const peers = gun.back('opt.peers');
-			Object.keys(peers).forEach((id, peer) => {
-				peer = peers[id];
-				if (!peer.url || !peer.wire) {
+			Object.keys(peers).forEach((id) => {
+				const relay = peers[id];
+				if (!relay.url || !relay.wire || relay.wire.sendAll) {
 					return;
 				}
-				peer.wire._send = peer.wire.send;
-				peer.wire.send = send;
-				const notice = 'GOBBLE GOBBLE: Not sending any non-WebRTC messages to ' + peer.url;
-				console.log(notice);
-				$('#debug').text(notice);
+				relay.wire.sendAll = relay.wire.send;
+				relay.wire.send = function (raw) {
+					if (raw && raw.indexOf('rtc') >= 0) {
+						this.sendAll(raw);
+					}
+				};
+				$('#debug').text('Not sending any non-WebRTC messages to ' + relay.url);
 			});
 		});
-		function send(raw) {
-			if (!raw) {
-				return;
-			}
-			if (raw.indexOf('rtc') >= 0) {
-				if (!this._send) {
-					return;
-				}
-				return this._send(raw);
-			}
-		}
 	</script>
 	<style>
 		html, body {
@@ -299,7 +295,6 @@
 			position: relative;
 		}
 		#area {
-		  width: 95%;
 		  width: 1024px;
 		  height: 768px;
 		  margin: 0 auto;
@@ -319,7 +314,7 @@
 		#me {
 			border-bottom: 15px solid limegreen;
 		}
-		.boom {
+		#area .boom {
 			border: 1vmax dotted yellow;
 			border-bottom: 1vmax dotted yellow;
 			height: 5vmax;
@@ -336,4 +331,5 @@
 			left: -50px;
 		}
 	</style>
+</body>
 </html>

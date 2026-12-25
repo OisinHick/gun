@@ -33,13 +33,12 @@
 				</div>
 				<a href="info">more info</a>
 			</form>
-		</div id="sign">
-		
+		</div>
+
 		<div id="people" class="hue2 page">
 			<ul name="users" class="pad">
 				<h3>Here is a list of people:</h3>
 				<li name="#">
-					<!-- <h3 name="."></h3> -->
 					<ul>
 						<a href="person" name="#" class="whitet act">
 							<li>
@@ -53,27 +52,29 @@
 					</ul>
 				</li>
 			</ul>
-		</div id="people">
-		
-		<div id="converse" class="page">
-			<ul>
-			</ul>
-			<div class="model">
-				<li class="msg">
-					<span name="fro">Alias</span>: <span name="what"></span>
-				</li>
+		</div>
+
+		<div id="converse" class="hue3 page">
+			<a class="whitet act back">&#8592;</a>
+			<div class="pad">
+				<h2>Private messages with <span class="to">...</span></h2>
+				<ul></ul>
+				<div class="model">
+					<li class="msg shade rim">
+						<b name="from"></b>: <span name="what"></span><span name="when" class="sort none"></span>
+					</li>
+				</div>
+				<form>
+					<textarea class="jot" placeholder="Write a message..."></textarea>
+					<input type="submit" class="huet2 sap act symbol" value="send">
+					<div class="status"></div>
+				</form>
 			</div>
-			<form>
-				<input placeholder="to" name="to">
-				<textarea name="what"></textarea>
-				<input type="submit" value="submit">
-				<div class="status"></div>
-			</form>
-		</div id="converse">
-		
+		</div>
+
 		<div id="person" class="hue3 page">
 			<style>
-				#person .back {
+				.back {
 					position: absolute;
 					top: 0.3em;
 					left: 0.5em;
@@ -82,12 +83,10 @@
 					z-index: 99999;
 				}
 			</style>
-			<a href="people" class="whitet act back">&#8592</a>
+			<a href="people" class="whitet act back">&#8592;</a>
 			<div class="pad">
 				<div name="who">
-					<!-- img src="" -->
 					<h2 name="name" contenteditable="true">Name</h2>
-					<i name="born"></i>
 					<span name="bio" contenteditable="true">bio</span>
 					<form id="say" class="center none">
 						<input class="jot" placeholder="Say something!" style="width: 80%;">
@@ -99,14 +98,17 @@
 						</ul>
 					</div>
 				</div>
+				<a id="message" class="act loud none">Send a private message</a>
 				<input name="pub">
 			</div>
-		</div id="person">
+		</div>
 
 		<div id="info" class="page">
-			<p>A mysterious new example app has appeared! It is not finished/ready yet.</p>
-		</div id="info">
-		
+			<p>Everything you say here is public, except for private messages, which are encrypted.</p>
+			<p>Your account is a key pair, protected by your passphrase. Nobody can reset it for you.</p>
+			<p><a href="sign">back</a></p>
+		</div>
+
 		<div id="tell" class="center">
 			<style>
 				#tell {
@@ -140,236 +142,182 @@
 		<script src="/jquery.js"></script>
 		<script src="/gun.js"></script>
 		<script src="/gun/sea.js"></script>
-		<script src="/gun/as.js"></script>
-		<script src="/gun/nts.js"></script>
 		<script>
-			// Contacts: sign in, publish what you say, and look at other people.
-			// An interactive tutorial for a simplified version: https://scrimba.com/c/c2gBgt4
+			// as.js uses the global `gun` if there is one, so create it first.
 			var gun = Gun(location.origin + '/gun');
-			var app = gun.get('example/contacts/7');
 			var user = gun.user();
-			var c = (window.c = {});
+		</script>
+		<script src="/gun/as.js"></script>
+		<script>
+			// Contacts: sign in, publish what you say, look at other people, and send them private messages.
+			// An interactive tutorial for a simplified version: https://scrimba.com/c/c2gBgt4
+			JOY.start = function () {}; // each page below binds its own part, instead of the whole document
 			(function () {
-				c.hash = location.hash.slice(1);
-				gun.on('auth', (ack) => {
-					if (c.hash === 'sign') {
-						c.hash = '';
-					}
-					as.route(c.hash || 'people');
-				});
-				gun.on('secure', function (msg) {
-					let isInvalid;
-					// The shared list of users may only contain links from an alias to that alias.
-					if (!msg.put || !msg.put.users) {
-						return;
-					}
-
-					Gun.node.is(msg.put.users, (value, key) => {
-						Gun.SEA.verify(value, false, (link) => {
-							if ('~@' + key === Gun.val.link.is(link)) {
-								return;
-							}
-							isInvalid = true;
-						});
-						if (isInvalid) {
-							return isInvalid;
-						}
-					});
-					if (isInvalid) {
-						return;
-					}
-					this.to.next(msg);
-				});
-				$(document)
-					.on(
-						'keyup',
-						'form.sign input:first',
-						as.wait(() => {})
-					)
-					.on('click', 'form.sign button:last', function () {
-						const button = $(this);
-						const form = $(this).closest('form');
-						const data = { alias: form.find('input:first').val(), pass: form.find('input:last').val() };
-						data.born = Gun.time.is();
-						if (!data.alias || data.alias.length < 5) {
-							c.tell('Alias needs to be longer than 5 characters.');
-							return;
-						}
-						if (!data.pass || data.pass.length < 9) {
-							c.tell('Passphrase needs to be longer than 9 characters.');
-							return;
-						}
-						button.addClass('pulse');
-						data.alias = data.alias.toLowerCase();
-						user.create(data.alias, data.pass, (ack) => {
-							if (!ack.wait) {
-								button.removeClass('pulse');
-							}
-							if (ack.err) {
-								c.tell(ack.err);
-								return;
-							}
-							if (ack.pub) {
-								gun
-									.get('users')
-									.get(data.alias)
-									.put(gun.get('~@' + data.alias));
-							}
-							session(data);
-							user.auth(data.alias, data.pass);
-						});
-					})
-					.on('click', 'form.sign button:first', become);
-				function become() {
-					const form = $('#sign').find('form');
-					const data = { alias: form.find('input:first').val(), pass: form.find('input:last').val() };
-					data.alias = data.alias || sessionStorage.alias;
-					data.pass = data.pass || sessionStorage.tmp;
-					if (!data.alias || data.alias.length < 5) {
-						c.tell('Alias needs to be longer than 5 characters.');
-						return;
-					}
-					if (!data.pass || data.pass.length < 9) {
-						c.tell('Passphrase needs to be longer than 9 characters.');
-						return;
-					}
-					const button = form.find('button:first');
-					button.addClass('pulse');
-					data.alias = data.alias.toLowerCase();
-					user.auth(data.alias, data.pass, (ack) => {
-						if (!ack.wait) {
-							button.removeClass('pulse');
-						}
-						if (ack.err) {
-							c.tell(ack.err);
-							return;
-						}
-						session(data);
-					});
-				}
-				if (!location.hash) {
-					as.route('sign');
-				}
-				if (!window.sessionStorage) {
-					window.sessionStorage = { clear: function () {} };
-				}
-				if (sessionStorage.tmp) {
-					become();
-				}
-				function session(data) {
-					if (!sessionStorage) {
-						return;
-					}
-					sessionStorage.alias = data.alias;
-					sessionStorage.tmp = data.pass;
-				}
-				c.tell = function (what, duration) {
+				const requested = location.hash.slice(1);
+				let tellTimer;
+				function tell(what, duration) {
 					const box = $('#tell').find('p');
 					box.addClass('notify').text(what);
-					clearTimeout(c.tell.to);
-					c.tell.to = setTimeout(() => {
+					clearTimeout(tellTimer);
+					tellTimer = setTimeout(() => {
 						box.removeClass('notify');
 					}, duration || 2500);
-				};
-			})();
-			(function () {
-				$(document).on('submit', '#say', function (event) {
-					event.preventDefault();
-					user
-						.get('who')
-						.get('said')
-						.set({
-							what: $(this).find('.jot').val()
-						});
-					$(this).find('.jot').val('');
-				});
-			})();
-			as.route.page('sign', () => {
-				$(document.forms.inup.alias).focus();
-			});
-			as.route.page('people', () => {
-				if (!user.is) {
-					return as.route('sign');
 				}
-				as('#people', gun, (data, key, element) => {
-					if (key !== 'pub') {
+				gun.on('auth', () => {
+					as.route(requested && requested !== 'sign' ? requested : 'people');
+				});
+				// The filled in alias and passphrase, or nothing if they are too short.
+				function credentials() {
+					const alias = $(document.forms.inup.alias).val().toLowerCase();
+					const pass = $(document.forms.inup.pass).val();
+					if (alias.length < 5) {
+						tell('Alias needs at least 5 characters.');
 						return;
 					}
-					element.closest('a').attr('href', '#person/' + data);
-				});
-			});
-			as.route.page('person', () => {
-				if (!user.is) {
-					return as.route('sign');
-				}
-				const pub = location.hash.split('/').slice(-1)[0];
-				if (pub === user._.pub) {
-					$('#say').show();
-				} else {
-					$('#say').hide();
-				}
-				as('#person', (window.PUB = gun.get('~' + pub)));
-			});
-
-			(function (converse) {
-				as.route.page('converse', () => {
-					let alias;
-					if (!c.me) {
-						return as.route('sign');
+					if (pass.length < 9) {
+						tell('Passphrase needs at least 9 characters.');
+						return;
 					}
-					converse.lock = false;
-					alias = location.hash.split('/').slice(-1);
-					$('#converse form').find('input:first').val(alias);
-					function inbox(msg, id) {
-						if (!sign.verify(msg.pub, msg.what, msg.sig)) {
+					return { alias, pass };
+				}
+				$('#inup button:last').on('click', function () {
+					const button = $(this);
+					const data = credentials();
+					if (!data) {
+						return;
+					}
+					button.addClass('pulse');
+					user.create(data.alias, data.pass, (ack) => {
+						button.removeClass('pulse');
+						if (ack.err) {
+							tell(ack.err);
 							return;
 						}
-						msg.fro = msg.to === c.me.alias ? alias : c.me.alias;
-						as.route.render(id, '.msg', $('#converse ul'), msg);
-					}
-					sign
-						.is(alias, (account) => {
-							sign.is(c.me.alias).path('msgs').path(account.pub).map(inbox);
-						})
-						.path('msgs')
-						.path(c.me.pub)
-						.map(inbox);
+						gun
+							.get('users')
+							.get(data.alias)
+							.put(gun.get('~@' + data.alias));
+						user.auth(data.alias, data.pass);
+					});
 				});
-				$(document).on('submit', '#converse form', function (event) {
-					event.preventDefault();
-					if (converse.lock) {
-						return console.log('message sending already');
+				$('#inup button:first').on('click', function () {
+					const button = $(this);
+					const data = credentials();
+					if (!data) {
+						return;
 					}
-					converse.lock = true; // prevents sending twice
-					const form = $(this);
-					const msg = {};
-					msg.to = form.find('input:first').val();
-					msg.what = form.find('textarea').val();
-					sign.is(
-						msg.to,
-						(account) => {
-							if (!priv) {
-								form.find('.status').text('Failed to send. Please sign in again.');
-								converse.lock = false;
+					button.addClass('pulse');
+					user.auth(data.alias, data.pass, (ack) => {
+						button.removeClass('pulse');
+						if (ack.err) {
+							tell(ack.err);
+						}
+					});
+				});
+				$('#say').on('submit', (event) => {
+					event.preventDefault();
+					const input = $('#say .jot');
+					if (!input.val()) {
+						return;
+					}
+					user.get('who').get('said').set({ what: input.val() });
+					input.val('');
+				});
+
+				as.route.page('sign', () => {
+					$(document.forms.inup.alias).focus();
+				});
+				as.route.page('people', () => {
+					if (!user.is) {
+						return as.route('sign');
+					}
+					as('#people', gun, (data, key, element) => {
+						if (key !== 'pub') {
+							return;
+						}
+						element.closest('a').attr('href', '#person/' + data);
+					});
+				});
+				as.route.page('person', () => {
+					if (!user.is) {
+						return as.route('sign');
+					}
+					const pub = location.hash.split('/')[1];
+					as('#person', gun.get('~' + pub));
+					$('#say').toggle(pub === user.is.pub);
+					$('#message')
+						.toggle(pub !== user.is.pub)
+						.attr('href', '#converse/' + pub);
+				});
+
+				// Private messages. Each side stores what it sent in its own user graph, under
+				// msgs/<public key of the receiver>, encrypted with the secret that only the two of them share.
+				let conversation = {};
+				as.route.page('converse', async () => {
+					if (!user.is) {
+						return as.route('sign');
+					}
+					const pub = location.hash.split('/')[1];
+					const other = gun.user(pub);
+					const current = (conversation = { pub });
+					$('#converse ul').empty();
+					$('#converse .back').attr('href', '#person/' + pub);
+					$('#converse .status').text('');
+					const myAlias = await user.get('alias').then(); // `user.is.alias` is the key after a recall
+					const theirAlias = await other.get('alias').then();
+					const theirKey = await other.get('epub').then();
+					if (conversation !== current) {
+						return;
+					}
+					if (!theirKey) {
+						$('#converse .status').text('This person cannot be found!');
+						return;
+					}
+					$('#converse .to').text(theirAlias);
+					current.secret = await SEA.secret(theirKey, user._.sea);
+					function show(from) {
+						return async (msg, id) => {
+							const what = msg && (await SEA.decrypt(msg.what, current.secret));
+							if (!what || conversation !== current) {
 								return;
 							}
-							msg.sig = sign.sig(msg.what, priv);
-							msg.pub = c.me.pub;
-							msg.when = Gun.time.is();
-							console.log('sending msg', msg);
-							sign.is(c.me.alias).path('msgs').path(account.pub).set(gun.put(msg));
-							converse.lock = false;
-						},
-						() => {
-							form
-								.attr('disabled', false)
-								.find('.status')
-								.text(msg.to + ' cannot be found! Alias is case sensitive.');
-							converse.lock = false;
-						}
-					);
+							const item = as.route.render('msg-' + id, '.msg', '#converse ul', { from, what, when: msg.when });
+							const previous = as.sort(msg.when, item.siblings().last());
+							if (previous.length) {
+								item.insertAfter(previous);
+							} else {
+								item.prependTo('#converse ul');
+							}
+						};
+					}
+					user.get('msgs').get(pub).map().once(show(myAlias));
+					if (pub !== user.is.pub) {
+						other.get('msgs').get(user.is.pub).map().once(show(theirAlias));
+					}
 				});
-			})({});
+				$('#converse form').on('submit', async (event) => {
+					event.preventDefault();
+					const input = $('#converse textarea');
+					const text = input.val();
+					const { pub, secret } = conversation;
+					if (!text || !secret) {
+						return;
+					}
+					input.val('');
+					const what = await SEA.encrypt(text, secret);
+					user
+						.get('msgs')
+						.get(pub)
+						.set({ what, when: Gun.state() }, (ack) => {
+							$('#converse .status').text(ack.err ? 'Failed to send: ' + ack.err : '');
+						});
+				});
+
+				if (!requested) {
+					as.route('sign');
+				}
+				user.recall({ sessionStorage: true });
+			})();
 		</script>
 	</body>
 </html>

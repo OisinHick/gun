@@ -1,119 +1,102 @@
 import { BehaviorSubject } from 'rxjs';
-import { CapacitorSQLite, SQLiteDBConnection } from '@capacitor-community/sqlite';
-import { getCurrentInstance } from 'vue';
+import { SQLiteDBConnection } from '@capacitor-community/sqlite';
 import { ISQLiteService } from './sqliteService';
 import { IDbVersionService } from './dbVersionService';
-
 
 export interface IStorageService {
   initializeDatabase(): Promise<void>;
 
-
   query(sql: string, params?: any[]): Promise<any>;
   run(sql: string, params?: any[]): Promise<any>;
   execute(sql: string): Promise<any>;
-
 }
 
 class StorageService implements IStorageService {
   versionUpgrades = [
-   
     {
       toVersion: 1,
       statements: [
-      
         `CREATE TABLE IF NOT EXISTS network_peers (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           url TEXT UNIQUE,
           is_enabled INTEGER DEFAULT 0,
           note TEXT DEFAULT ''
         );`,
-      
+
         `CREATE TABLE IF NOT EXISTS gun_nodes (
           key TEXT PRIMARY KEY NOT NULL,
           value TEXT NOT NULL,
           timestamp INTEGER DEFAULT (strftime('%s', 'now'))
         );`,
-        
-  
-
-
-
-
       ],
     },
   ];
 
-
   loadToVersion = 1;
-  momentsVersion = 2;
   db!: SQLiteDBConnection;
   database: string = 'gundb';
   sqliteServ!: ISQLiteService;
   dbVerServ!: IDbVersionService;
   isInitCompleted = new BehaviorSubject(false);
-  appInstance = getCurrentInstance();
   platform!: string;
   private isInitialized = false;
 
   constructor(sqliteService: ISQLiteService, dbVersionService: IDbVersionService) {
     this.sqliteServ = sqliteService;
     this.dbVerServ = dbVersionService;
-    this.platform = this.appInstance?.appContext.config.globalProperties.$platform || 'web';
+    this.platform = sqliteService.getPlatform();
   }
 
   async initializeDatabase(): Promise<void> {
     if (this.isInitialized) {
-      console.log('数据库已初始化，跳过重复调用');
+      console.log('Database is already initialized');
       return;
     }
 
     try {
-      console.log('开始初始化数据库:', this.database);
+      console.log('Initializing database:', this.database);
       await this.sqliteServ.addUpgradeStatement({
         database: this.database,
         upgrade: this.versionUpgrades,
       });
-      console.log('核心升级语句已添加');
+      console.log('Upgrade statements added');
 
       this.db = await this.sqliteServ.openDatabase(this.database, this.loadToVersion, false);
-      console.log('数据库已打开，目标版本:', this.loadToVersion);
+      console.log('Database opened, target version:', this.loadToVersion);
 
       const currentVersionResult = await this.db.getVersion();
       const currentVersion: number = currentVersionResult.version ?? 0;
-      console.log('当前数据库版本:', currentVersion);
+      console.log('Current database version:', currentVersion);
 
       for (const upgrade of this.versionUpgrades) {
-        console.log(`执行核心升级到版本 ${upgrade.toVersion}`);
+        console.log(`Upgrading to version ${upgrade.toVersion}`);
         for (const stmt of upgrade.statements) {
           try {
             await this.db.execute(stmt);
-            console.log('执行语句成功:', stmt);
+            console.log('Statement done:', stmt);
           } catch (err) {
-            console.error('执行语句失败:', stmt, err);
+            console.error('Statement failed:', stmt, err);
             throw err;
           }
         }
       }
       this.dbVerServ.setDbVersion(this.database, this.loadToVersion);
-      console.log('核心数据库版本已设置为:', this.loadToVersion);
-
-    
+      console.log('Database version set to:', this.loadToVersion);
 
       if (this.platform === 'web') {
         try {
           await this.sqliteServ.saveToStore(this.database);
-          console.log('数据库已保存到 Web 存储');
+          console.log('Database saved to the web store');
         } catch (err) {
-          console.warn('Web 存储保存失败（非致命错误）:', err);
+          console.warn('Could not save to the web store (not fatal):', err);
         }
       }
 
       const tablesAfter = await this.db.query("SELECT name FROM sqlite_master WHERE type='table'");
-      console.log('初始化后的表:', tablesAfter.values);
+      console.log('Tables:', tablesAfter.values);
       this.isInitCompleted.next(true);
       this.isInitialized = true;
-      console.log('SQLite 数据库初始化成功');
+      console.log('SQLite database initialized');
     } catch (error: any) {
       console.error(`storageService.initializeDatabase: ${error.message || error}`, error);
       throw new Error(`storageService.initializeDatabase: ${error.message || error}`);
@@ -123,16 +106,27 @@ class StorageService implements IStorageService {
     try {
       return await this.db.query(sql, params);
     } catch (err) {
-      console.error(`执行查询 ${sql} 失败:`, err);
+      console.error(`Query ${sql} failed:`, err);
       throw err;
     }
   }
 
+  // One at a time: SQLite cannot start a transaction while another one is open.
+  private lastRun: Promise<any> = Promise.resolve();
+
   async run(sql: string, params: any[] = []): Promise<any> {
+    const result = this.lastRun.then(async () => {
+      const changes = await this.db.run(sql, params);
+      if (this.platform === 'web') {
+        await this.sqliteServ.saveToStore(this.database); // the web version only lives in memory
+      }
+      return changes;
+    });
+    this.lastRun = result.catch(() => {});
     try {
-      return await this.db.run(sql, params);
+      return await result;
     } catch (err) {
-      console.error(`执行语句 ${sql} 失败:`, err);
+      console.error(`Statement ${sql} failed:`, err);
       throw err;
     }
   }
@@ -141,13 +135,10 @@ class StorageService implements IStorageService {
     try {
       return await this.db.execute(sql);
     } catch (err) {
-      console.error(`执行语句 ${sql} 失败:`, err);
+      console.error(`Statement ${sql} failed:`, err);
       throw err;
     }
   }
 }
 
 export default StorageService;
-
-
-

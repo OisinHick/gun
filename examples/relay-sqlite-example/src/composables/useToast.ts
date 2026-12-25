@@ -1,5 +1,4 @@
-// src/composables/useToast.ts
-import { ref, onMounted } from 'vue';
+import { ref } from 'vue';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 
 type ToastType = 'info' | 'success' | 'error' | 'warning';
@@ -27,7 +26,7 @@ async function loadSettings(): Promise<{ isToastEnabled: boolean }> {
     const data = typeof result.data === 'string' ? result.data : await result.data.text();
     return JSON.parse(data) || defaultSettings;
   } catch (err) {
-    console.log('未找到提示设置文件，使用默认值');
+    console.log('No toast settings saved, using the defaults');
     return defaultSettings;
   }
 }
@@ -40,9 +39,9 @@ async function saveSettings(): Promise<void> {
       directory: Directory.Data,
       encoding: Encoding.UTF8,
     });
-    console.log('提示设置已保存:', { isToastEnabled: isEnabled.value });
+    console.log('Toast settings saved:', { isToastEnabled: isEnabled.value });
   } catch (err) {
-    console.error('保存提示设置失败:', err);
+    console.error('Could not save the toast settings:', err);
   }
 }
 
@@ -58,12 +57,12 @@ export function showToast(msg: string, msgType: ToastType = 'info', customDurati
   messages.value.push(toast);
 
   setTimeout(() => {
-    messages.value = messages.value.filter(m => m.id !== toast.id);
+    messages.value = messages.value.filter((m) => m.id !== toast.id);
   }, customDuration);
 }
 
 function hideToast(id: number) {
-  messages.value = messages.value.filter(m => m.id !== id);
+  messages.value = messages.value.filter((m) => m.id !== id);
 }
 
 function toggleToast(enabled: boolean) {
@@ -72,8 +71,7 @@ function toggleToast(enabled: boolean) {
 }
 
 // Load the saved setting
-onMounted(async () => {
-  const settings = await loadSettings();
+loadSettings().then((settings) => {
   isEnabled.value = settings.isToastEnabled;
 });
 

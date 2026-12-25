@@ -1,26 +1,29 @@
 # gun-relay-sqlite
 
-Manager+Adapter Stable version
+A relay manager for GUN on iOS and Android, made with Capacitor, Ionic and Vue. The list of relays, their notes and the chosen relay are kept in SQLite.
 
-Support iOS & Android 
+`src/composables/GunStorageAdapter.ts` is an adapter that saves GUN's own data in the same database. The app does not use it yet: it needs `gun-flint`, which was made for GUN 0.8.
 
-# Quickly build a relay manager and Gun storage adapter with sqlite persistence.
+## Build
 
-```base
+```bash
 yarn install
-```
-
-```base
 yarn build
-```
-
-```base
+npx cap add ios # or android, only the first time
 npx cap sync
+npx cap open ios # or android
 ```
 
-```base
-npx cap open ios | android  
+With npm, use `npm install --legacy-peer-deps`, because of `gun-flint`.
+
+## Run in the browser
+
+```bash
+yarn dev
 ```
 
-# Preview
+On the first start the only relay is `http://localhost:8765/gun`, which is what `npm start` in the root folder of GUN runs. Add others in the app.
+
+## Preview
+
 ![relayios](https://github.com/user-attachments/assets/258050f2-328c-42f8-a8b0-0ab24efa9acf)

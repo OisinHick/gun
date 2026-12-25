@@ -7,12 +7,11 @@
 	<script src="../jquery.js"></script>
 	<script src="../../../gun/gun.js"></script>
 	<script src="../../../gun/sea.js"></script>
-	<!-- script src="../../../gun/axe.js"></script -->
 	<script>
-		// main init!
+		// Polls: a list of questions that a signed in user makes and shares by its address.
 		var app = {
-			view: $, // replace with not jquery!
-			data: GUN('http://localhost:8765/gun') // peer-to-peer database!
+			view: $,
+			data: GUN(location.origin + '/gun')
 		};
 		app.user = app.data.user().recall({ sessionStorage: true });
 	</script>
@@ -40,11 +39,11 @@
 			app.data.user().auth(app.view('#alias').val(), app.view('#pass').val(), app.error);
 		};
 
-		app.register = function (event) {
+		app.register = function () {
 			app.data.user().create(app.view('#alias').val(), app.view('#pass').val(), app.login);
 		};
 
-		app.data.on('auth', (ack) => {
+		app.data.on('auth', () => {
 			app.view('#sign').hide(); // hide login form upon logging in.
 		});
 	</script>
@@ -62,14 +61,17 @@
 	}
 	</style>
 	<script>
-		(window.onhashchange = async function () {
-			app.poll = app.data.get(location.hash.slice(1));
-			app.poll.map().on(function (data, id) {
-				app
-					.render((id = 'p' + String.hash(id)), '.q', '#poll', data)
-					.css({ order: data.how })
-					.data('as', { $: this });
-				console.log('poll?', id, data);
+		(window.onhashchange = function () {
+			const soul = decodeURIComponent(location.hash.slice(1));
+			if (!soul) {
+				return;
+			}
+			app.poll = app.data.get(soul);
+			app.poll.map().on((data, id) => {
+				if (!data || !data.what) {
+					return;
+				}
+				app.render('p' + String.hash(id), '.q', '#poll', data).css({ order: data.how });
 			});
 		})();
 		app.render = function (id, model, onto, data) {
@@ -112,16 +114,18 @@
 			if (app.error(app.user)) {
 				return;
 			}
-			let questions = await (app.poll = app.poll || app.data.get(location.hash.slice(1)));
+			const questions = app.poll && (await app.poll.then());
 			if (!questions) {
-				app.poll = app.user.get('poll').set({});
+				app.poll = app.user.get('poll').set({ made: Gun.state() });
+				await app.poll.then();
 			}
-			app.poll.set({
-				how: (questions = Object.keys(questions || '').length || 1),
-				what: 'Question ' + questions
-			});
-			if (!location.hash) {
-				location.hash = (await app.poll)._['#'];
+			// Only the questions are links to other nodes.
+			const isLink = (value) => value && value['#'];
+			const number =
+				Object.keys(questions || {}).filter((key) => key !== '_' && isLink(questions[key])).length + 1;
+			app.poll.set({ how: number, what: 'Question ' + number });
+			if (!questions) {
+				location.hash = (await app.poll.then())._['#'];
 			}
 		};
 	</script>

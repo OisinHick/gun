@@ -1,7 +1,7 @@
 // PANIC stress test: many SEA users who send and read messages at once, over HTTPS.
 // Every browser creates an account and saves config.each messages; the test ends when each
 // browser has received the messages of all others.
-// Run with: mocha test/panic/speak.js (open the browser pages by hand)
+// Run with: mocha test/panic/speak.js
 
 var config = {
 	IP: require('ip').address(),
@@ -15,7 +15,6 @@ var config = {
 		'/': __dirname + '/index.html',
 		'/gun.js': __dirname + '/../../gun.js',
 		'/jquery.js': __dirname + '/../../examples/jquery.js',
-		'/cryptomodules.js': __dirname + '/../../lib/cryptomodules.js',
 		'/sea.js': __dirname + '/../../sea.js'
 	}
 };
@@ -25,7 +24,6 @@ var server = require('https').createServer({
 	key: fs.readFileSync(__dirname + '/../https/server.key'),
 	cert: fs.readFileSync(__dirname + '/../https/server.crt'),
 	ca: fs.readFileSync(__dirname + '/../https/ca.crt'),
-	requestCert: true,
 	rejectUnauthorized: false
 });
 
@@ -77,11 +75,7 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 						const env = test.props;
 						test.async();
 						// Remove the data of an earlier run.
-						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {
-							console.log('!!! WARNING !!!! MUST MANUALLY REMOVE OLD DATA!!!!, e');
-						}
+						require('gun/lib/fsrm')('', env.i + 'data');
 						const panicUrl = 'https://' + env.config.IP + ':' + env.config.port;
 						require('gun/test/https/test')(
 							env.config.port + env.i,
@@ -115,16 +109,17 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 	});
 
 	it(config.browsers + ' browser(s) have joined!', function () {
-		console.log(
-			'PLEASE OPEN https://' + config.IP + ':' + config.port + ' IN ' + config.browsers + ' BROWSER(S)!'
-		);
+		// The test certificate is self-signed.
+		require('./util/open').web(config.browsers, 'https://' + config.IP + ':' + config.port, {
+			ignoreHTTPSErrors: true
+		});
 		return browsers.atLeast(config.browsers);
 	});
 
 	it('Browsers load SEA!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -167,15 +162,16 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 							peers.push('https://' + env.config.IP + ':' + (env.config.port + (i + 1)) + '/gun');
 						}
 						const gun = (window.gun = Gun(peers));
-						const user = (window.user = gun.user());
+						window.user = gun.user();
 						const go = (window.go = { num: 0, total: 0, users: {}, pub: {} });
 						window.ID = env.id;
-						go.check = Gun.obj.map(env.ids, function (value, id, add) {
+						go.check = {};
+						Object.keys(env.ids).forEach(function (id) {
 							// Every browser saves `each` messages: these are the keys that must arrive.
 							go.users[id] = true; // set an outstanding flag to check against.
 							let i = env.config.each;
 							while (i--) {
-								add(id + (i + 1), 1);
+								go.check[id + (i + 1)] = 1;
 								go.total += 1;
 							}
 						});
@@ -202,47 +198,22 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 					function (test) {
 						test.async();
 
-						gun.on('secure', function (message) {
-							let invalid;
-							/* enforce some rules about shared app level data */
-							if (!message.put || !message.put.users) {
-								return;
-							}
-
-							Gun.node.is(message.put.users, function (value, key) {
-								Gun.SEA.read(value, false, function (link) {
-									if ('alias/' + key === Gun.val.link.is(link)) {
-										return;
-									}
-									invalid = true;
-								});
-								if (invalid) {
-									return invalid;
-								}
-							});
-							if (invalid) {
-								return;
-							}
-							this.to.next(message);
-						});
-
 						const unsafepassword = 'asdf' + ID;
 						console.log('sign in and up:', ID);
-						window.user.create(ID, unsafepassword, function (ack) {
+						user.create(ID, unsafepassword, function (ack) {
 							if (ack.err || !ack.pub) {
+								test.fail(ack.err || 'No public key.');
 								return;
 							}
 							window.pub = ack.pub;
 							gun
 								.get('users')
 								.get(ID)
-								.put(gun.get('alias/' + ID));
+								.put(gun.get('~@' + ID));
 							console.log('signed up', ack.pub);
-							console.debug.j = 1;
-							window.user.auth(ID, unsafepassword, function (ack) {
-								console.debug.j = 0;
-								console.log('signed in', ack);
-								if (ack.err || !ack.pub) {
+							user.auth(ID, unsafepassword, function (ack) {
+								if (ack.err) {
+									test.fail(ack.err);
 									return;
 								}
 								test.done();
@@ -293,43 +264,32 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 								what
 							});
 						}
-						/* TODO: sometimes sign in hangs */
 						console.log('<<<<< START >>>>>');
 						let i = 0;
-						timer = setInterval(function frame(unused, remaining) {
-							if (!remaining && (remaining = env.config.burst) >= 2) {
-								while (--remaining) {
-									frame(i, true);
-								}
-								return;
+						timer = setInterval(function () {
+							for (let j = 0; j < env.config.burst && i < env.config.each; j++) {
+								sendMessage((i += 1));
 							}
-							if (env.config.each <= i) {
-								clearTimeout(timer);
-								return;
+							if (i >= env.config.each) {
+								clearInterval(timer);
 							}
-							sendMessage((i += 1));
 						}, env.config.wait || 1);
 
-						const col = $('<div>').css({
-							width: 250,
-							position: 'relative',
-							float: 'left',
-							border: 'solid 1px black'
-						});
-						const cols = {};
 						const report = $('<div>')
 							.css({ position: 'fixed', top: 0, right: 0, background: 'white', padding: 10 })
 							.text(' / ' + go.total + ' Verified')
 							.prependTo('body');
 						$verifiedCount = $('<span>').text(0).prependTo(report);
-						last = $('<div>').text('Processing: ').css({ border: 'solid 1px black' }).appendTo('body');
-						last = $('<span>').text(' ').appendTo(last);
+						const processing = $('<div>')
+							.text('Processing: ')
+							.css({ border: 'solid 1px black' })
+							.appendTo('body');
+						last = $('<span>').text(' ').appendTo(processing);
 
 						// Check a received message off the list, and see if everything is in once traffic pauses.
 						function check(data) {
 							data = data.what.split('|||');
 							const msg = { num: data[0], what: data[0] + ' ' + data[1], who: data[2], id: data[3] };
-							let who;
 							if (!go.pub[msg.who]) {
 								go.pub[msg.who] = msg.id;
 								go.users[msg.id] = false;
@@ -346,20 +306,7 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 
 						// Finish when every user has been heard and every expected message has arrived.
 						function end() {
-							const wait = Gun.obj.map(go.users, function (value) {
-								if (value) {
-									return true;
-								}
-							});
-							if (wait) {
-								return;
-							}
-							const more = Gun.obj.map(go.check, function (value) {
-								if (value) {
-									return true;
-								}
-							});
-							if (more) {
+							if (Object.values(go.users).some(Boolean) || Object.values(go.check).some(Boolean)) {
 								return;
 							}
 							test.done();

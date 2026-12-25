@@ -1,7 +1,7 @@
 import { Observable } from 'rxjs/Observable';
-import { Gun } from 'gun/gun';
 import { pick } from 'underscore';
 
+// The updates of a node as an observable. `cleanup` leaves out deleted fields and GUN's own data.
 export function on$(node, cleanup = true): Observable<any> {
     return Observable.fromEventPattern(
         h => {
@@ -13,7 +13,7 @@ export function on$(node, cleanup = true): Observable<any> {
                     ev.off();
                 } else {
                     // modifying data directly does not seem to work...
-                    h(cleanup ? pick(data, (v, k, o) => v !== null && k !== '_') : data);
+                    h(cleanup ? pick(data, (v, k) => v !== null && k !== '_') : data);
                 }
             });
             return signal;
@@ -22,6 +22,7 @@ export function on$(node, cleanup = true): Observable<any> {
     );
 }
 
+// The value of a node, once.
 export function val$(node): Observable<any> {
     return new Observable(o => node.once(v => {
         o.next(v);

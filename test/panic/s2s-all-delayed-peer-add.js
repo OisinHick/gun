@@ -39,7 +39,7 @@ manager.start({
 	panic: 'http://' + config.IP + ':' + config.port
 });
 
-var servers = clients;
+var servers = clients.filter('Node.js');
 var alice = servers.pluck(1);
 var bob = clients.excluding(alice).pluck(1);
 
@@ -55,18 +55,16 @@ describe('Sync all data from one server to another one added as peer after initi
 			function (test) {
 				const env = test.props;
 				test.async();
-				global.ALICE = true;
 				try {
-					require('fs').unlinkSync(env.i + 'alldata');
+					require('gun/lib/fsrm')('', env.i + 'alldata');
 				} catch (e) {}
 				const server = require('http').createServer(function (req, res) {
 					res.end('I am ' + env.i + '!');
 				});
 				const port = env.config.port + env.i;
-				const Gun = require(env.config.dir + '/../../');
+				const Gun = require('gun');
 
 				const peers = [];
-				const i = env.config.servers;
 				const gun = Gun({ file: env.i + 'alldata', peers, web: server });
 
 				gun.get('a1').put({ a: 1 });
@@ -90,22 +88,19 @@ describe('Sync all data from one server to another one added as peer after initi
 				const env = test.props;
 				test.async();
 				try {
-					require('fs').unlinkSync(env.i + 'alldata');
+					require('gun/lib/fsrm')('', env.i + 'alldata');
 				} catch (e) {}
 				const server = require('http').createServer(function (req, res) {
 					res.end('I am ' + env.i + '!');
 				});
 				const port = env.config.port + env.i;
-				const Gun = require(env.config.dir + '/../../');
+				const Gun = require('gun');
 
 				// Initialise gun with no peers
 				const peers = [];
 				const gun = Gun({ file: env.i + 'alldata', peers, web: server });
 
 				server.listen(port);
-				console.log("IGNORE 'invalid' WARNINGS!");
-				gun.on('out', { '#': 'loadthemall', get: { '#': { '*': '' } } });
-
 				// Add the other server as a peer
 				let i = env.config.servers;
 				while (i--) {
@@ -117,6 +112,9 @@ describe('Sync all data from one server to another one added as peer after initi
 				}
 				console.log(port, ' connect to ', peers);
 				gun.opt({ peers });
+				// Ask only now: a request is not sent again to peers that are added later.
+				console.log("IGNORE 'invalid' WARNINGS!");
+				gun.on('out', { '#': 'loadthemall', get: { '#': { '*': '' }, '%': 100000 } });
 
 				setTimeout(function () {
 					test.done();
@@ -131,25 +129,29 @@ describe('Sync all data from one server to another one added as peer after initi
 			function (test) {
 				const env = test.props;
 				test.async();
-				const raw = require('fs').readFileSync(env.i + 'alldata');
-				const json = JSON.parse(raw);
-				const graph = json.graph;
-				console.log("Bob's graph on disk:", json);
-
-				if (!graph.a1 || graph.a1.a !== 1) {
-					throw 'a1 was not synced!';
-				}
-				if (!graph.b2 || graph.b2.b !== 2) {
-					throw 'b2 was not synced!';
-				}
-				if (!graph.c3 || graph.c3.c !== 3) {
-					throw 'c3 was not synced!';
-				}
-				if (!graph.d4 || graph.d4.d !== 4) {
-					throw 'b4 was not synced!';
-				}
-
-				test.done();
+				const fs = require('fs');
+				// Read a copy, so that the result cannot come from the memory of the running server.
+				const copy = env.i + 'alldatacopy';
+				require('gun/lib/fsrm')('', copy);
+				fs.cpSync(env.i + 'alldata', copy, { recursive: true });
+				const Radisk = require('gun/lib/radisk');
+				const disk = Radisk({ file: copy, store: require('gun/lib/rfs')({ file: copy }) });
+				const expected = { a1: ['a', 1], b2: ['b', 2], c3: ['c', 3], d4: ['d', 4] };
+				const separator = String.fromCharCode(27); // between soul and key
+				let left = Object.keys(expected).length;
+				Object.keys(expected).forEach(function (soul) {
+					const key = expected[soul][0];
+					disk(soul + separator + key, function (err, data) {
+						if (err || !data || data[':'] !== expected[soul][1]) {
+							test.fail(soul + ' was not synced!');
+							return;
+						}
+						if (--left === 0) {
+							require('gun/lib/fsrm')('', copy);
+							test.done();
+						}
+					});
+				});
 			},
 			{ i: 2, config }
 		);

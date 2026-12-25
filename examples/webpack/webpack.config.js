@@ -3,22 +3,6 @@
 const path = require('path');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 
-const plugins = [];
-
-plugins.push(
-	new HtmlWebpackPlugin({
-		filename: './index.html',
-		template: './src/index.html',
-		inject: true,
-		minify: false,
-		hash: false,
-		cache: false,
-		showErrors: false
-	})
-);
-
-console.log('webpack config loaded');
-
 module.exports = {
 	mode: 'development',
 
@@ -32,5 +16,11 @@ module.exports = {
 		filename: './app.js'
 	},
 
-	plugins
+	plugins: [
+		new HtmlWebpackPlugin({
+			filename: './index.html',
+			template: './src/index.html',
+			minify: false
+		})
+	]
 };

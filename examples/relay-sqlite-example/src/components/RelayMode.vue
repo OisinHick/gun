@@ -1,33 +1,15 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, getCurrentInstance, onMounted } from 'vue';
 import { useNetworkStatus } from '@/composables/useNetworkStatus';
-import { 
-  IonIcon, 
-  IonToggle, 
-  IonModal,
-  IonHeader,
-  IonToolbar,
-  IonTitle,
-  IonContent,
-  IonItem,
-  IonLabel,
-  IonInput,
-  IonButton,
-  IonButtons
-} from '@ionic/vue';
-import { addCircleSharp, closeCircleSharp, searchSharp, closeSharp, refreshOutline } from 'ionicons/icons';
+import { IonIcon, IonToggle, IonModal, IonContent, IonItem, IonLabel, IonInput, IonButton } from '@ionic/vue';
+import { addCircleSharp, searchSharp } from 'ionicons/icons';
 import StorageService from '@/services/storageService';
-import { getCurrentInstance } from 'vue';
-
 
 const appInstance = getCurrentInstance();
 const storageServ = appInstance?.appContext.config.globalProperties.$storageServ as StorageService;
 
-
 const {
   networkStatus,
-  peersStatus,
-  currentMode,
   peerStatuses,
   peersList,
   enabledPeer,
@@ -39,13 +21,10 @@ const {
   savePeerNote,
 } = useNetworkStatus(storageServ);
 
-
 const newPeerUrl = ref('');
 const searchQuery = ref('');
 const selectedPeer = ref<string | null>(null);
 const isModalOpen = ref(false);
-const notes = ref<Record<string, string>>({});
-const isResetting = ref(false); 
 
 onMounted(async () => {
   try {
@@ -63,14 +42,6 @@ onMounted(async () => {
   }
 });
 
-
-watch(peersNotes, async (newNotes) => {
-  for (const [peer, note] of Object.entries(newNotes)) {
-    await savePeerNote(peer, note);
-  }
-}, { deep: true });
-
-
 const sortedPeers = computed(() => {
   return peersList.value
     .slice()
@@ -87,40 +58,34 @@ const sortedPeers = computed(() => {
     });
 });
 
+const submitPeer = async () => {
+  const url = newPeerUrl.value;
+  newPeerUrl.value = '';
+  await addPeer(url);
+};
+
 const openModal = (peer: string) => {
   selectedPeer.value = peer;
   isModalOpen.value = true;
 };
 
 const closeModal = () => {
+  const peer = selectedPeer.value;
+  if (peer && peersList.value.includes(peer)) {
+    savePeerNote(peer, peersNotes.value[peer] || '');
+  }
   isModalOpen.value = false;
   selectedPeer.value = null;
 };
-
 </script>
 
 <template>
-  <div class="liquid-container" >
-    <div class="status-bar" :class="['indicator', networkStatus]">
-   
-        <div >
-      
-        </div>
-  
-      
-    </div>
+  <div class="liquid-container">
+    <div class="status-bar" :class="['indicator', networkStatus]">{{ networkStatus }}</div>
 
     <div class="add-peer">
-      <input 
-        v-model="newPeerUrl" 
-        placeholder="Enter relay URL" 
-        @keyup.enter="addPeer(newPeerUrl)"
-      />
-      <ion-icon
-        :icon="addCircleSharp"
-        class="addlink"
-        @click="addPeer(newPeerUrl);newPeerUrl = ''"
-      />
+      <input v-model="newPeerUrl" placeholder="Enter relay URL" @keyup.enter="submitPeer" />
+      <ion-icon :icon="addCircleSharp" class="addlink" @click="submitPeer" />
     </div>
 
     <div class="peer-list">
@@ -128,31 +93,22 @@ const closeModal = () => {
         <h3>Gun Relays</h3>
         <div class="search-container">
           <ion-icon :icon="searchSharp" class="search-icon" />
-          <input 
-            v-model="searchQuery" 
-            placeholder="Search relays..." 
-            class="search-input"
-          />
+          <input v-model="searchQuery" placeholder="Search relays..." class="search-input" />
         </div>
       </div>
       <div class="peer-scroll-container">
-        <div 
-          v-for="peer in sortedPeers" 
-          :key="peer" 
-          class="peer-item"
-          @click="openModal(peer)"
-        >
+        <div v-for="peer in sortedPeers" :key="peer" class="peer-item" @click="openModal(peer)">
           <div class="peer-header">
             <div :class="['status', peerStatuses[peer]]">
               {{ peerStatuses[peer] || 'Checking' }}
             </div>
           </div>
           <div class="peer-content">
-            <span class="peer-url">{{ notes[peer] || peer }}</span>
+            <span class="peer-url">{{ peersNotes[peer] || peer }}</span>
           </div>
           <div class="peer-actions">
             <ion-toggle
-            @click.stop
+              @click.stop
               :checked="enabledPeer === peer"
               @ionChange="enabledPeer === peer ? disablePeer() : enablePeer(peer)"
               color="primary"
@@ -163,7 +119,6 @@ const closeModal = () => {
     </div>
 
     <ion-modal :is-open="isModalOpen" @didDismiss="closeModal">
-  
       <ion-content class="ion-padding">
         <ion-item lines="none" v-if="selectedPeer">
           <ion-label position="stacked">Relay URL</ion-label>
@@ -177,29 +132,20 @@ const closeModal = () => {
         </ion-item>
         <ion-item lines="none" v-if="selectedPeer">
           <ion-label position="stacked">Note</ion-label>
-          <ion-input 
-            v-model="notes[selectedPeer]" 
-            placeholder="" 
-            clear-input
-            style=" --padding-start: 12px;
-  --padding-end: 12px;"
-          />
+          <ion-input v-model="peersNotes[selectedPeer]" placeholder="" clear-input />
         </ion-item>
         <div class="modal-actions">
-          <ion-button 
-            expand="block" 
-            color="danger" 
-            @click="removePeer(selectedPeer!); closeModal()"
+          <ion-button
+            expand="block"
+            color="danger"
+            @click="
+              removePeer(selectedPeer!);
+              closeModal();
+            "
           >
             Remove Relay
           </ion-button>
-          <ion-button 
-            expand="block" 
-            color="medium" 
-            @click="closeModal"
-          >
-            Close
-          </ion-button>
+          <ion-button expand="block" color="medium" @click="closeModal"> Close </ion-button>
         </div>
       </ion-content>
     </ion-modal>
@@ -217,7 +163,6 @@ const closeModal = () => {
   display: flex;
   flex-direction: column;
   background: transparent;
-  /* background: linear-gradient(135deg, rgba(255, 255, 255, 0.05), rgba(0, 0, 0, 0.05)); */
 }
 
 .status-bar {
@@ -232,78 +177,8 @@ const closeModal = () => {
   align-items: center;
 }
 
-.status-item {
-  display: flex;
-  align-items: center;
-  padding: 4px 8px;
-  transition: transform 0.2s ease;
-}
-
-.status-item:hover {
-  transform: translateY(-1px);
-}
-
-
-.reset-button-container {
-  margin-left: auto;
-}
-
-.reset-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, rgba(102, 204, 255, 0.2), rgba(102, 204, 255, 0.4));
-  border: none;
-  border-radius: 8px;
-  padding: 6px 12px;
-  cursor: pointer;
-  transition: all 0.2s ease;
-  gap: 6px;
-  color: inherit;
-  font-weight: 500;
-  font-size: 13px;
-}
-
-.reset-button:hover {
-  background: linear-gradient(135deg, rgba(102, 204, 255, 0.3), rgba(102, 204, 255, 0.5));
-  transform: translateY(-1px);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-}
-
-.reset-button:active {
-  transform: translateY(1px);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
-}
-
-.reset-button:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.reset-icon {
-  font-size: 16px;
-}
-
-.rotating {
-  animation: spin 1.5s linear infinite;
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-.label {
-  font-weight: 600;
-  font-size: 13px;
-  margin-right: 6px;
-  /* color: #333; */
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.1);
-}
-
 .indicator {
   width: 100%;
-  /* padding: 4px 8px; */
   border-radius: 8px;
   font-size: 12px;
   font-weight: 500;
@@ -338,7 +213,6 @@ const closeModal = () => {
   border-radius: 12px;
   background: rgba(150, 150, 150, 0.2);
   font-size: 14px;
-  /* color: #333; */
   transition: all 0.2s ease;
 }
 
@@ -356,13 +230,11 @@ const closeModal = () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  /* color: #66ccff; */
   cursor: pointer;
   transition: all 0.2s ease;
 }
 
 .addlink:hover {
-  /* color: #88ddff; */
   transform: scale(1.1);
 }
 
@@ -383,7 +255,6 @@ const closeModal = () => {
   font-size: 18px;
   font-weight: 600;
   margin: 0;
-  /* color: #333; */
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
 }
 
@@ -408,7 +279,7 @@ const closeModal = () => {
   border-radius: 12px;
   background: rgba(150, 150, 150, 0.2);
   font-size: 14px;
-  
+
   transition: all 0.2s ease;
 }
 
@@ -502,7 +373,6 @@ const closeModal = () => {
   padding: 6px 10px;
   background: rgba(150, 150, 150, 0.1);
   border-radius: 8px;
-  /* color: #444; */
 }
 
 .peer-actions {
@@ -513,14 +383,8 @@ const closeModal = () => {
 }
 
 ion-toggle {
-  /* --background: rgba(150, 150, 150, 0.2);
-  --background-checked: linear-gradient(135deg, #66ccff, #88ddff);
-  --handle-background: #fff;
-  --handle-background-checked: #fff; */
   width: 48px;
   height: 24px;
-  /* --handle-width: 20px;
-  --handle-height: 20px; */
 }
 
 /* Modal Styles */
@@ -530,27 +394,6 @@ ion-modal {
   --max-height: 46%;
 
   --backdrop-opacity: 0.4;
-}
-
-/* ion-header {
-  --background: rgba(150, 150, 150, 0.1);
-} */
-
-ion-toolbar {
-  --background: transparent;
-  --border-width: 0;
-
-}
-
-ion-title {
-  font-size: 18px;
-  font-weight: 600;
-  color: #333;
-  padding: 0 12px;
-}
-
-ion-buttons {
-  margin-right: 8px;
 }
 
 ion-button {
@@ -574,11 +417,9 @@ ion-item {
   --background: transparent;
   --padding-start: 0;
   --inner-padding-end: 0;
-  /* margin-bottom: 16px; */
 }
 
 ion-label {
-  /* color: #333 !important; */
   font-weight: 500;
   margin-bottom: 4px;
 }
@@ -591,7 +432,6 @@ ion-input {
   --padding-bottom: 8px;
   border-radius: 8px;
   font-size: 14px;
-
 }
 
 .readonly-input {
@@ -600,7 +440,6 @@ ion-input {
 
   --color: #666;
   --background: rgba(150, 150, 150, 0.1);
- 
 }
 
 .status-display {
@@ -624,13 +463,13 @@ ion-input {
   flex: 1;
 }
 
-.modal-actions ion-button[color="danger"] {
+.modal-actions ion-button[color='danger'] {
   --background: #ff6666;
   --background-hover: #ff8888;
   --background-activated: #ff5555;
 }
 
-.modal-actions ion-button[color="medium"] {
+.modal-actions ion-button[color='medium'] {
   --background: #ccc;
   --background-hover: #ddd;
   --background-activated: #bbb;

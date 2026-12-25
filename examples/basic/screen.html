@@ -10,64 +10,55 @@
 <script src="../../../gun/gun.js"></script>
 
 <script>
+	// Records the screen, saves the video in GUN and plays it back.
 	var gun = Gun(location.origin + '/gun');
-	var record = { recorder: null, recording: false };
+	var saved = gun.get('test').get('screen');
+	var recorder;
 
-	$('#record').on('click', () => {
-		if (!record.ing) {
-			return record.stream();
-		}
-		$('#record').text('Record');
-		if (record.ing.stop) {
-			record.ing.stop();
-		}
-		record.ing = false;
-	});
-
-	record.stream = function () {
-		navigator.mediaDevices.getDisplayMedia({ video: true }).then(
-			(stream) => {
-				const chunks = []; // we have a stream, we can record it
-				record.ing = new MediaRecorder(stream);
-				record.ing.ondataavailable = (eve) => chunks.push(eve.data);
-				record.ing.onstop = (eve) => record.save(new Blob(chunks));
-				record.ing.start();
-				$('#record').text('End');
-			},
-			(err) => {
-				console.log(err);
-			}
-		);
-	};
-
-	record.save = function (data) {
-		record.file = record.file || new FileReader();
-		record.file.readAsDataURL(data);
-		record.file.onloadend = function () {
-			let b64 = record.file.result;
-			b64 = 'data:video/webm' + b64.slice(b64.indexOf(';'));
-			gun.get('test').get('screen').put(b64);
-		};
-	};
-
-	$('#play').on('click', () => {
-		if (record.playing) {
-			$('#play').text('Play');
-			$('#video').get(0).stop();
-			record.playing = false;
+	$('#record').on('click', async () => {
+		if (recorder) {
+			recorder.stop();
 			return;
 		}
-		$('#play').text('Stop');
-		record.playing = true;
-		gun
-			.get('test')
-			.get('screen')
-			.once((data) => {
-				if (!data) {
-					return;
-				}
-				$('#video').get(0).src = data;
-				$('#video').get(0).play();
-			});
+		let stream;
+		try {
+			stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+		} catch (err) {
+			return console.log(err);
+		}
+		const chunks = [];
+		recorder = new MediaRecorder(stream);
+		recorder.ondataavailable = (event) => chunks.push(event.data);
+		recorder.onstop = () => {
+			stream.getTracks().forEach((track) => track.stop());
+			recorder = null;
+			$('#record').text('Record');
+			save(new Blob(chunks, { type: 'video/webm' }));
+		};
+		recorder.start();
+		$('#record').text('End');
 	});
+
+	function save(blob) {
+		const file = new FileReader();
+		file.onloadend = () => {
+			saved.put(file.result);
+		};
+		file.readAsDataURL(blob);
+	}
+
+	$('#play').on('click', () => {
+		if (!video.paused) {
+			return video.pause();
+		}
+		saved.once((data) => {
+			if (data) {
+				video.src = data;
+				video.play();
+			}
+		});
+	});
+	$('#video')
+		.on('play', () => $('#play').text('Stop'))
+		.on('pause ended', () => $('#play').text('Play'));
 </script>

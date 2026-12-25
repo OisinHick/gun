@@ -29,14 +29,13 @@ describe('Gun', function () {
 			require('fs').unlinkSync('data.json');
 		} catch (e) {}
 		try {
-			require('../../lib/fsrm')('radatatest');
+			require('../../lib/fsrm')('', 'radatatest');
 		} catch (e) {}
 		try {
-			const expect = (global.expect = require('../expect'));
+			global.expect = require('../expect');
 		} catch (e) {}
 
 		if (root.Gun) {
-			root.Gun = root.Gun;
 			root.Gun.TESTING = true;
 		} else {
 			root.Gun = require('../../gun');

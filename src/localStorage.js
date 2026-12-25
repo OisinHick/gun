@@ -56,11 +56,14 @@ Gun.on('create', function attachLocalStorage(root) {
 		opt.stringifyAsync ||
 		JSON.stringifyAsync ||
 		function (value, callback, replacer, space) {
+			let text;
 			try {
-				callback(undefined, JSON.stringify(value, replacer, space));
+				text = JSON.stringify(value, replacer, space);
 			} catch (e) {
-				callback(e);
+				return callback(e);
 			}
+			// Outside of the try: an error thrown by an ack is not a storage error.
+			callback(undefined, text);
 		};
 
 	opt.prefix = opt.file || 'gun/';
@@ -154,7 +157,7 @@ Gun.on('create', function attachLocalStorage(root) {
 				);
 				root.on('localStorage:error', { err, get: opt.prefix, put: disk });
 			}
-			size = text.length;
+			size = (text || '').length;
 
 			setTimeout.each(
 				ackIds,

@@ -1,6 +1,5 @@
-
 import { ref } from 'vue';
-import Gun, { IGunInstance } from 'gun';
+import type { IGunInstance } from 'gun';
 
 // State shared by every user of this module
 const isOnline = ref(navigator.onLine);
@@ -8,42 +7,26 @@ const peersConnected = ref(false);
 const checkInterval = 60000; // check every 60 seconds
 
 // Set once the shared instance exists
-let initialized = false;
-let intervalId: number | null = null;
 let currentGunInstance: IGunInstance<any> | null = null;
 let instance: ReturnType<typeof createNetwork> | null = null;
 
 function createNetwork(gunInstance: IGunInstance<any>) {
-  // Check the GUN peers, retrying until one answers
+  // Does GUN have an open connection to one of its peers?
+  function hasOpenPeer(): boolean {
+    const peers: Record<string, any> = (gunInstance as any).back('opt.peers') || {};
+    return Object.values(peers).some((peer) => peer?.wire?.readyState === WebSocket.OPEN);
+  }
+
+  // Check the peers, up to 5 times with a second in between: connecting takes a moment.
   async function checkPeers(): Promise<boolean> {
-    const maxAttempts = 3; 
-    let attempt = 0;
-    const retryDelay = 1000; // wait 1 second between attempts
-
-    while (attempt < maxAttempts) {
-      attempt++;
-      const result = await new Promise<boolean>((resolve) => {
-        let alive = false;
-        const off = gunInstance.get('~public').once((data) => {
-          alive = true;
-          off.off();
-          resolve(true);
-        });
-        setTimeout(() => {
-          if (!alive) {
-            resolve(false);
-          }
-        }, 5000); // 5 second timeout
-      });
-
-      if (result) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      if (hasOpenPeer()) {
         peersConnected.value = true;
         return true;
-      } else {
-        await new Promise(resolve => setTimeout(resolve, retryDelay));
       }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
     }
-    return false; // never reached, because maxAttempts is Infinity
+    return false;
   }
 
   async function updateNetworkStatus() {
@@ -51,71 +34,38 @@ function createNetwork(gunInstance: IGunInstance<any>) {
     peersConnected.value = await checkPeers();
   }
 
-  function handleOnline() {
-    updateNetworkStatus();
-  }
-
   function handleOffline() {
     isOnline.value = false;
     peersConnected.value = false;
   }
 
-  function startChecking() {
-    updateNetworkStatus();
-    intervalId = window.setInterval(updateNetworkStatus, checkInterval);
+  window.addEventListener('online', updateNetworkStatus);
+  window.addEventListener('offline', handleOffline);
+  const intervalId = window.setInterval(updateNetworkStatus, checkInterval);
+  updateNetworkStatus();
+
+  function stop() {
+    clearInterval(intervalId);
+    window.removeEventListener('online', updateNetworkStatus);
+    window.removeEventListener('offline', handleOffline);
   }
 
-  function stopChecking() {
-    if (intervalId !== null) {
-      clearInterval(intervalId);
-      intervalId = null;
-    }
-  }
-
-  // Set up the shared instance
-  if (!initialized || currentGunInstance !== gunInstance) {
-    if (initialized && currentGunInstance !== gunInstance) {
-      // The Gun instance changed: remove the old listeners and timer
-      stopChecking();
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    }
-
-    initialized = true;
-    currentGunInstance = gunInstance;
-
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    startChecking();
-  }
-
-  return {
-    isOnline,
-    peersConnected,
-    updateNetworkStatus,
-    checkPeers,
-  };
+  return { isOnline, peersConnected, updateNetworkStatus, checkPeers, stop };
 }
 
-// Returns the shared instance
+// Returns the shared instance. Another GUN instance replaces it.
 export function useNetwork(gunInstance: IGunInstance<any>) {
   if (!instance || currentGunInstance !== gunInstance) {
+    cleanupNetwork();
+    currentGunInstance = gunInstance;
     instance = createNetwork(gunInstance);
   }
   return instance;
 }
 
-// Clean up (optional; for tests, or when the app unmounts)
+// Remove the timer and the listeners (for tests, or when the app unmounts)
 export function cleanupNetwork() {
-  if (instance) {
-    window.removeEventListener('online', instance.updateNetworkStatus);
-    window.removeEventListener('offline', instance.updateNetworkStatus);
-    if (intervalId !== null) {
-      clearInterval(intervalId);
-      intervalId = null;
-    }
-    instance = null;
-    initialized = false;
-    currentGunInstance = null;
-  }
+  instance?.stop();
+  instance = null;
+  currentGunInstance = null;
 }

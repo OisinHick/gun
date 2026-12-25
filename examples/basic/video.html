@@ -11,70 +11,59 @@
 <script src="../../../gun/sea.js"></script>
 
 <script>
+	// Records the camera or the screen and shares the video, encrypted if a password is filled in.
 	var gun = Gun(location.origin + '/gun');
+	var shared = gun.get('test').get('video');
+	var recorder;
 
-	gun
-		.get('test')
-		.get('video')
-		.on(async (data) => {
-			if ($('#pass').val()) {
-				data = await SEA.decrypt(data, $('#pass').val());
-			}
-			$('#video').get(0).src = data;
-		});
-
-	$('.record').on('click', function () {
-		if (record.ing) {
-			if (record.ing.stop) {
-				record.ing.stop();
-			}
-			$(this).text(record.type);
-			record.ing = false;
-			return;
+	shared.on(async (data) => {
+		if ($('#pass').val()) {
+			data = await SEA.decrypt(data, $('#pass').val());
 		}
-		record((record.type = $(this).text()));
-		$(this).text('End');
+		// Anything else is encrypted with a password that we do not have.
+		if (typeof data === 'string' && data.startsWith('data:')) {
+			video.src = data;
+		}
 	});
 
-	function record(type) {
-		if (type === 'Camera') {
-			navigator.getMedia({ video: true, audio: true }, load, error);
+	$('.record').on('click', async function () {
+		if (recorder) {
+			recorder.stop();
+			return;
 		}
-		if (type === 'Screen') {
-			navigator.mediaDevices.getDisplayMedia({ video: true, audio: true }).then(load, error);
+		const button = $(this);
+		const type = button.text();
+		const media = navigator.mediaDevices;
+		const wanted = { video: true, audio: true };
+		let stream;
+		try {
+			stream = await (type === 'Camera' ? media.getUserMedia(wanted) : media.getDisplayMedia(wanted));
+		} catch (err) {
+			return console.log(err);
 		}
-		function load(media) {
-			const chunks = [];
-			record.ing = new MediaRecorder(media);
-			record.ing.ondataavailable = function (eve) {
-				chunks.push(eve.data);
-			};
-			record.ing.onstop = function (eve) {
-				record.save(new Blob(chunks));
-			};
-			record.ing.start();
-		}
-		function error(err) {
-			console.log(err);
-		}
-	}
-
-	record.save = function (data) {
-		record.file = record.file || new FileReader();
-		record.file.readAsDataURL(data);
-		record.file.onloadend = async function () {
-			let b64 = record.file.result;
-			b64 = $('#video').get(0).src = 'data:video/webm' + b64.slice(b64.indexOf(';'));
-			if ($('#pass').val()) {
-				b64 = await SEA.encrypt(b64, $('#pass').val());
-			}
-			gun.get('test').get('video').put(b64);
+		const chunks = [];
+		recorder = new MediaRecorder(stream);
+		recorder.ondataavailable = (event) => chunks.push(event.data);
+		recorder.onstop = () => {
+			stream.getTracks().forEach((track) => track.stop());
+			recorder = null;
+			button.text(type);
+			save(new Blob(chunks, { type: 'video/webm' }));
 		};
-	};
+		recorder.start();
+		button.text('End');
+	});
 
-	navigator.getMedia =
-		navigator.getUserMedia ||
-		navigator.webkitGetUserMedia ||
-		navigator.mozGetUserMedia ||
-		navigator.msGetUserMedia;
+	function save(blob) {
+		const file = new FileReader();
+		file.onloadend = async () => {
+			let data = file.result;
+			video.src = data;
+			if ($('#pass').val()) {
+				data = await SEA.encrypt(data, $('#pass').val());
+			}
+			shared.put(data);
+		};
+		file.readAsDataURL(blob);
+	}
 </script>

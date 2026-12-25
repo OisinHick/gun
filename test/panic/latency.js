@@ -1,6 +1,6 @@
 // PANIC demo: Alice measures the latency of her reads while the other browsers flood the relay
-// with updates. The latency is printed in her console; the last step has no pass condition.
-// Run with: mocha test/panic/latency.js (open the browser pages by hand)
+// with updates. The latency is printed in her console.
+// Run with: mocha test/panic/latency.js
 
 var config = {
 	IP: require('ip').address(),
@@ -54,7 +54,7 @@ var alice = browsers.pluck(1);
 var others = browsers.excluding(alice);
 
 describe(
-	'Test vanishing property ' + config.browsers + ' browser(s) across ' + config.servers + ' server(s)!',
+	'Read latency, ' + config.browsers + ' browser(s) across ' + config.servers + ' server(s)!',
 	function () {
 		// Long timeout: the browsers may have to be opened by hand.
 		this.timeout(5 * 60 * 1000);
@@ -76,13 +76,13 @@ describe(
 							test.async();
 							// Remove the data of an earlier run.
 							try {
-								require('fs').unlinkSync(env.i + 'data.json');
+								require('gun/lib/fsrm')('', env.i + 'data');
 							} catch (e) {}
 							const server = require('http').createServer(function (req, res) {
 								res.end('I am ' + env.i + '!');
 							});
 							const Gun = require(env.config.dir + '/../../');
-							const gun = Gun({ file: env.i + 'data', web: server, rad: false, localStorage: false });
+							Gun({ file: env.i + 'data', web: server, rad: false, localStorage: false });
 							server.listen(env.config.port + env.i, function () {
 								test.done();
 							});
@@ -96,16 +96,14 @@ describe(
 		});
 
 		it(config.browsers + ' browser(s) have joined!', function () {
-			console.log(
-				'PLEASE OPEN http://' + config.IP + ':' + config.port + ' IN ' + config.browsers + ' BROWSER(S)!'
-			);
+			require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
 			return browsers.atLeast(config.browsers);
 		});
 
 		it('Browsers initialized gun!', function () {
 			const tests = [];
 			let i = 0;
-			browsers.each(function (client, id) {
+			browsers.each(function (client) {
 				tests.push(
 					client.run(
 						function (test) {
@@ -132,7 +130,7 @@ describe(
 		it('Start flooding', function () {
 			const tests = [];
 			let i = 0;
-			others.each(function (client, id) {
+			others.each(function (client) {
 				tests.push(
 					client.run(
 						function (test) {
@@ -145,7 +143,6 @@ describe(
 							const flood = setInterval(function () {
 								let burst = config.burst;
 								while (--burst) {
-									console.log(burst);
 									gun
 										.get(String.random(Math.random() * 100))
 										.get(String.random(Math.random() * 10))
@@ -179,19 +176,16 @@ describe(
 					.on(function (data) {
 						const latency = Date.now() - startedAt;
 						console.log(latency, data);
-						if (!data) {
+						if (data === 'hello world' && !test.c) {
+							test.c = 1; // later updates may call this again
+							test.done();
 						}
 					});
 			}, config);
 		});
 
 		after('Everything shut down.', function () {
-			browsers.run(function () {
-				setTimeout(function () {
-					return;
-					location.reload();
-				}, 15 * 1000);
-			});
+			require('./util/open').cleanup();
 			return servers.run(function () {
 				process.exit();
 			});

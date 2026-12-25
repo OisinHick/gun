@@ -16,19 +16,11 @@ let initialized = false;
 let instance: ReturnType<typeof createNetworkStatus> | null = null;
 
 function createNetworkStatus(storageService: StorageService) {
- 
   const { showToast } = useToast();
   const peersNotes = ref<Record<string, string>>({});
 
-  const peersList = ref<string[]>([
-    'https://peer.wallie.io/gun',
-    'https://gun.defucc.me/gun',
-    'https://talkflow.team/gun',
-    'https://gun-manhattan.herokuapp.com/gun',
-    'https://gundb-relay-mlccl.ondigitalocean.app/gun',
-  
-   
-  ]);
+  // Used on the first start only; after that the peers come from SQLite.
+  const peersList = ref<string[]>(['http://localhost:8765/gun']);
 
   const enabledPeer = ref<string>(peersList.value[0]);
 
@@ -49,7 +41,7 @@ function createNetworkStatus(storageService: StorageService) {
         console.log('[useNetworkStatus] Initializing StorageService database...');
         await storageService.initializeDatabase();
         if (!storageService.db) {
-          throw new Error('StorageService 初始化后仍无数据库连接');
+          throw new Error('No database connection after initializing StorageService');
         }
         console.log('[useNetworkStatus] StorageService database initialized');
       }
@@ -68,7 +60,7 @@ function createNetworkStatus(storageService: StorageService) {
       if (enabledPeer.value) {
         await storageService.run(
           'INSERT OR REPLACE INTO network_peers (url, is_enabled, note) VALUES (?, ?, ?)',
-          [enabledPeer.value, 1, peersNotes.value[enabledPeer.value] || '']
+          [enabledPeer.value, 1, peersNotes.value[enabledPeer.value] || ''],
         );
       }
       console.log(`Enabled peer saved: ${enabledPeer.value}`);
@@ -82,10 +74,7 @@ function createNetworkStatus(storageService: StorageService) {
   async function savePeerNote(peer: string, note: string) {
     try {
       await ensureStorageReady();
-      await storageService.run(
-        'UPDATE network_peers SET note = ? WHERE url = ?',
-        [note, peer]
-      );
+      await storageService.run('UPDATE network_peers SET note = ? WHERE url = ?', [note, peer]);
       peersNotes.value[peer] = note;
       console.log(`Peer note saved: ${peer} -> ${note}`);
     } catch (err) {
@@ -97,50 +86,48 @@ function createNetworkStatus(storageService: StorageService) {
   // Load the peers and their notes from SQLite
   async function loadPeers() {
     try {
-        await ensureStorageReady();
-        const result = await storageService.query('SELECT url, is_enabled, note FROM network_peers');
-        const peers = result.values || [];
+      await ensureStorageReady();
+      const result = await storageService.query('SELECT url, is_enabled, note FROM network_peers');
+      let peers = result.values || [];
 
-        if (peers.length === 0) {
-            // The table is empty: insert the default peers
-            console.log('[useNetworkStatus] network_peers 表为空，插入预设节点');
-            for (const peerUrl of peersList.value) {
-                await storageService.run(
-                    'INSERT OR IGNORE INTO network_peers (url, is_enabled, note) VALUES (?, ?, ?)',
-                    [peerUrl, 0, '']
-                );
-            }
-            // Query again to make sure that they were inserted
-            const newResult = await storageService.query('SELECT url, is_enabled, note FROM network_peers');
-            peersList.value = newResult.values.map((peer: { url: string }) => peer.url);
-        } else {
-            // Use the peers from SQLite
-            peersList.value = peers.map((peer: { url: string }) => peer.url);
+      if (peers.length === 0) {
+        // The table is empty: insert the default peers
+        console.log('[useNetworkStatus] No saved peers, inserting the defaults');
+        for (const peerUrl of peersList.value) {
+          await storageService.run(
+            'INSERT OR IGNORE INTO network_peers (url, is_enabled, note) VALUES (?, ?, ?)',
+            [peerUrl, 0, ''],
+          );
         }
+        // Query again to make sure that they were inserted
+        const newResult = await storageService.query('SELECT url, is_enabled, note FROM network_peers');
+        peers = newResult.values || [];
+      }
+      peersList.value = peers.map((peer: { url: string }) => peer.url);
 
-        // Load the notes
-        peersNotes.value = peers.reduce((acc: Record<string, string>, peer: { url: string; note: string }) => {
-            acc[peer.url] = peer.note || '';
-            return acc;
-        }, {});
+      // Load the notes
+      peersNotes.value = peers.reduce((acc: Record<string, string>, peer: { url: string; note: string }) => {
+        acc[peer.url] = peer.note || '';
+        return acc;
+      }, {});
 
-        // Choose the enabled peer
-        const enabled = peers.find((peer: { is_enabled: number }) => peer.is_enabled === 1);
-        if (enabled && peersList.value.includes(enabled.url)) {
-            enabledPeer.value = enabled.url;
-        } else if (peersList.value.length > 0) {
-            enabledPeer.value = peersList.value[0];
-            await saveEnabledPeer();
-        }
+      // Choose the enabled peer
+      const enabled = peers.find((peer: { is_enabled: number }) => peer.is_enabled === 1);
+      if (enabled && peersList.value.includes(enabled.url)) {
+        enabledPeer.value = enabled.url;
+      } else if (peersList.value.length > 0) {
+        enabledPeer.value = peersList.value[0];
+        await saveEnabledPeer();
+      }
 
-        // Apply to GUN
-        gun.opt({ peers: peersList.value });
-        console.log('[useNetworkStatus] Gun 配置节点:', peersList.value);
+      // Apply to GUN
+      gun.opt({ peers: peersList.value });
+      console.log('[useNetworkStatus] GUN uses these peers:', peersList.value);
     } catch (err) {
-        console.error('[useNetworkStatus] 加载节点失败:', err);
-        showToast('无法加载节点列表', 'error');
+      console.error('[useNetworkStatus] Failed to load peers:', err);
+      showToast('无法加载节点列表', 'error');
     }
-}
+  }
   // Update the network and peer status
   async function updateStatus() {
     networkStatus.value = isOnline.value ? 'online' : 'offline';
@@ -152,15 +139,20 @@ function createNetworkStatus(storageService: StorageService) {
   // Check one peer (for display)
   async function checkPeerStatus(peer: string): Promise<'connected' | 'disconnected'> {
     return new Promise((resolve) => {
-      const tempGun = Gun({ peers: [peer] });
-      let connected = false;
-      tempGun.on('hi', () => {
-        connected = true;
-        resolve('connected');
-      });
-      setTimeout(() => {
-        if (!connected) resolve('disconnected');
-      }, 5000);
+      let socket: WebSocket;
+      try {
+        socket = new WebSocket(peer.replace(/^http/, 'ws'));
+      } catch {
+        return resolve('disconnected'); // not a valid address
+      }
+      const finish = (status: 'connected' | 'disconnected') => {
+        clearTimeout(timer);
+        socket.close();
+        resolve(status);
+      };
+      const timer = setTimeout(() => finish('disconnected'), 5000);
+      socket.onopen = () => finish('connected');
+      socket.onerror = () => finish('disconnected');
     });
   }
 
@@ -202,7 +194,7 @@ function createNetworkStatus(storageService: StorageService) {
       return;
     }
     const oldPeer = enabledPeer.value;
-    enabledPeer.value = peersList.value.length > 1 ? peersList.value.find(p => p !== oldPeer) || '' : '';
+    enabledPeer.value = peersList.value.length > 1 ? peersList.value.find((p) => p !== oldPeer) || '' : '';
     await saveEnabledPeer();
     gun.opt({ peers: peersList.value });
     showToast(`禁用节点: ${oldPeer}`, 'success');
@@ -212,35 +204,36 @@ function createNetworkStatus(storageService: StorageService) {
   // Add a peer (any input is accepted)
   async function addPeer(url: string) {
     if (!url) {
-        showToast('请输入节点地址', 'warning');
-        return;
+      showToast('请输入节点地址', 'warning');
+      return;
     }
     const trimmedUrl = url.trim();
     if (peersList.value.includes(trimmedUrl)) {
-        showToast('该节点已存在', 'warning');
-        return;
+      showToast('该节点已存在', 'warning');
+      return;
     }
     try {
-        await ensureStorageReady();
-        console.log('[useNetworkStatus] 添加节点:', trimmedUrl);
-        await storageService.run(
-            'INSERT INTO network_peers (url, is_enabled, note) VALUES (?, ?, ?)',
-            [trimmedUrl, 0, '']
-        );
+      await ensureStorageReady();
+      console.log('[useNetworkStatus] Adding peer:', trimmedUrl);
+      await storageService.run('INSERT INTO network_peers (url, is_enabled, note) VALUES (?, ?, ?)', [
+        trimmedUrl,
+        0,
+        '',
+      ]);
 
-        // Query the network_peers table again, to stay consistent with it
-        const result = await storageService.query('SELECT url FROM network_peers');
-        peersList.value = result.values.map((peer: { url: string }) => peer.url);
-        console.log('[useNetworkStatus] 更新 peersList:', peersList.value);
+      // Query the network_peers table again, to stay consistent with it
+      const result = await storageService.query('SELECT url FROM network_peers');
+      peersList.value = result.values.map((peer: { url: string }) => peer.url);
+      console.log('[useNetworkStatus] peersList is now:', peersList.value);
 
-        gun.opt({ peers: peersList.value });
-        showToast(`节点已添加: ${trimmedUrl}`, 'success');
-        await updatePeerStatuses();
+      gun.opt({ peers: peersList.value });
+      showToast(`节点已添加: ${trimmedUrl}`, 'success');
+      await updatePeerStatuses();
     } catch (err: any) {
-        console.error('[useNetworkStatus] Failed to add peer:', err);
-        showToast(`添加节点失败: ${err.message || '未知错误'}`, 'error');
+      console.error('[useNetworkStatus] Failed to add peer:', err);
+      showToast(`添加节点失败: ${err.message || '未知错误'}`, 'error');
     }
-}
+  }
 
   // Remove a peer
   async function removePeer(peer: string) {
@@ -250,7 +243,7 @@ function createNetworkStatus(storageService: StorageService) {
         await disablePeer();
       }
       await storageService.run('DELETE FROM network_peers WHERE url = ?', [peer]);
-      peersList.value = peersList.value.filter(p => p !== peer);
+      peersList.value = peersList.value.filter((p) => p !== peer);
       delete peerStatuses.value[peer];
       gun.opt({ peers: peersList.value });
       showToast(`删除节点 ${peer}`, 'success');
@@ -262,32 +255,25 @@ function createNetworkStatus(storageService: StorageService) {
   }
 
   // React to going online or offline
-  function handleOnline() {
-    updateNetworkStatus();
-    updateStatus();
-  }
-
-  function handleOffline() {
-    updateNetworkStatus();
-    updateStatus();
+  async function handleNetworkChange() {
+    await updateNetworkStatus();
+    await updateStatus();
   }
 
   // Set up, runs only once
   if (!initialized) {
     initialized = true;
-    loadPeers();
-    updateStatus();
+    loadPeers().then(updateStatus);
 
     // Listen for network events
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleNetworkChange);
+    window.addEventListener('offline', handleNetworkChange);
 
     // Watch peersList and enabledPeer
     watch(peersList, () => {
       updatePeerStatuses();
     });
     watch(enabledPeer, () => {
-      saveEnabledPeer();
       updateStatus();
     });
   }

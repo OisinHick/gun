@@ -1,4 +1,4 @@
-import { NgModule, Injectable } from '@angular/core';
+import { Injectable } from '@angular/core';
 import Gun from 'gun/gun';
 
 @Injectable()

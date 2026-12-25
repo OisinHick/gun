@@ -30,21 +30,17 @@
 		<script src="./jquery.js"></script>
 		<script src="../../gun/gun.js"></script>
 		<script src="../../gun/sea.js"></script>
-		<script src="../../gun/as.js"></script>
-		<script src="../../gun/nts.js"></script>
-		<script src="../../gun/lib/time.js"></script>
 		<script src="../../gun/lib/upload.js"></script>
 		<script>
 			// A small social app. `S` holds what the page scripts below share: gun, user and tell().
 			(() => {
-				function S() {}
-				window.S = S;
+				const S = (window.S = {});
 				try {
 					localStorage.clear();
 				} catch (e) {}
 				S.gun = Gun(location.host ? location.origin + '/gun' : 'http://localhost:8765/gun');
-				S.app = S.gun.get('examples/social/2');
 				S.user = S.gun.user();
+				window.gun = S.gun; // as.js uses this instead of making its own
 				S.tell = (what, duration) => {
 					const box = $('#tell').find('p');
 					box.addClass('notify').text(what);
@@ -54,8 +50,13 @@
 					}, duration || 2500);
 					return what;
 				};
-				this.S = S;
 			})();
+		</script>
+		<script src="../../gun/as.js"></script>
+		<script>
+			JOY.start = () => {}; // each page below binds its own part, instead of the whole document
+			// The scripts below handle all forms.
+			$(document).on('submit', (event) => event.preventDefault());
 		</script>
 	</head>
 	<body class="whitet black">
@@ -69,8 +70,6 @@
 					margin-bottom: 2%;
 				}
 				#hi .faces img {
-					w-idth: 5%;
-					width: 3em;
 					width: 7vh;
 				}
 				#hi .ton {
@@ -91,23 +90,11 @@
 			<div class="loud write shout rim">Join the Private Party!</div>
 			<div id="faces" class="flush faces">
 				<div class="right" style="max-width: 30em;">
-					<a href="chrome://extensions" target="_blank"><button class="ton">Install Now</button></a>
-					<a href="#"><button class="ton">How It Works</button></a>
-					<!-- input id="halias" class="write jot sap" placeholder="username">
-					<input id="hpass" type="password" class="write jot sap" placeholder="passphrase" -->
+					<a href="#sign"><button class="ton">Join Now</button></a>
+					<a href="https://gun.eco/docs/Cartoon-Cryptography"><button class="ton">How It Works</button></a>
 					<script>
 						$.as.route.page('hi', () => {
-							$('#hpass').on('focus', () => {
-								const alias = $('#halias').val();
-								if (!alias) {
-									return;
-								}
-								$('#alias').val(alias);
-								$.as.route('sign');
-								$('#pass').focus();
-							});
 							setTimeout(() => {
-								$('#halias').focus();
 								window.faces('#faces', 100);
 								window.faces('#faces2', 40);
 							}, 1);
@@ -194,7 +181,7 @@
 				<p> - But this time, you own it: fully decentralized.</p>
 			</div>
 			<div class="pad ditch" style="margin-top: 1em;">
-				<p><span class="loud write shout">Welcome,</span><!-- span class="write loud">, you are currently connected to <b id="peers" class="huet4">2</b> peers. <b>Why not try to sign up or log in?</b></span --></p>
+				<p><span class="loud write shout">Welcome,</span></p>
 				<p> - Your identity is created here, by you. Not on a server.</p>
 				<p> - It uses secure <a href="https://gun.eco/docs/Cartoon-Cryptography">cryptographic</a> methods to protect you.</p>
 				<p> - Only you have access to it, meaning even we cannot reset your password!</p>
@@ -252,7 +239,7 @@
 				(() => {
 					let check;
 					S.route = location.hash.slice(1);
-					$('#up').on('click', (event) => {
+					$('#up').on('click', () => {
 						const form = check();
 						if (!form) {
 							return;
@@ -304,16 +291,13 @@
 							return;
 						}
 						if (form.pass.length < 9) {
-							S.tell('Your passphrase needs to be longer than 9 letters.');
+							S.tell('Your passphrase needs at least 9 letters.');
 							return;
 						}
 						return form;
 					};
-					S.gun.on('auth', (ack) => {
-						if (S.route === 'hi') {
-							S.route = '';
-						}
-						if (S.route === 'sign') {
+					S.gun.on('auth', () => {
+						if (S.route === 'hi' || S.route === 'sign' || S.route === 'forgot') {
 							S.route = '';
 						}
 						if (check.up) {
@@ -351,71 +335,59 @@
 					</ul>
 				</form>
 				<script>
-					$.as.route.page('forgot', () => {
-						let recover;
-						let add;
-						let alias;
+					(() => {
 						const $page = $('#forgot');
-						$('.alias', $page)
-							.on('blur', () => {
-								alias = $('.alias', $page).val();
-								if (!alias) {
-									return;
-								}
-								$('.pet.length', $page).val('');
-								$('.kiss.length', $page).val('');
-								S.gun
-									.get('alias/' + alias)
-									.once()
-									.map()
-									.get('settings')
-									.once(add);
-							})
-							.focus();
-						add = (settings) => {
-							if (!settings) {
+						// Every account with this alias.
+						function accounts(alias) {
+							return S.gun.get('~@' + alias.toLowerCase()).map();
+						}
+						$.as.route.page('forgot', () => {
+							$('.alias', $page).focus();
+						});
+						$('.alias', $page).on('blur', () => {
+							const alias = $('.alias', $page).val();
+							$('.length', $page).text('');
+							if (!alias) {
 								return;
 							}
-
-							let $length = $('.pet.length', $page);
-							$length.text($length.text() + ' ' + settings.pet);
-							$length = $('.kiss.length', $page);
-							$length.text($length.text() + ' ' + settings.kiss);
-						};
-						$('.jot.pet', $page).on('keyup', function () {
-							$('.pet.let', $page).text(this.value.length + ' /');
+							accounts(alias)
+								.get('settings')
+								.once((settings) => {
+									if (!settings) {
+										return;
+									}
+									['pet', 'kiss'].forEach((question) => {
+										const $length = $('.' + question + '.length', $page);
+										$length.text($length.text() + ' ' + settings[question]);
+									});
+								});
 						});
-						$('.jot.kiss', $page).on('keyup', function () {
-							$('.kiss.let', $page).text(this.value.length + ' /');
+						['pet', 'kiss'].forEach((question) => {
+							$('.jot.' + question, $page).on('keyup', function () {
+								$('.' + question + '.let', $page).text(this.value.length + ' /');
+							});
 						});
 						$('form', $page).on('submit', () => {
-							alias = alias || $('.alias', $page).val();
+							const alias = $('.alias', $page).val();
 							if (!alias) {
 								return S.tell('You need a username.');
 							}
 							$('.act', $page).addClass('pulse');
-							S.gun
-								.get('alias/' + alias)
-								.once()
-								.map()
+							accounts(alias)
 								.get('settings')
 								.get('recover')
-								.once(recover);
+								.once(async (data) => {
+									$('.act', $page).removeClass('pulse');
+									const pet = $('.jot.pet', $page).val();
+									const kiss = $('.jot.kiss', $page).val();
+									const hint = data && (await SEA.decrypt(data, await SEA.work(pet, kiss)));
+									if (!hint) {
+										return S.tell('Nope. Try again!');
+									}
+									$('.write.help', $page).text(hint);
+								});
 						});
-						recover = async (data) => {
-							$('.act', $page).removeClass('pulse');
-							const pet = $('.jot.pet', $page).val();
-							const kiss = $('.jot.kiss', $page).val();
-							let hint;
-							try {
-								hint = await Gun.SEA.decrypt(data, await Gun.SEA.work(pet, kiss));
-							} catch (e) {}
-							if (!hint) {
-								return S.tell('Nope. Try again!');
-							}
-							$('.write.help', $page).text(hint);
-						};
-					});
+					})();
 				</script>
 			</div>
 		</div>
@@ -485,115 +457,80 @@
 						<li> - <i>Ex, "My suite is made of red supplements, with hidden jet compartments."</i></li>
 					</ul>
 				</form>
-				<p>You are currently connected to <i>2</i> peers.</p>
-				
+				<p>You are currently connected to <i id="peers">0</i> peers.</p>
 			</div>
 			<script>
-				$.as.route.page('settings', () => {
+				$.as.route.page('settings', async () => {
 					if (!S.user.is) {
 						return $.as.route('hi');
 					}
 					$.as('#settings', S.user);
-
-					(() => {
-						$('#pet').on('keyup', function () {
-							$('.pet').text(this.value.length + ' letters.');
-						});
-						$('#kiss').on('keyup', function () {
-							$('.kiss').text(this.value.length + ' letters.');
-						});
-
+					const peers = S.gun.back('opt.peers');
+					$('#peers').text(Object.keys(peers).filter((id) => peers[id].wire).length);
+					// Only the lengths of the answers are stored, so show them as stars.
+					['pet', 'kiss'].forEach((question) => {
 						S.user
 							.get('settings')
-							.get('pet')
-							.on((length) => {
-								$('#pet').val(Gun.text.random(length, '*'));
+							.get(question)
+							.once((length) => {
+								$('#' + question).val('*'.repeat(length || 0));
 							});
-						S.user
-							.get('settings')
-							.get('kiss')
-							.on((length) => {
-								$('#kiss').val(Gun.text.random(length, '*'));
-							});
-
-						$('#recovery').on('submit', async (event) => {
-							const pet = $('#pet').val();
-							const kiss = $('#kiss').val();
-							const reminder = $('#pw-reminder').val(); // NOTE: THIS IS TEMPORARY!
-							if (!pet) {
-								return S.tell('Please fill out the pet question!');
-							}
-							if (!kiss) {
-								return S.tell('Please fill out the first kiss question!');
-							}
-							// NOTE: THIS IS TEMPORARY!
-							if (!reminder) {
-								return S.tell('You need a password reminder.');
-							}
-							if (1 + pet.indexOf('*') || 1 + kiss.indexOf('*')) {
-								return S.tell("Your answer should not have '*' in it.");
-							}
-							$('#recovery .act').addClass('pulse');
-							const recover = await Gun.SEA.encrypt(reminder, await Gun.SEA.work(pet, kiss));
-							// NOTE: Done by hand for now. In future the security questions should log the user
-							// back in directly, instead of only showing a reminder of the old password.
-							S.user.get('settings').put(
-								{
-									recover,
-									pet: pet.length,
-									kiss: kiss.length
-								},
-								(ack) => {
-									$('#recovery .act').removeClass('pulse');
-									S.tell(ack.err || 'Saved!');
-									$('#pw-reminder').val(''); // NOTE: THIS IS TEMPORARY!
-								}
-							);
-						});
-					})();
-
-					(() => {
-						$('#reset').on('submit', (event) => {
-							const old = $('#oldpass').val();
-							const pass = $('#newpass').val() || '';
-							if (pass.length < 9) {
-								return S.tell('Your passphrase needs to be longer than 9 letters.');
-							}
-							if (!S.user.is) {
-								return S.tell('You need to be logged in to do that.');
-							}
-							$('#oldnew').addClass('pulse');
-							S.user.auth(
-								S.user.is.alias,
-								old,
-								(ack) => {
-									$('#oldnew').removeClass('pulse');
-									S.tell(ack.err || 'Saved!');
-									$('#oldpass, #newpass').val('');
-								},
-								{ change: pass }
-							);
-						});
-					})();
-
-					(async () => {
-						$('#settings').upload(function resize(file, upload) {
-							if (file.err) {
-								return;
-							}
-							$('#settings').addClass('pulse');
-							if (upload) {
-								return upload.shrink(file, resize, 64);
-							}
-							$('#settings').removeClass('pulse');
-							$('#facedrop img').attr('src', file.base64).removeClass('none');
-							S.user.get('who').get('face').get('small').put(file.base64);
-						});
-						const img = await S.user.get('who').get('face').get('small').then();
-						if (img) {
-							$('#facedrop img').attr('src', img).removeClass('none');
-						}
-					})();
+					});
+					const photo = await S.user.get('who').get('face').get('small').then();
+					if (photo) {
+						$('#facedrop img').attr('src', photo).removeClass('none');
+					}
+				});
+				['pet', 'kiss'].forEach((question) => {
+					$('#' + question).on('keyup', function () {
+						$('#recovery .' + question).text(this.value.length + ' letters.');
+					});
+				});
+				$('#recovery').on('submit', async () => {
+					const pet = $('#pet').val();
+					const kiss = $('#kiss').val();
+					const reminder = $('#pw-reminder').val(); // NOTE: THIS IS TEMPORARY!
+					if (!pet) {
+						return S.tell('Please fill out the pet question!');
+					}
+					if (!kiss) {
+						return S.tell('Please fill out the first kiss question!');
+					}
+					// NOTE: THIS IS TEMPORARY!
+					if (!reminder) {
+						return S.tell('You need a password reminder.');
+					}
+					if (pet.includes('*') || kiss.includes('*')) {
+						return S.tell("Your answer should not have '*' in it.");
+					}
+					$('#recovery .act').addClass('pulse');
+					const recover = await SEA.encrypt(reminder, await SEA.work(pet, kiss));
+					// NOTE: Done by hand for now. In future the security questions should log the user
+					// back in directly, instead of only showing a reminder of the old password.
+					S.user.get('settings').put({ recover, pet: pet.length, kiss: kiss.length }, (ack) => {
+						$('#recovery .act').removeClass('pulse');
+						S.tell(ack.err || 'Saved!');
+						$('#pw-reminder').val(''); // NOTE: THIS IS TEMPORARY!
+					});
+				});
+				$('#reset').on('submit', async () => {
+					const old = $('#oldpass').val();
+					const pass = $('#newpass').val() || '';
+					if (pass.length < 9) {
+						return S.tell('Your passphrase needs at least 9 letters.');
+					}
+					$('#oldnew').addClass('pulse');
+					const alias = await S.user.get('alias').then(); // `user.is.alias` is the key after a recall
+					S.user.auth(
+						alias,
+						old,
+						(ack) => {
+							$('#oldnew').removeClass('pulse');
+							S.tell(ack.err || 'Saved!');
+							$('#oldpass, #newpass').val('');
+						},
+						{ change: pass }
+					);
 				});
 			</script>
 		</div>
@@ -609,9 +546,6 @@
 
 		<div id="draft" class="hue page">
 			<style>
-				.draft {
-
-				}
 				#speak {
 					overflow: visible;
 					margin-bottom: 2em;
@@ -645,21 +579,8 @@
 				#draft ul, #draft li {
 					overflow: visible;
 				}
-				#draft .what {
-				}
-				#draft .spoke {
-				}
 			</style>
 			<p class="pad">Welcome!</p>
-			<!--
-				People:
-				- stare
-				- scroll
-				- tap
-				- type
-				- talk
-				- take
-			-->
 			<form id="speak" class="mid row col">
 				<div id="d0" class="draft spoke gap tint sap editable" contenteditable="true" style="min-height: 1em;" data-text="Express yourself..."></div>
 				<input type="submit" class="sap hide" value="speak!">
@@ -677,162 +598,53 @@
 					if (!S.user.is) {
 						return $.as.route('hi');
 					}
-					$('#speak').on('keyup', (event) => {
-						const say = $('#speak .draft').text();
-						if (!say) {
-							$('#speak input').addClass('hide');
-							return;
-						}
-						$('#speak input').removeClass('hide');
-					});
-					window.user = S.user;
-					$('#speak').on('submit', (event) => {
-						const say = $('#speak .draft').text();
-						if (!say) {
-							return;
-						}
-						console.log('save!', say);
-						const ref = S.user.get('who').get('all').set({ what: say, when: Gun.state() });
-						S.user.get('who').get('said').set(ref);
-						$('#speak .draft').text('');
-					});
-					S.user
-						.get('who')
-						.get('said')
-						.map()
-						.once(async (data, key, time) => {
-							let value;
-							key = key.replace(/[^A-Za-z]/gi, '');
-							const said = data;
-							time = said.when;
-							const $li = $(
-								$('#' + key)[0] ||
-									$('#draft .model .spoke')
-										.clone(true, true)
-										.attr('id', key)
-										[
-											(value = $.as.sort(time, $('#draft ul').children('li').first()))[0]
-												? 'insertBefore'
-												: 'appendTo'
-										](value[0] || '#draft ul')
-							);
-							value = said.what;
-							// Encrypted: show the raw data first, then the decrypted text.
-							if (value && value.ct) {
-								value = JSON.stringify(value);
-								setTimeout(async () => {
-									value = await SEA.decrypt(said.what, S.user._.sea);
-									$li.find('.what').text(value);
-								}, 750);
-							}
-							$li.find('.what').text(value); // TODO: normalize
-							const by = S.user.get('who');
-							by.get('face')
-								.get('small')
-								.on((data) => {
-									$li.find('.face').attr('src', data).removeClass('none');
-								});
-							by.get('name').on((data) => {
-								if (data) {
-									$li.find('b').text(data);
-								}
-							});
-							$li.find('.sort').text(time);
-							time = new Date(time);
-							$li.find('i').text(time.toDateString() + ', ' + time.toLocaleTimeString());
-						});
-					$(document).on('click', '#speak .act.face', (event) => {});
+					S.user.get('who').get('said').map().once(show);
 				});
-			</script>
-		</div>
-
-		<div id="contacts" class="hue2 page">
-			<style>
-				#contacts ul .face {
-					float: left;
-					border-radius: 100%;
-					vertical-align: middle;
-					height: 2.5em;
-					margin-right: 5%;
-				}
-				#contacts ul, #contacts li {
-					overflow: visible;
-				}
-				#contacts .who {
-					display: inline-block;
-					margin-right: 2%;
-					min-width: 250px;
-					width: 15em;
-					text-align: left;
-					padding: 2%;
-					vertical-align: middle;
-				}
-				#contacts .what {
-				}
-				#contacts .spoke {
-				}
-			</style>
-			<p class="pad">Contacts</p>
-			<ul class="mid row col center">
-			</ul>
-			<div class="model">
-				<li class="who tint sap gully">
-					<div class="gap">
-						<span class="sort none"></span>
-						<img class="face act none" crossOrigin="Anonymous">
-						<big class="name"></big><br/>
-						<i class="alias"></i><br/>
-						<small>FB ID:</small> <span class="fbid"></span>
-					</div>
-				</li>
-			</div>
-			<div style="height: 10%;"></div>
-			<script>
-				$.as.route.page('contacts', () => {
-					if (!S.user.is) {
-						return $.as.route('sign');
+				$('#speak .draft').on('keyup', () => {
+					$('#speak input').toggleClass('hide', !$('#speak .draft').text());
+				});
+				$('#speak').on('submit', () => {
+					const say = $('#speak .draft').text();
+					if (!say) {
+						return;
 					}
-
-					// TODO: BUG!! switch from `on` to `once` to get Martti's {_} empty object bug.
-					const $ul = $('#contacts ul');
-					S.user
-						.get('old')
-						.get('fb')
-						.map()
-						.on(async function (data) {
-							console.log('contact:', data);
-							const key = data.fbid;
-							let found;
-							if (!key) {
-								return;
-							}
-							const $li = $(
-								$('#fbid' + key)[0] ||
-									$('#contacts .model .who')
-										.clone(true, true)
-										.attr('id', 'fbid' + key)
-										[
-											(found = $.as.sort(data.name || 1, $ul.children('li').first()))[0] ? 'insertBefore' : 'appendTo'
-										](found[0] || $ul)
-							);
-
-							$li.find('.name').text(data.name);
-							$li.find('.alias').text(data.alias);
-							$li.find('.fbid').text(data.fbid);
-							found = $li.find('img').attr('src', data.face || data.tmp);
-							if (!data.face) {
-								const ref = this;
-								$.fn.upload.shrink(
-									data.tmp,
-									(image) => {
-										ref.get('face').put(image);
-									},
-									100
-								);
-							}
-							$('html, body').stop(true, true).animate({ scrollTop: $ul.height() });
-						});
+					const who = S.user.get('who');
+					who.get('said').set(who.get('all').set({ what: say, when: Gun.state() }));
+					$('#speak .draft').text('');
 				});
+				// Add one message to the list, newest on top.
+				function show(said, id) {
+					if (!said || document.getElementById(id)) {
+						return;
+					}
+					const $li = $('#draft .model .spoke').clone().attr('id', id);
+					const time = new Date(said.when);
+					$li.find('.sort').text(said.when);
+					$li.find('.what').text(said.what); // TODO: normalize
+					$li.attr('title', time.toDateString() + ', ' + time.toLocaleTimeString());
+					const $older = $('#draft ul')
+						.children('li')
+						.filter(function () {
+							return parseFloat($(this).find('.sort').text()) <= said.when;
+						});
+					if ($older.length) {
+						$li.insertBefore($older.first());
+					} else {
+						$li.appendTo('#draft ul');
+					}
+					const who = S.user.get('who');
+					who
+						.get('face')
+						.get('small')
+						.once((photo) => {
+							if (photo) {
+								$li.find('.face').attr('src', photo).removeClass('none');
+							}
+						});
+					who.get('name').once((name) => {
+						$li.find('.name').text(name || '');
+					});
+				}
 			</script>
 		</div>
 
@@ -865,24 +677,22 @@
 			</style>
 			<p class="mid black">Hello world!</p>
 		</div>
-		<!-- textarea id='debug' class="no-ne" style="position: fixed; bottom: 0; left: 0; width: 25%; height: 30%"></textarea -->
-		
-		<script>
-			$.as.route.page('person', () => {
-				if (!user.is) {
-					return $.as.route('hi');
-				}
-				const pub = location.hash.split('/').slice(-1)[0];
-				if (pub === user._.pub) {
-					$('#say').show();
-				} else {
-					$('#say').hide();
-				}
-				as('#person', (window.PUB = gun.get('pub/' + pub)));
-			});
 
+		<script>
+			// Images dropped on the settings page become the profile photo, others are shown as a draft.
 			$(document).upload(function resize(file, upload) {
 				if (file.err) {
+					$('#settings, .draft').removeClass('pulse');
+					return S.tell(file.err);
+				}
+				if ($('#settings').is(':visible')) {
+					$('#settings').addClass('pulse');
+					if (upload) {
+						return upload.shrink(file, resize, 64);
+					}
+					$('#settings').removeClass('pulse');
+					$('#facedrop img').attr('src', file.base64).removeClass('none');
+					S.user.get('who').get('face').get('small').put(file.base64);
 					return;
 				}
 				const $drop = $(

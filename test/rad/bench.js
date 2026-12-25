@@ -1,10 +1,7 @@
 // Write benchmark: sends bursts of small random nodes to a relay on localhost:8765 and reports puts per second.
-// Browser: loaded by test/rad/browser.html, whose #wait and #burst inputs tune it while it runs.
-// Node: `node test/rad/bench.js`, from a checkout whose folder is named `gun`.
-let gun;
-const Gun = typeof window !== 'undefined' ? window.Gun : require('../../../gun/gun');
-
-const Radisk = (Gun.window && window.Radisk) || require('../../../gun/lib/radisk');
+// Browser: loaded by test/rad/browser.html, whose #wait and #burst inputs tune it.
+// Node: `node test/rad/bench.js`.
+const Gun = typeof window !== 'undefined' ? window.Gun : require('../../index');
 Gun.TESTING = true;
 try {
 	localStorage.clear();
@@ -12,114 +9,82 @@ try {
 try {
 	indexedDB.deleteDatabase('radatatest');
 } catch (e) {}
-try {
-	indexedDB.deleteDatabase('radata');
-} catch (e) {}
 
-const opt = { localStorage: false };
-opt.store = (Gun.window && window.RindexedDB(opt)) || require('../../../gun/lib/rfs')(opt);
-const rad = Radisk(opt);
-gun = Gun('http://localhost:8765/gun');
+const gun = Gun({ peers: ['http://localhost:8765/gun'], localStorage: false });
 
+// Settings: ms before the first burst, and the most writes per burst.
+spam.wait = 100;
+spam.burst = 100;
 if (Gun.window) {
-	wait.onchange = function () {
-		spam.wait = this.value;
+	document.getElementById('wait').onchange = function () {
+		spam.wait = Number(this.value);
+	};
+	document.getElementById('burst').onchange = function () {
+		spam.burst = Number(this.value);
 	};
 }
-if (Gun.window) {
-	burst.onchange = function () {
-		spam.burst = this.value;
-	};
-}
-// Starts the benchmark. Settings and progress live on the function itself, so the page inputs can change them:
-//   max total writes, left writes not yet acknowledged, wait ms before the first burst,
-//   burst upper bound of writes per burst, c writes sent, s start time, end duration (then `true` once reported)
+
+// Runs the benchmark: 100000 writes, in bursts of random size at random moments.
 function spam() {
-	let spamTimer;
-	spam.max = 100000;
-	spam.left = spam.max;
-	spam.wait = 100;
-	spam.burst = 100;
-	spam.c = 99;
-	spam.s = Date.now();
-	const spamStartedAt = Date.now();
+	const total = 100000;
+	const start = Date.now();
+	let sent = 0;
+	let saved = 0;
 	let slowWrites = 0;
-	console.only.i = 1;
-	spamTimer = setTimeout(function sendBurst() {
-		if (spam.c >= spam.max) {
-			clearTimeout(spamTimer);
-			return;
+
+	setTimeout(function sendBurst() {
+		let writesLeft = Math.max(1, Math.ceil(Math.random() * spam.burst));
+		while (writesLeft-- && sent < total) {
+			sent++;
+			writeOne();
 		}
-		setTimeout(sendBurst, Math.random() * 100);
-		let writesLeft = spam.burst;
-		writesLeft = Math.ceil(Math.random() * writesLeft);
-		if (!writesLeft) {
-			burst = 1;
-			writesLeft = burst;
+		if (sent < total) {
+			setTimeout(sendBurst, Math.random() * 100);
 		}
-		while (writesLeft--) {
-			writeOne(++spam.c);
-		}
-		// Writes one node under a random key; the argument is only a counter and is replaced by that key.
-		function writeOne(key) {
-			let ackCount = 0;
-			const startedAt = Date.now();
-			key = Math.random().toString(32).slice(2);
-			const ref = gun.get(key).put({ test: key }, (ack) => {
-				const seconds = (Date.now() - startedAt) / 1000;
-				if (seconds > 1) {
-					++slowWrites;
-				}
-				if (ack.err) {
-					console.log(ack);
-				}
-				// Count only the first acknowledgement of each write.
-				if (ackCount++) {
-					return;
-				}
-				if (--spam.left) {
-					return;
-				}
-				spam.end = Date.now() - spam.s;
-				console.log(
-					'DONE!\n',
-					spam.max,
-					'in',
-					spam.end / 1000,
-					'seconds\n',
-					Math.round(spam.max / (spam.end / 1000)),
-					'per second. Slow:' + slowWrites
-				);
+	}, spam.wait);
+
+	// Writes one node under a random key.
+	function writeOne() {
+		let acked = false;
+		const startedAt = Date.now();
+		const key = Math.random().toString(32).slice(2);
+		gun.get(key).put({ test: key }, (ack) => {
+			if (ack.err) {
+				console.log(ack);
+			}
+			// Count only the first acknowledgement of a write.
+			if (acked) {
+				return;
+			}
+			acked = true;
+			saved++;
+			if (Date.now() - startedAt > 1000) {
+				slowWrites++;
+			}
+			if (saved === total) {
+				clearInterval(reporter);
+				report();
+				console.log('DONE! Slow: ' + slowWrites);
 				if (Gun.window) {
 					document.body.style.backgroundColor = 'lime';
 				}
-			});
-		}
-	}, spam.wait);
-	// Report progress twice a second until the run has finished.
-	setInterval(() => {
-		if (spam.end === true) {
-			return;
-		}
-		if (spam.end) {
-			spam.end = true;
-		}
-		const elapsed = Date.now() - spam.s;
-		let savedCount;
-		let elapsedSeconds;
+			}
+		});
+	}
+
+	function report() {
+		const seconds = (Date.now() - start) / 1000;
 		const status =
-			'saved\n' +
-			(savedCount = spam.max - spam.left) +
-			' in ' +
-			(elapsedSeconds = elapsed / 1000) +
-			' seconds\n' +
-			Math.round(savedCount / elapsedSeconds) +
-			' per second';
-		if (!(Gun.window && (debugs.innerText = status))) {
-			console.log(status.replace(/\n/gi, ' '));
+			'saved ' + saved + ' in ' + seconds + ' seconds, ' + Math.round(saved / seconds) + ' per second';
+		if (Gun.window) {
+			document.getElementById('debugs').innerText = status;
+		} else {
+			console.log(status);
 		}
-	}, 500);
+	}
+	const reporter = setInterval(report, 500);
 }
+
 if (!Gun.window) {
 	setTimeout(spam, 1);
 }

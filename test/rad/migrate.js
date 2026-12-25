@@ -19,7 +19,6 @@ let root;
 	}
 	root = env.window ? env.window : global;
 	if (root.Gun) {
-		root.Gun = root.Gun;
 		root.Gun.TESTING = true;
 	} else {
 		root.Gun = require('../../gun');
@@ -30,7 +29,7 @@ let root;
 	}
 
 	try {
-		const expect = (global.expect = require('../expect'));
+		global.expect = require('../expect');
 	} catch (e) {}
 })(this);
 
@@ -1641,7 +1640,6 @@ let root;
 			let options;
 			let corruptPath;
 			let dir;
-			const memStore = null;
 			if (!isBrowser) {
 				dir = fsModule.mkdtempSync(pathModule.join(osModule.tmpdir(), 'rad-cur-burst-'));
 				corruptPath = pathModule.join(
@@ -2245,7 +2243,7 @@ let root;
 				(function (era) {
 					const eraPool = pickPool(era);
 					for (let trialIndex = 0; trialIndex < 4; trialIndex++) {
-						(function (trial) {
+						(function () {
 							const pick = eraPool[Math.floor(random() * eraPool.length)];
 							const mode = Math.floor(random() * 4);
 							const corruptDir = random() < 0.4;
@@ -2732,7 +2730,7 @@ let root;
 						);
 					}
 				}),
-				prepareEra('0.2020.421', (files, meta) => {
+				prepareEra('0.2020.421', (files) => {
 					const aliasChunk = Object.keys(files).filter((fileName) => {
 						return (
 							fileName !== '%1C' &&
@@ -3549,13 +3547,11 @@ let root;
 					null,
 					null
 				).then((baseline) => {
-					let sigtermed;
 					let sigkilled;
 					let rounds;
 					expect(baseline.code).to.be(0);
 					rounds = migrateFlag === '1' ? 8 : 6;
 					sigkilled = 0;
-					sigtermed = 0;
 
 					function nextRound(round) {
 						if (round >= rounds) {
@@ -3651,9 +3647,6 @@ let root;
 							.then((crash) => {
 								if (crash.sig === 'SIGKILL') {
 									sigkilled++;
-								}
-								if (crash.sig === 'SIGTERM') {
-									sigtermed++;
 								}
 								const audit = auditNodeDir(dataDir);
 								expect(audit.unparsable).to.be(0);

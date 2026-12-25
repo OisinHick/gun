@@ -9,26 +9,12 @@ const gun = new Gun();
 const size = 20;
 const gunNode = gun.get('posts');
 
-// Return a function that runs `callback` once calls have stopped for `wait` ms, or, with
-// `immediate`, on the first call of a burst.
-function debounce(callback, wait, immediate) {
+// Return a function that runs `callback` once calls have stopped for `wait` ms.
+function debounce(callback, wait) {
 	let timeout;
-
-	return function () {
-		const context = this;
-		const args = arguments;
-		const later = function () {
-			timeout = null;
-			if (!immediate) {
-				callback.apply(context, args);
-			}
-		};
-		const callNow = immediate && !timeout;
+	return function (...args) {
 		clearTimeout(timeout);
-		timeout = setTimeout(later, wait);
-		if (callNow) {
-			callback.apply(context, args);
-		}
+		timeout = setTimeout(() => callback(...args), wait);
 	};
 }
 
@@ -47,7 +33,7 @@ const render = (elements) => {
 		$('#date' + index).text(date.toLocaleDateString() + ' ' + date.toLocaleTimeString());
 		$('#text' + index).text(data.text);
 		$('#img' + index).attr('src', '');
-		$('#img' + index).attr('src', _getCatImg(date.getTime()));
+		$('#img' + index).attr('src', getPicture(date.getTime()));
 		$('#post' + index).css({ visibility: 'visible' });
 	});
 	console.log('rendering took', new Date().getTime() - startedAt.getTime(), 'ms');
@@ -80,9 +66,8 @@ const initList = () => {
 };
 
 // A picture URL that differs per post.
-const _getCatImg = (seed) => {
-	const url = 'https://source.unsplash.com/collection/139386/100x100/?sig=';
-	return url + (seed % 999999);
+const getPicture = (seed) => {
+	return 'https://picsum.photos/seed/' + (seed % 999999) + '/100/100';
 };
 
 // '120px' -> 120
@@ -110,8 +95,6 @@ const adjustPaddings = (isScrollDown) => {
 
 // First element came into view: load newer posts if the user scrolls up.
 const topSentCallback = (entry) => {
-	document.getElementById('container');
-
 	const currentY = entry.boundingClientRect.top;
 	const currentRatio = entry.intersectionRatio;
 	const isIntersecting = entry.isIntersecting;
@@ -173,7 +156,7 @@ const initIntersectionObserver = () => {
 	observer.observe(document.querySelector(`#post${size - 1}`));
 };
 
-initList(size);
+initList();
 initIntersectionObserver();
 
 $('#top').click(() => {

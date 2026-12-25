@@ -56,7 +56,7 @@
 		String.random = function (length, alphabet) {
 			let result = '';
 			length = length || 24; // A random string of length 0 makes no sense, so 0 also means "use the default".
-			alphabet = alphabet || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXZabcdefghijklmnopqrstuvwxyz';
+			alphabet = alphabet || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 			while (length-- > 0) {
 				result += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
 			}
@@ -385,7 +385,7 @@
 				bookInstance.page = page;
 				bookInstance.set = set;
 				bookInstance.get = get;
-				bookInstance.all = {};
+				bookInstance.all = Object.create(null);
 				return bookInstance;
 			});
 		const DEFAULT_PAGE_SIZE = 2 ** 12;
@@ -396,7 +396,7 @@
 			const pages = currentBook.list;
 			const index = spot(word, pages, currentBook.parse);
 			let found = pages[index];
-			// TODO: Test this. It is unclear how a page can still be raw text here.
+			// A page list that rad.js loaded from storage is raw text until a page is used.
 			if (typeof found === 'string') {
 				pages[index] = found = {
 					size: -1,
@@ -409,7 +409,6 @@
 				};
 			}
 			return found;
-			// TODO: BUG! If this page turns out to be too big and splits, the page must be looked up again.
 		}
 		function get(word) {
 			if (!word) {
@@ -432,48 +431,34 @@
 			}
 			return got(word, page);
 		}
-		// Exact lookup inside one page. Leaves the index where it ended in `got.i`, for mix().
+		// Exact lookup inside one page: the value, or undefined. Leaves the index of the entry in `got.i`,
+		// for mix(). An entry that is still raw text is parsed and kept.
 		function got(word, page) {
 			const currentBook = page.book;
-			let entry;
-			let fields;
-			let index;
-			// TODO: POSSIBLE BUG! Assumes every word on a page uses the same serializer. For inexact
-			// (closest word) lookups, page.limbo would also have to be checked and sorted first.
-			const entries = from(page);
-			if (entries) {
-				entry = entries[(got.i = index = spot(word, entries, Book.decode))];
+			const entries = from(page) || [];
+			const index = spot(word, entries, entryWord);
+			let entry = entries[index];
+			if (!entry || entryWord(entry) !== '' + word) {
+				return;
 			}
-			// spot() can land one entry before the match when entries are unparsed, so test both.
-			if (entry && word == entry.word) {
-				return (currentBook.all[word] = entry).is;
+			got.i = index;
+			if (typeof entry === 'string') {
+				// TODO: Convert to a JS value, maybe index it, and check for other types.
+				entry = entries[index] = {
+					word: '' + word,
+					is: Book.decode(slot(entry)[1]),
+					page,
+					substring: entrySubstring,
+					toString: entryToString
+				};
 			}
-			if (typeof entry !== 'string') {
-				entry = entries[(got.i = index += 1)];
-			}
-			if (entry && word == entry.word) {
-				return (currentBook.all[word] = entry).is;
-			}
-			fields = slot(entry); // Still raw text: split it into its escaped fields.
-			if (word != Book.decode(fields[0])) {
-				entry = entries[(got.i = index += 1)]; // Edge case: try the next entry too.
-				fields = slot(entry);
-				if (word != Book.decode(fields[0])) {
-					return;
-				}
-			}
-			// TODO: Convert to a JS value, maybe index it, and check for other types.
-			entry =
-				entries[index] =
-				currentBook.all[word] =
-					{
-						word: '' + word,
-						is: Book.decode(fields[1]),
-						page,
-						substring: entrySubstring,
-						toString: entryToString
-					};
+			currentBook.all[word] = entry;
 			return entry.is;
+		}
+
+		// The word of an entry: parsed entries are objects, the others are still raw text.
+		function entryWord(entry) {
+			return typeof entry === 'string' ? Book.decode(slot(entry)[0]) : (entry || '').word;
 		}
 
 		// Binary search: index of the last entry that is <= word (0 if there is none).
@@ -521,10 +506,9 @@
 			const entries = sort(this);
 			let entry;
 			const results = [];
-			const parseKey = this.book.parse || function () {};
 			// TODO: PERF
 			while ((entry = entries[i++])) {
-				results.push(visit(this.get((entry = entry.word || parseKey(entry) || entry)), entry, this));
+				results.push(visit(this.get((entry = entryWord(entry))), entry, this));
 			}
 			return results;
 		}
@@ -588,13 +572,16 @@
 			const movedEntries = (newPage.from = []);
 			while ((entry = entries[i++])) {
 				movedEntries.push(entry);
-				newPage.size += (entry.is || '').length || 1;
+				if (typeof entry === 'string') {
+					newPage.size += entry.length;
+					continue;
+				}
+				newPage.size += size(entry.word) + size(entry.is);
 				entry.page = newPage;
 			}
 			fullPage.from = fullPage.from.slice(0, middle);
 			fullPage.size -= newPage.size;
-			// TODO: BUG! Make sure newPage.first is decoded text; spot() may need the parser too.
-			currentBook.list.splice(spot(newPage.first, currentBook.list) + 1, 0, newPage);
+			currentBook.list.splice(spot(newPage.first, currentBook.list, currentBook.parse) + 1, 0, newPage);
 			if (currentBook.split) {
 				currentBook.split(newPage, fullPage);
 			}
@@ -609,7 +596,6 @@
 		// Rejoin fields that contained the separator. encode() marks them with a separator count, which
 		// shows up here as an empty field followed by that count.
 		function heal(parts, separator) {
-			let end;
 			// Fast path: nothing escaped (about 700M ops/sec on 4KB of random numbers).
 			const emptyIndex = parts.indexOf('');
 			if (emptyIndex < 0) {
@@ -619,11 +605,12 @@
 			if (parts[0] == '' && parts.length == 1) {
 				return [];
 			}
-			// NaN is the only value that is not equal to itself: no valid count.
-			end = emptyIndex + 2 + parseInt((end = parts[emptyIndex + 1]).substring(0, end.indexOf('"')) || end);
-			if (end != end) {
+			const count = parseInt(parts[emptyIndex + 1], 10);
+			// Not escaped by encode(), so the text is damaged.
+			if (!(count > 0)) {
 				return [];
 			}
+			const end = emptyIndex + 2 + count;
 			parts[emptyIndex] = parts.slice(emptyIndex, end).join(separator || '|'); // rejoin the escaped value
 			return parts.slice(0, emptyIndex + 1).concat(heal(parts.slice(end), separator)); // then repair whatever follows
 		}
@@ -632,15 +619,14 @@
 		function size(value) {
 			return (value || '').length || 1;
 		}
-		function entrySubstring(i, j) {
+		function entrySubstring() {
 			return this.word;
 		}
 		function entryToString() {
-			// TODO: BUG! This caches text that Book cannot invalidate for RAD. Refactor, with tests.
-			return (this.text = this.text || ':' + Book.encode(this.word) + ':' + Book.encode(this.is) + ':');
+			return (this.text = this.text || ':' + Book.escape(this.word) + ':' + Book.escape(this.is) + ':');
 		}
 		function pageSubstring(start, end) {
-			return (this.first || this.word || Book.decode((from(this) || '')[0] || '')).substring(start, end);
+			return (this.first || this.word || entryWord((from(this) || '')[0]) || '').substring(start, end);
 		}
 		function pageToString() {
 			return (this.text = this.text || text(this));
@@ -663,7 +649,7 @@
 				return entries;
 			}
 			return mix(itsPage).sort((a, b) => {
-				return (a.word || Book.decode('' + a)) < (b.word || Book.decode('' + b)) ? -1 : 1;
+				return entryWord(a) < entryWord(b) ? -1 : 1;
 			});
 		}
 		// Merge pending inserts into the page's entries (unsorted).
@@ -675,8 +661,9 @@
 			let entry;
 			const entries = itsPage.from;
 			while ((entry = pending[position++])) {
-				if (got(entry.word, itsPage)) {
+				if (got(entry.word, itsPage) !== undefined) {
 					entries[got.i] = entry; // TODO: GUN's HAM (CRDT merge) could hook in here.
+					itsPage.book.all[entry.word] = entry; // got() put the old entry there
 				} else {
 					entries.push(entry);
 				}
@@ -710,11 +697,8 @@
 						return ' ';
 					} // TODO: BUG! Nested objects do not split into fields correctly.
 					keys = Object.keys(value).sort();
-					index = 0;
 					text = separator;
-					var key;
-					var unusedValue;
-					while ((key = keys[index++])) {
+					for (const key of keys) {
 						text +=
 							spacer +
 							Book.encode(key, separator, spacer) +
@@ -726,9 +710,19 @@
 					return text;
 			}
 		};
-		// The reverse of encode().
-		Book.decode = function (text, separator) {
-			separator = separator || '|';
+		// Like encode(), for a field inside an entry or a page list: a text with a separator in it is written
+		// as '%"' followed by the text with those characters as %XX, so that slot() cannot split it.
+		Book.escape = function (value) {
+			if (typeof value !== 'string' || !/[|:`]/.test(value)) {
+				return Book.encode(value);
+			}
+			return (
+				'%"' +
+				value.replace(/[%|:`]/g, (character) => '%' + character.charCodeAt(0).toString(16).toUpperCase())
+			);
+		};
+		// The reverse of encode() and escape().
+		Book.decode = function (text) {
 			if (typeof text !== 'string') {
 				return;
 			}
@@ -746,6 +740,10 @@
 					return parseFloat(text);
 				case '"':
 					return text.slice(1);
+				case '%':
+					return text.slice(2).replace(/%(25|7C|3A|60)/g, (escaped, code) => {
+						return String.fromCharCode(parseInt(code, 16));
+					});
 			}
 			return text.slice(text.indexOf('"') + 1);
 		};
@@ -825,8 +823,7 @@
 				typeof value === 'string' ||
 				typeof value === 'boolean' ||
 				// Infinity would be nice to have, but JSON does not support it.
-				// The self-comparison rejects NaN.
-				(typeof value === 'number' && value != Infinity && value != -Infinity && value === value) ||
+				(typeof value === 'number' && isFinite(value)) ||
 				(!!value && typeof value === 'object' && link(value))
 			);
 		};
@@ -863,15 +860,14 @@
 		last = NEVER;
 		const hasOwn = Object.prototype.hasOwnProperty;
 		const PROTO_KEY = '__proto__';
-		const isDescriptorFlag = true;
 		// Plain assignment, except that '__proto__' becomes an ordinary own property instead of changing the prototype.
 		function setSafely(object, key, value) {
 			if (PROTO_KEY === key) {
 				Object.defineProperty(object, key, {
 					value: value,
-					writable: isDescriptorFlag,
-					enumerable: isDescriptorFlag,
-					configurable: isDescriptorFlag
+					writable: true,
+					enumerable: true,
+					configurable: true
 				});
 			} else {
 				object[key] = value;
@@ -2330,8 +2326,7 @@
 			linkedSoul = isValid(change);
 			source = msg.$._ || '';
 			if (linkedSoul === source.link || (context.has && !source.link)) {
-				if ((root.pass || '')[context.id] && typeof linkedSoul !== 'string') {
-				} else {
+				if (!(root.pass || '')[context.id] || typeof linkedSoul === 'string') {
 					return;
 				}
 			}
@@ -2346,7 +2341,7 @@
 		// Reply handler for a GET sent from output(). A not-found is sent down the chain as
 		// 'in' with put: undefined (only for soul/key chains with no cached data). Data is marked
 		// 'miss' and merged through Gun.on.put (HAM).
-		function ack(msg, event) {
+		function ack(msg) {
 			const request = this.as;
 			const context = request.$._;
 			const query = request.get || '';
@@ -2614,8 +2609,6 @@
 			chainContext.jam = [[callback, context]];
 			gun.get(
 				(msg, listener) => {
-					let resolvedSoul;
-
 					if (
 						msg.put === undefined &&
 						!chainContext.root.opt.super &&
@@ -2637,8 +2630,7 @@
 						waiting = waiting[1];
 						if (waitingCallback) {
 							waitingCallback(
-								(resolvedSoul =
-									source.link || source.soul || Gun.valid(msg.put) || ((msg.put || {})._ || {})['#']),
+								source.link || source.soul || Gun.valid(msg.put) || ((msg.put || {})._ || {})['#'],
 								waiting,
 								msg,
 								listener
@@ -2731,7 +2723,6 @@
 				const todo = job.todo;
 				parent = todo.pop();
 				let value = parent.it;
-				parent.ref && parent.ref._.id;
 				let validity;
 				stun(job, parent.ref);
 				scratch = parent.todo;
@@ -3181,7 +3172,7 @@
 				'Chainable val is experimental, its behavior and API may change moving forward. Please play with it and report bugs and ideas on how to improve it.'
 			);
 			chain = gun.chain();
-			chain._.nix = gun.once(function (data, key) {
+			chain._.nix = gun.once(function () {
 				chain._.on('in', this._);
 			});
 			chain._.lex = gun._.lex; // TODO: find a better approach
@@ -3200,10 +3191,7 @@
 			context.ack = 0; // so that it can subscribe again
 			let field = parentContext.next;
 			if (field) {
-				if (field[context.get]) {
-					delete field[context.get];
-				} else {
-				}
+				delete field[context.get];
 			}
 			// TODO: also delete the once() timers of this chain?
 			field = parentContext.any;
@@ -3272,10 +3260,10 @@
 			});
 			return target.$;
 		};
-		// map(): child chain (cached as context.each) that links to every child node of this node, optionally
+		// map(): child chain (cached in context.each) that links to every child node of this node, optionally
 		// filtered by a LEX. map(fn): experimental transform: fn's return value replaces each item
 		// (undefined skips it).
-		Gun.chain.map = function (callbackOrLex, options, unusedArg) {
+		Gun.chain.map = function (callbackOrLex) {
 			let chain;
 			const gun = this;
 			const context = gun._;
@@ -3285,11 +3273,15 @@
 				callbackOrLex = undefined;
 			}
 			if (!callbackOrLex) {
-				chain = context.each;
+				// One cached chain per filter.
+				const chains = context.each || (context.each = Object.create(null));
+				const filterId = lex ? JSON.stringify(lex) : '';
+				chain = chains[filterId];
 				if (chain) {
 					return chain;
 				}
-				(context.each = chain = gun.chain())._.lex = lex || chain._.lex || context.lex;
+				chains[filterId] = chain = gun.chain();
+				chain._.lex = lex || chain._.lex || context.lex;
 				chain._.nix = gun.back('nix');
 				gun.on('in', linkMatchingChild, chain._);
 				return chain;
@@ -3365,17 +3357,23 @@
 				}
 				return gun.get(soul || root.back('opt.uuid')(7)).put(item, callback, options);
 			}
-			gun.put((putLink) => {
-				item.get((itemSoul, unusedContext, msg) => {
-					// TODO: BUG! Is this case still possible? The error is not passed on to the put.
-					if (!itemSoul) {
-						return callback.call(gun, { err: Gun.log('Only a node can be linked! Not "' + msg.put + '"!') });
-					}
-					link = {};
-					link[itemSoul] = { '#': itemSoul };
-					putLink(link);
-				}, true);
-			});
+			gun.put(
+				(putLink) => {
+					item.get((itemSoul, unusedContext, msg) => {
+						// A chain that holds a plain value has no soul.
+						if (typeof itemSoul !== 'string') {
+							const found = msg.put && msg.put[':'] !== undefined ? msg.put[':'] : msg.put;
+							callback.call(gun, { err: Gun.log('Only a node can be linked! Not "' + found + '"!') });
+							return;
+						}
+						link = {};
+						link[itemSoul] = { '#': itemSoul };
+						putLink(link);
+					}, true);
+				},
+				callback,
+				options
+			);
 			return item;
 		};
 	})(USE, './set');
@@ -3525,10 +3523,7 @@
 				if (field) {
 					return;
 				}
-				// TODO: Hashing unhashed puts here is disabled. Add a warning or penalty instead?
 				const hash = msg['##'];
-				if (!hash && false && msg.put !== undefined) {
-				}
 				// When C and D both reply to B with the same data their message ids differ, but the hash is
 				// the same, so B can drop the second. Also skip a GET whose sender already has this data.
 				if (hash && (field = msg['@'] || (msg.get && id)) && dup.check((ackHash = field + hash))) {
@@ -3994,18 +3989,19 @@
 			};
 			// Peer disconnected.
 			mesh.bye = function (peer) {
-				if (peer.met) {
-					--mesh.near;
-				}
+				const metAt = peer.met;
 				delete peer.met;
+				if (metAt) {
+					--mesh.near;
+					// Running average of how long peers stay connected, for lib/stats.js.
+					const connectedMs = Date.now() - metAt;
+					mesh.bye.time = ((mesh.bye.time || connectedMs) + connectedMs) / 2;
+				}
 				root.on('bye', peer);
-				let connectedMs = Date.now();
-				connectedMs = connectedMs - (peer.met || connectedMs);
-				mesh.bye.time = ((mesh.bye.time || connectedMs) + connectedMs) / 2;
 			};
 			// Built-in DAM control handlers: '!' logs a remote error, '?' exchanges peer ids (pid),
 			// 'mob' asks us to move to another peer (AXE overrides this).
-			mesh.hear['!'] = function (msg, peer) {
+			mesh.hear['!'] = function (msg) {
 				opt.log('Error:', msg.err);
 			};
 			mesh.hear['?'] = function (msg, peer) {
@@ -4230,7 +4226,7 @@
 						reconnect(peer);
 						opt.mesh.bye(peer);
 					};
-					wire.onerror = function (err) {
+					wire.onerror = function () {
 						reconnect(peer);
 					};
 					wire.onopen = function () {
@@ -4371,11 +4367,14 @@
 				opt.stringifyAsync ||
 				JSON.stringifyAsync ||
 				function (value, callback, replacer, space) {
+					let text;
 					try {
-						callback(undefined, JSON.stringify(value, replacer, space));
+						text = JSON.stringify(value, replacer, space);
 					} catch (e) {
-						callback(e);
+						return callback(e);
 					}
+					// Outside of the try: an error thrown by an ack is not a storage error.
+					callback(undefined, text);
 				};
 
 			opt.prefix = opt.file || 'gun/';
@@ -4469,7 +4468,7 @@
 						);
 						root.on('localStorage:error', { err, get: opt.prefix, put: disk });
 					}
-					size = text.length;
+					size = (text || '').length;
 
 					setTimeout.each(
 						ackIds,
@@ -4508,8 +4507,12 @@
 	let objMap;
 	let isList;
 
-	if ('undefined' === typeof Gun) {
-		return;
+	try {
+		if (typeof Gun === 'undefined') {
+			return;
+		}
+	} catch (error) {
+		return; // `const Gun = require('gun')` in a REPL: the name exists but has no value yet
 	}
 	const warnDeprecated = function (name) {
 		console.warn('Warning! Deprecated internal utility will break in next version:', name);
@@ -4559,7 +4562,7 @@
 			warnDeprecated('text.random');
 			let result = '';
 			length = length || 24;
-			alphabet = alphabet || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXZabcdefghijklmnopqrstuvwxyz';
+			alphabet = alphabet || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 			while (length > 0) {
 				result += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
 				length--;
@@ -4765,11 +4768,9 @@
 							if (result !== undefined) {
 								return result;
 							}
-						} else {
+						} else if (callbackOrValue === collection[isKeyed ? keyList[index] : index]) {
 							// TODO: should compare deeply
-							if (callbackOrValue === collection[isKeyed ? keyList[index] : index]) {
-								return keyList ? keyList[index] : listIndex;
-							}
+							return keyList ? keyList[index] : listIndex;
 						}
 					}
 				} else {
@@ -4783,11 +4784,9 @@
 									return result;
 								}
 							}
-						} else {
+						} else if (callbackOrValue === collection[index]) {
 							// TODO: should compare deeply
-							if (callbackOrValue === collection[index]) {
-								return index;
-							}
+							return index;
 						}
 					}
 				}
@@ -5061,7 +5060,7 @@
 			} else if (typeof env === 'string') {
 				env = { soul: env };
 			} else if (typeof env === 'function') {
-				env.map = env;
+				env = { map: env };
 			}
 			if (typeof context === 'string') {
 				env.soul = env.soul || context;

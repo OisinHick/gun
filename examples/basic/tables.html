@@ -38,105 +38,126 @@ div {
   <div class="row"></div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/gun/examples/jquery.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/gun/gun.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/gun/sea.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/gun/lib/open.js"></script>
+<script src="../jquery.js"></script>
+<script src="../../../gun/gun.js"></script>
+<script src="../../../gun/sea.js"></script>
+<script src="../../../gun/lib/open.js"></script>
 
 <script>
 	// Tables: a table links to rows, and each row links to cells.
-	var gun = Gun();
+	var gun = Gun(location.origin + '/gun');
 	var user = gun.user();
+	var chosen; // the table that is shown: {ref, off, doc}
 
-	$('#up').on('click', (event) => {
-		user.create($('#alias').val(), $('#pass').val());
+	$('#up').on('click', () => {
+		user.create($('#alias').val(), $('#pass').val(), login);
 	});
-
 	$('#sign').on('submit', (event) => {
 		event.preventDefault();
-		user.auth($('#alias').val(), $('#pass').val());
+		login();
 	});
-
-	user.recall({ sessionStorage: true });
+	function login() {
+		user.auth($('#alias').val(), $('#pass').val());
+	}
 
 	gun.on('auth', () => {
 		$('#sign').hide();
 		user.get('tables').map().once(list);
 	});
+	user.recall({ sessionStorage: true });
 
-	$('#tadd').on('click', (event) => {
+	$('#tadd').on('click', () => {
 		if (!user.is) {
 			return alert('login first');
 		}
-		const cell = user.get('cells').set({ what: 'Edit me!', sort: 1 });
-		const row = user.get('rows').set({ sort: 1 });
-		row.get('cells').set(cell);
 		const name = prompt('What do you want to call this table?');
+		if (!name) {
+			return;
+		}
 		const table = user.get('tables').set({ name });
-		table.get('rows').set(row);
+		addRow(table, 1);
 		choose(table);
 	});
 
 	$(document).on('click', '.item', function () {
-		choose($(this).data('$'));
+		choose($(this).data('ref'));
 	});
 
-	function choose(table) {
-		choose.table = table;
-		table.open(render);
-	}
-
-	function render(data) {
-		console.log(data);
-		$('#table').empty(); // TODO: only update what changed.
-		Gun.obj.map(data.rows, (row, id) => {
-			const $row = grab(id, '.model .row', '#table');
-			Gun.obj.map(row.cells, (cell, id) => {
-				const $cell = grab(id, '.model .cell', $row);
-				$cell.text(cell.what);
-			});
+	// Show a table, and keep it up to date until another one is chosen.
+	function choose(ref) {
+		if (chosen && chosen.off) {
+			chosen.off();
+		}
+		const table = (chosen = { ref });
+		ref.open((doc, key, opt, event) => {
+			if (table !== chosen) {
+				return event.off();
+			}
+			table.off = event.off;
+			table.doc = doc;
+			render(doc);
 		});
 	}
 
-	$(document).on('click', '.cell', function (event) {
-		const id = $(this).data('id');
-		const ref = gun.get(id);
-		const what = prompt('What should be in this cell?');
-		ref.get('what').put(what);
+	function render(doc) {
+		$('#table').empty(); // TODO: only update what changed.
+		sortedKeys(doc.rows).forEach((rowId) => {
+			const $row = grab(rowId, '.model .row', '#table');
+			const cells = doc.rows[rowId].cells;
+			sortedKeys(cells).forEach((cellId) => {
+				grab(cellId, '.model .cell', $row).text(cells[cellId].what);
+			});
+		});
+	}
+	// The ids start with the time they were made, so this keeps rows and columns in order.
+	function sortedKeys(object) {
+		return Object.keys(object || {}).sort();
+	}
+
+	$(document).on('click', '.cell', function () {
+		const what = prompt('What should be in this cell?', $(this).text());
+		if (what !== null) {
+			gun.get($(this).data('id')).get('what').put(what);
+		}
 	});
 
-	$('#radd').on('click', () => {
-		if (!user.is) {
-			return alert('login first');
+	function addCell(row) {
+		row.get('cells').set(user.get('cells').set({ what: 'Edit me!' }));
+	}
+	function addRow(table, columns) {
+		const row = user.get('rows').set({ made: Gun.state() });
+		for (let i = 0; i < columns; i++) {
+			addCell(row);
 		}
-		choose.table.get('rows').set();
+		table.get('rows').set(row);
+	}
 
-		const cell = user.get('cells').set({ what: 'Edit me!', sort: 1 });
-		const row = user.get('rows').set({ sort: 1 });
-		row.get('cells').set(cell);
-		choose.table.get('rows').set(row);
+	$('#radd').on('click', () => {
+		if (!chosen) {
+			return alert('choose a table first');
+		}
+		const rows = (chosen.doc || {}).rows || {};
+		const firstRow = rows[Object.keys(rows)[0]] || {};
+		addRow(chosen.ref, Object.keys(firstRow.cells || {}).length || 1);
 	});
 
 	$('#cadd').on('click', () => {
-		if (!user.is) {
-			return alert('login first');
+		if (!chosen) {
+			return alert('choose a table first');
 		}
-		choose.table
-			.get('rows')
-			.map()
-			.once(function () {
-				const cell = user.get('cells').set({ what: 'Edit me!', sort: 1 });
-				this.get('cells').set(cell);
-			});
+		Object.keys((chosen.doc || {}).rows || {}).forEach((rowId) => addCell(gun.get(rowId)));
 	});
 
-	function grab(id, $model, $to) {
-		const elementId = btoa(id).replace(/[\+\-\=\.]/gi, '');
-		return $('#' + elementId).get(0) || $($model).clone(true, true).attr('id', elementId).appendTo($to).data('id', id);
+	// The element for an id: the one that is on the page, else a copy of `model` added to `parent`.
+	function grab(id, model, parent) {
+		const elementId = 'id' + String.hash(id);
+		const found = document.getElementById(elementId);
+		return found ? $(found) : $(model).clone().attr('id', elementId).data('id', id).appendTo(parent);
 	}
 
-	function list(table, id, unusedModel, unusedTarget) {
-		const item = grab(id, '.model .item', 'ul');
-		$(item).text(table.name).data('$', this);
+	function list(table, id) {
+		if (table) {
+			grab(id, '.model .item', 'ul').text(table.name).data('ref', this);
+		}
 	}
 </script>

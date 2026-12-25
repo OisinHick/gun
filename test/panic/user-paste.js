@@ -1,15 +1,13 @@
 // PANIC test: one SEA account used in two browsers.
 // Alice creates an account and saves a "paste" in it; Bob logs in to the same account and must
 // read that paste.
-// Run with: mocha test/panic/user-paste.js (open the browser pages by hand)
+// Run with: mocha test/panic/user-paste.js
 
 var config = {
 	IP: require('ip').address(),
 	port: 8765,
 	servers: 1,
 	browsers: 2,
-	each: 10000,
-	wait: 1,
 	route: {
 		'/': __dirname + '/index.html',
 		'/gun.js': __dirname + '/../../gun.js',
@@ -54,7 +52,7 @@ var alice = browsers.pluck(1);
 var bob = browsers.excluding(alice).pluck(1);
 
 describe(
-	'Test vanishing property ' + config.browsers + ' browser(s) across ' + config.servers + ' server(s)!',
+	'User paste, ' + config.browsers + ' browser(s) across ' + config.servers + ' server(s)!',
 	function () {
 		// Long timeout: the browsers may have to be opened by hand.
 		this.timeout(5 * 60 * 1000);
@@ -76,14 +74,13 @@ describe(
 							test.async();
 							// Remove the data of an earlier run.
 							try {
-								require('fs').unlinkSync(env.i + 'data.json');
+								require('gun/lib/fsrm')('', env.i + 'data');
 							} catch (e) {}
 							const server = require('http').createServer(function (req, res) {
 								res.end('I am ' + env.i + '!');
 							});
 							const Gun = require(env.config.dir + '/../../');
-							console.log('UNDO THIS!!!!!!!!');
-							const gun = Gun({ file: env.i + 'data', web: server, rad: false, localStorage: false });
+							Gun({ file: env.i + 'data', web: server, rad: false, localStorage: false });
 							server.listen(env.config.port + env.i, function () {
 								test.done();
 							});
@@ -97,16 +94,15 @@ describe(
 		});
 
 		it(config.browsers + ' browser(s) have joined!', function () {
-			console.log(
-				'PLEASE OPEN http://' + config.IP + ':' + config.port + ' IN ' + config.browsers + ' BROWSER(S)!'
-			);
+			// SEA needs WebCrypto, which browsers only offer on https or localhost.
+			require('./util/open').web(config.browsers, 'http://localhost:' + config.port);
 			return browsers.atLeast(config.browsers);
 		});
 
 		it('Browsers load SEA!', function () {
 			const tests = [];
 			let i = 0;
-			browsers.each(function (client, id) {
+			browsers.each(function (client) {
 				tests.push(
 					client.run(
 						function (test) {
@@ -133,7 +129,7 @@ describe(
 		it('Browsers initialized gun!', function () {
 			const tests = [];
 			let i = 0;
-			browsers.each(function (client, id) {
+			browsers.each(function (client) {
 				tests.push(
 					client.run(
 						function (test) {
@@ -158,10 +154,15 @@ describe(
 			return alice.run(function (test) {
 				console.log('I AM ALICE');
 				test.async();
-				gun.user().create('alice', 'password', function () {
+				gun.user().create('alice', 'password', function (ack) {
+					if (ack.err) {
+						test.fail(ack.err);
+						return;
+					}
 					gun.user().auth('alice', 'password', function (ack) {
 						if (ack.err) {
-							_bad_login_;
+							test.fail(ack.err);
+							return;
 						}
 						test.done();
 					});
@@ -173,11 +174,10 @@ describe(
 			return bob.run(function (test) {
 				console.log('I AM BOB');
 				test.async();
-				console.only.i = 1;
-				console.log('====================');
 				gun.user().auth('alice', 'password', function (ack) {
 					if (ack.err) {
-						_bad_login_;
+						test.fail(ack.err);
+						return;
 					}
 					test.done();
 				});
@@ -198,8 +198,9 @@ describe(
 							return;
 						}
 						this.stop = 1;
-						if (data != 'hello world!') {
-							_bad_data_;
+						if (data !== 'hello world!') {
+							test.fail('Alice read back: ' + data);
+							return;
 						}
 						setTimeout(function () {
 							test.done();
@@ -214,8 +215,9 @@ describe(
 				test.async();
 				gun.user().once(function (data) {
 					console.log('data!', data);
-					if (data.paste != 'hello world!') {
-						_bad_data2_;
+					if (!data || data.paste !== 'hello world!') {
+						test.fail('Bob read: ' + (data && data.paste));
+						return;
 					}
 					test.done();
 				});
@@ -223,12 +225,7 @@ describe(
 		});
 
 		after('Everything shut down.', function () {
-			browsers.run(function () {
-				setTimeout(function () {
-					return;
-					location.reload();
-				}, 15 * 1000);
-			});
+			require('./util/open').cleanup();
 			return servers.run(function () {
 				process.exit();
 			});

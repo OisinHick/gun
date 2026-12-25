@@ -4,7 +4,6 @@ html, body {
 	position: relative;
   line-height: 1.5;
   font-size: 18pt;
-  f-ont-size: max(18pt, 2?vw);
 }
 
 div, ul, ol, li, p, span, form, button, input, textarea, img {
@@ -134,7 +133,6 @@ p + p {
 .hold { overflow: hidden; }
 
 .act {
-  /*display: block;*/
   font-weight: normal;
   text-decoration: none;
   -webkit-transition: all 0.3s;

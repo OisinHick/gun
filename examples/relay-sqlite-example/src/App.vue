@@ -1,73 +1,34 @@
 <template>
   <ion-app>
-
-
-
-
-    <ion-router-outlet  />
-
-
- 
+    <ion-router-outlet />
   </ion-app>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted } from 'vue';
 import { IonApp, IonRouterOutlet } from '@ionic/vue';
 
+const originalConsoleWarn = console.warn;
 
-
-function setupNetworkListener() {
-  let debounceTimer: NodeJS.Timeout;
-  window.addEventListener('online', async () => {
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(async () => {
-    
-    
-  
-    }, 500); 
-  });
-
-}
-
-
-
-
-
-
-// Keep the original console.warn
- const originalConsoleWarn = console.warn;
-
-
+// GUN repeats this warning for every use of an old helper.
 function filterGunWarnings(...args: any[]) {
   const message = args[0]?.toString() || '';
   if (message.includes('Deprecated internal utility will break in next version')) {
-    return; // ignore warnings from GUN
+    return;
   }
-  originalConsoleWarn.apply(console, args); 
+  originalConsoleWarn.apply(console, args);
 }
 
-
-
-
-
-onMounted(async () => {
-   console.warn = filterGunWarnings;
-   await setupNetworkListener(); 
-
+onMounted(() => {
+  console.warn = filterGunWarnings;
 });
 
 onUnmounted(() => {
-   window.removeEventListener('online', () => {});
-   window.removeEventListener('offline', () => {});
+  console.warn = originalConsoleWarn;
 });
-
-
 </script>
 
 <style scoped>
-
-
 /* Scrollbar (hidden) */
 ::-webkit-scrollbar {
   width: 0px; /* width */
@@ -85,7 +46,6 @@ onUnmounted(() => {
   background-color: transparent; /* transparent track */
 }
 
-
 .ion-page,
 ion-content {
   background: transparent !important;
@@ -99,16 +59,9 @@ body,
   padding: 0;
   width: 100%;
   height: 100%;
-  /* touch-action: none;
-  touch-action: pan-x pan-y;
-  user-select: none;
-  -webkit-user-select: none;
-  -moz-user-select: none;
-  -ms-user-select: none; */
   background-color: transparent;
   overflow: hidden;
 }
-
 
 body {
   font-family:

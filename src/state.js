@@ -27,15 +27,14 @@ STATES_PER_MS = 999;
 last = NEVER;
 const hasOwn = Object.prototype.hasOwnProperty;
 const PROTO_KEY = '__proto__';
-const isDescriptorFlag = true;
 // Plain assignment, except that '__proto__' becomes an ordinary own property instead of changing the prototype.
 function setSafely(object, key, value) {
 	if (PROTO_KEY === key) {
 		Object.defineProperty(object, key, {
 			value: value,
-			writable: isDescriptorFlag,
-			enumerable: isDescriptorFlag,
-			configurable: isDescriptorFlag
+			writable: true,
+			enumerable: true,
+			configurable: true
 		});
 	} else {
 		object[key] = value;

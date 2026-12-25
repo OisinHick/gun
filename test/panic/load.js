@@ -75,7 +75,7 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 						test.async();
 						// Remove the data of an earlier run.
 						try {
-							require('fs').unlinkSync(env.i + 'data.json');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -88,7 +88,7 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 								'GUN not found! You need to link GUN to PANIC. Nesting the `gun` repo inside a `node_modules` parent folder often fixes this.'
 							);
 						}
-						const gun = Gun({ file: env.i + 'data', web: server, localStorage: false });
+						Gun({ file: env.i + 'data', web: server, localStorage: false });
 						server.listen(env.config.port + env.i, function () {
 							test.done();
 						});
@@ -158,11 +158,12 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 						// All messages that will be sent, according to the configuration.
 						let verified = 0;
 						let total = 0;
-						const check = Gun.obj.map(env.ids, function (value, id, add) {
+						const check = {};
+						Object.keys(env.ids).forEach(function (id) {
 							// Every browser saves `each` messages: these are the keys that must arrive.
 							let i = env.config.each;
 							while (i--) {
-								add(id + (i + 1), 1);
+								check[id + (i + 1)] = 1;
 								total += 1;
 							}
 						});
@@ -186,14 +187,7 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 									check[key] = 0;
 									report.text(verified + ' / ' + total + ' Verified');
 								}
-								if (
-									Gun.obj.map(check, function (still) {
-										// some records have not arrived yet
-										if (still) {
-											return true;
-										}
-									})
-								) {
+								if (Object.values(check).some(Boolean)) {
 									return;
 								}
 								// Every expected message has arrived: this browser is done.

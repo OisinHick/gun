@@ -20,14 +20,13 @@ var Gun;
 		}
 	} catch (e) {}
 	if (root.Gun) {
-		root.Gun = root.Gun;
 		root.Gun.TESTING = true;
 	} else {
 		try {
 			require('fs').unlinkSync('data.json');
 		} catch (e) {}
 		try {
-			require('../../lib/fsrm')('radatatest');
+			require('../../lib/fsrm')('', 'radatatest');
 		} catch (e) {}
 		root.Gun = require('../../gun');
 		root.Gun.TESTING = true;
@@ -36,7 +35,7 @@ var Gun;
 	}
 
 	try {
-		const expect = (global.expect = require('../expect'));
+		global.expect = require('../expect');
 	} catch (e) {}
 
 	if (!root.Gun.SEA) {
@@ -52,21 +51,16 @@ var Gun;
 	}
 
 	describe('SEA', function () {
-		let pub;
 		let user;
 		this.timeout(1000 * 9);
-
-		let gun;
 
 		// Rebuilds the record older SEA versions prepared for signing: soul, key, parsed value and state.
 		const prep = async function (data, key, node, soul) {
 			return { '#': soul, '.': key, ':': await SEA.opt.parse(data), '>': Gun.state.is(node, key) };
 		};
 		// Promise wrapper around the callback style SEA.opt.pack.
-		// BUG: the callers pass (data, key, node, soul) and skip the callback parameter, so every argument after `data`
-		// arrives one position off.
-		const pack = function (data, unusedCallback, key, node, soul) {
-			return new Promise((resolve, reject) => {
+		const pack = function (data, key, node, soul) {
+			return new Promise((resolve) => {
 				SEA.opt.pack(
 					data,
 					(packed) => {
@@ -87,7 +81,7 @@ var Gun;
 				if (!Gun.window) {
 					return done();
 				}
-				indexedDB.deleteDatabase('radatatest').onsuccess = function (e) {
+				indexedDB.deleteDatabase('radatatest').onsuccess = function () {
 					done();
 				};
 			});
@@ -150,9 +144,6 @@ var Gun;
 
 			// Sign and verify must round-trip every supported data type.
 			it('types', (done) => {
-				let pair;
-				let signed;
-				let verified;
 				SEA.pair((pair) => {
 					SEA.sign(null, pair, (signed) => {
 						SEA.verify(signed, pair, (verified) => {
@@ -229,9 +220,6 @@ var Gun;
 
 			// Encrypt and decrypt must round-trip every supported data type.
 			it('atypes', (done) => {
-				let pair;
-				let encrypted;
-				let decrypted;
 				SEA.pair((pair) => {
 					SEA.encrypt(null, pair, (encrypted) => {
 						SEA.decrypt(encrypted, pair, (decrypted) => {
@@ -382,8 +370,11 @@ var Gun;
 					alias = Gun.state.ify({}, soul, 1, { '#': soul }, (soul = '~@' + alias));
 					gun._.graph[soul] = graph[soul] = alias;
 					const user = gun.user();
-					user.auth('alice', 'test123', (ack) => {
+					user.auth('alice', password, (ack) => {
 						expect(ack.err).to.not.be.ok();
+						Object.keys(expectedKeys).forEach((name) => {
+							expect(user._.sea[name]).to.be(expectedKeys[name]);
+						});
 						done();
 					});
 				})();
@@ -450,7 +441,6 @@ var Gun;
 		});
 
 		describe('User', () => {
-			let savedSoul;
 			let gun = Gun();
 
 			it('test', (done) => {
@@ -461,8 +451,7 @@ var Gun;
 				SEA.pair((pair) => {
 					user.is = user._.sea = pair;
 					soul = 'test~' + pair.pub;
-					savedSoul = soul;
-					gun.get(soul).put({ yo: 'hi' }, async (ack) => {
+					gun.get(soul).put({ yo: 'hi' }, async () => {
 						const data = await SEA.opt.parse(gun._.graph[soul].yo);
 						expect(data[':']).to.be('hi');
 						expect(data['~']).to.be.ok();
@@ -692,11 +681,10 @@ var Gun;
 					user
 						.get('testauthed')
 						.get('arumf')
-						.set({ this: 'is', an: { obj2: 'again2' } }, (ack) => {
+						.set({ this: 'is', an: { obj2: 'again2' } }, () => {
 							const notsigned = [];
-							Object.keys(gun._.graph).forEach((soul, node) => {
-								node = gun._.graph[soul];
-								/// ignore '~pubkey' and '~@alias'
+							Object.keys(gun._.graph).forEach((soul) => {
+								// ignore '~pubkey' and '~@alias'
 								if (soul[0] === '~' || soul.indexOf('~', 1) !== -1) {
 									return;
 								}
@@ -724,7 +712,7 @@ var Gun;
 							.get('z')
 							.get('y')
 							.get('x')
-							.put({ c: { b: { a: 1 } } }, (ack) => {
+							.put({ c: { b: { a: 1 } } }, () => {
 								setTimeout(() => {
 									if (done.c) {
 										return;
@@ -815,13 +803,6 @@ var Gun;
 					});
 					gun.user().auth(alice);
 				});
-			});
-
-			describe('node', () => {
-				if ('undefined' === typeof process) {
-					return;
-				}
-				console.log('REMEMBER TO RUN mocha test/sea/nodeauth !!!!');
 			});
 		});
 
@@ -1067,25 +1048,28 @@ var Gun;
 			});
 		});
 
-		describe.skip('Frozen', () => {
+		describe('Frozen', () => {
 			it('Across spaces', (done) => {
+				// Data under a '#' soul is content addressed: anybody may add it, but only under its own hash.
 				const gun = Gun();
 				const user = gun.user();
 
-				user.create('alice/as', 'password');
-
-				gun.on('auth', async () => {
-					user.put({ name: 'Alice', country: 'USA' });
-
+				user.create('alice/as', 'password', async (ack) => {
+					expect(ack.err).to.not.be.ok();
 					const data = 'hello world';
 					const hash = await SEA.work(data, null, null, { name: 'SHA-256' });
-					gun.get('#users').get(hash).put(data);
-
-					console.log(1);
-					gun
-						.get('#users')
-						.map()
-						.on((data) => console.log(data));
+					const users = gun.get('#users');
+					users.get('not the hash').put('forged', (ack) => {
+						expect(ack.err).to.be.ok();
+						users.get(hash).put(data, (ack) => {
+							expect(ack.err).to.not.be.ok();
+							users.map().once((value, key) => {
+								expect(key).to.be(hash);
+								expect(value).to.be(data);
+								done();
+							});
+						});
+					});
 				});
 			});
 		});

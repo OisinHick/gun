@@ -107,7 +107,7 @@ Gun.on('opt', function (root) {
 				reconnect(peer);
 				opt.mesh.bye(peer);
 			};
-			wire.onerror = function (err) {
+			wire.onerror = function () {
 				reconnect(peer);
 			};
 			wire.onopen = function () {

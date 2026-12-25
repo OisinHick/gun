@@ -41,7 +41,7 @@ export interface IGunChain<
       | IGunChain<NonNullable<TNode>, any, any, any>
   >(
     value: V,
-    callback?: GunCallbackPut,
+    callback?: GunCallbackPut | null,
     options?: GunOptionsPut
   ): IGunChain<TNode, TChainParent, TGunInstance, TKey>;
 
@@ -52,8 +52,8 @@ export interface IGunChain<
    *  earlier (or that will be saved later)
    * @param callback The callback is a listener for read errors, not found, and updates.
    *  It may be called multiple times for a single request, since gun uses a reactive
-   *  streaming architecture. Generally, you'll find `.not`, `.on`, and `.once` as more
-   *  convenient for every day use
+   *  streaming architecture. Generally, you'll find `.on` and `.once` more convenient
+   *  for every day use
    */
   get<V extends N[K], K extends keyof N & string, N extends TNode>(
     key: K,
@@ -73,8 +73,8 @@ export interface IGunChain<
    * @param query LEX query
    * @param callback The callback is a listener for read errors, not found, and updates.
    *  It may be called multiple times for a single request, since gun uses a reactive
-   *  streaming architecture. Generally, you'll find `.not`, `.on`, and `.once` as more
-   *  convenient for every day use
+   *  streaming architecture. Generally, you'll find `.on` and `.once` more convenient
+   *  for every day use
    */
   get<
     V extends N[K],
@@ -102,7 +102,8 @@ export interface IGunChain<
     N extends TNode[K] & Record<string, GunSchema>
   >(
     value: V,
-    callback?: GunCallbackPut
+    callback?: GunCallbackPut | null,
+    options?: GunOptionsPut
   ): V extends GunSchema
     ? IGunChain<
         N,

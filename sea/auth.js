@@ -10,9 +10,7 @@ const noop = function () {};
 // too. Calls back the user's context, or {err}. Also emits 'auth' on the root.
 // opt.change: new password. opt.retries: how often to look up the alias again (default 9).
 // Returns the chain.
-// TODO: the argument handling needs a cleanup.
 User.prototype.auth = function (...args) {
-	let retries;
 	let pair =
 		get(args[0], 'pub') || get(args[0], 'epub')
 			? args[0]
@@ -25,12 +23,11 @@ User.prototype.auth = function (...args) {
 			? args[1]
 			: null;
 	// The callback may stand anywhere after the credentials.
-	const callback = args.filter((arg) => typeof arg === 'function')[0] || null;
+	const callback = args.find((arg) => typeof arg === 'function') || noop;
 	// Options are the last argument, if that is an object.
-	let opt =
-		args && args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
+	let opt = args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
 	opt = opt && typeof opt === 'object' ? opt : {};
-	retries = 9;
+	let retries = 9;
 	if (typeof opt.retries === 'number' && isFinite(opt.retries)) {
 		retries = Math.max(0, Math.floor(opt.retries));
 	}
@@ -40,7 +37,7 @@ User.prototype.auth = function (...args) {
 	const root = gun.back(-1);
 
 	if (context.ing) {
-		(callback || noop)({ err: Gun.log('User is already being created or authenticated!'), wait: true });
+		callback({ err: Gun.log('User is already being created or authenticated!'), wait: true });
 		return gun;
 	}
 	context.ing = true;
@@ -133,7 +130,7 @@ User.prototype.auth = function (...args) {
 		if (kpriv) {
 			fullPair.kpriv = kpriv;
 		}
-		act.g((act.lol = fullPair));
+		act.g(fullPair);
 	};
 	// g: logged in; point the user chain at the account and tell everyone.
 	act.g = function (pair) {
@@ -162,20 +159,17 @@ User.prototype.auth = function (...args) {
 		if (get(opt, 'change')) {
 			act.z();
 		} else {
-			(callback || noop)(userContext);
+			callback(userContext);
 		}
 		if (SEA.window && (gun.back('user')._.opt || opt).remember) {
-			// TODO: this needs to be modular.
 			try {
-				let session = {};
-				session = SEA.window.sessionStorage; // TODO: FIX BUG putting on `.is`!
+				const session = SEA.window.sessionStorage;
 				session.recall = true;
 				session.pair = JSON.stringify(pair); // auth using pair is more reliable than alias/pass
 			} catch (error) {}
 		}
 		try {
 			if (root._.tag.auth) {
-				// TODO: deprecate this and emit on the user instead (update the docs then).
 				root._.on('auth', userContext);
 			} else {
 				// No listener yet: give the app a moment to register one.
@@ -211,6 +205,10 @@ User.prototype.auth = function (...args) {
 		SEA.encrypt(secretKeys, proof, act.x, { raw: 1 });
 	};
 	act.x = function (auth) {
+		// Without this check the keys on the account would be overwritten with nothing.
+		if (!auth) {
+			return act.err('Password could not be changed!');
+		}
 		act.w(JSON.stringify({ ek: auth, s: act.salt }));
 	};
 	act.w = function (auth) {
@@ -228,12 +226,11 @@ User.prototype.auth = function (...args) {
 		root
 			.get('~' + act.pair.pub)
 			.get('auth')
-			.put(auth, callback || noop);
+			.put(auth, callback);
 	};
 	act.err = function (reason) {
-		const ack = { err: Gun.log(reason || 'User cannot be found!') };
 		context.ing = false;
-		(callback || noop)(ack);
+		callback({ err: Gun.log(reason || 'User cannot be found!') });
 	};
 	// Login by name or soul only, with the name coming from SEA.name.
 	act.plugin = function (name) {
@@ -255,7 +252,7 @@ User.prototype.auth = function (...args) {
 		}
 	} else if (alias) {
 		root.get('~@' + alias).once(act.a);
-	} else if (!alias && !pass) {
+	} else {
 		SEA.name(act.plugin);
 	}
 	return gun;

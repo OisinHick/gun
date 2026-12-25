@@ -16,18 +16,17 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, iframe, frame { overflow-x: hidden; }
-html, body /*, main, .page*/ {
-	margin: 0;
-	padding: 0;
+html, body {
+  margin: 0;
+  padding: 0;
   gap: 0.5em;
   line-height: 1.5;
   min-height: 100vh;
   min-height: 100dvh;
   color: black;
   color: var(--pop);
-	position: relative;
+  position: relative;
   font-family: var(--font);
-  font-size: max(16pt, 2vw);
   font-size: 16pt;
   font-size: var(--cs);
   transition: all 0.3s;
@@ -43,7 +42,6 @@ html, body /*, main, .page*/ {
 html.part, html.part body { min-height: 0; }
 :where(html.part) body { height: max-content; }
 html.part { scrollbar-gutter: stable; }
-/*.page { dis-play:none } .page:target { display:grid; }*/
 main, iframe.page {
   position: absolute; inset: 0;
   width: 100%; min-height: 100vh; min-height: 100dvh;
@@ -142,7 +140,7 @@ kit button {
   -webkit-overflow-scrolling: touch;
   flex: 0 0 auto;
   text-align: right;
-  -webkit-backdrop-filter: blur(var(--blur) );
+  -webkit-backdrop-filter: blur(var(--blur));
   backdrop-filter: blur(var(--blur));
   background: rgba(0,0,0,0.2);
 
@@ -192,11 +190,9 @@ button {
   -webkit-user-select: none; /* For Safari */
   -moz-user-select: none;    /* For Firefox */
   -ms-user-select: none;     /* For IE/Edge */
-} 
+}
 dialog {
-  
   background: transparent;
-
 }
 dialog::backdrop {
   background: transparent;
@@ -204,7 +200,6 @@ dialog::backdrop {
 [contenteditable=true] { outline: none; }
 button, input, textarea {
   padding: 0.5em 1em;
-  /*display: grid; place-items: var(--drip);*/
   background-color: inherit;
   border: inherit;
   color: inherit;
@@ -212,7 +207,7 @@ button, input, textarea {
   text-decoration: inherit;
 }
 input:not([type=button]):not([type=submit]), textarea {
-	width: 100%;
+  width: 100%;
 }
 input:-internal-autofill-selected { background-color: transparent !important; }
 
@@ -231,14 +226,13 @@ p + p {
   padding-top: 0;
 }
 
-/*[contenteditable=true]:empty:before { content: attr(placeholder); }*/
 ::placeholder, .hint {
   color: inherit;
   opacity: 0.5;
 }
 
 .model, .none { display: none }
-.hide { 
+.hide {
   opacity: 0;
   visibility: hidden;
   transition: all 2s;
@@ -289,9 +283,9 @@ p + p {
   float: left;
   text-align: left;
 }
-.mid { 
+.mid {
   margin-left: auto;
-  margin-right: auto; 
+  margin-right: auto;
 }
 .top {
   vertical-align: top;
@@ -426,7 +420,6 @@ body:has(.wane)::after,
 }
 
 .act {
-  /*display: block;*/
   font-weight: normal;
   text-decoration: none;
   -webkit-transition: all var(--time);

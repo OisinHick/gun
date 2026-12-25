@@ -1,6 +1,18 @@
 ;(function(){
 
 const SEA = require('./root');
+// '*', one pub, an array of pubs, or null if none is usable.
+function normalizeCertificants(certificants) {
+	const list = Array.isArray(certificants) ? certificants : [certificants];
+	if (list.indexOf('*') > -1) {
+		return '*';
+	}
+	const pubs = list
+		.map((certificant) => (typeof certificant === 'string' ? certificant : (certificant || '').pub))
+		.filter((pub) => pub);
+	return pubs.length > 1 ? pubs : pubs[0] || null;
+}
+
 // SEA.certify(certificants, policy, authority, callback, opt): signs a certificate that
 // lets other people write to paths in the authority's own graph. (Community contribution.)
 // - certificants: '*' (everyone), a pub, an object with `pub`, or an array of those.
@@ -21,55 +33,22 @@ SEA.certify =
 				'SEA.certify() is an early experimental community supported method that may change API behavior without warning in any future version.'
 			);
 
-			// Normalize to '*', one pub, an array of pubs, or null/undefined if none is usable.
-			certificants = (() => {
-				const data = [];
-				if (certificants) {
-					if (
-						(typeof certificants === 'string' || Array.isArray(certificants)) &&
-						certificants.indexOf('*') > -1
-					) {
-						return '*';
-					}
-					if (typeof certificants === 'string') {
-						return certificants;
-					}
-					if (Array.isArray(certificants)) {
-						if (certificants.length === 1 && certificants[0]) {
-							return typeof certificants[0] === 'object'
-								? certificants[0].pub
-								: typeof certificants[0] === 'string'
-									? certificants[0]
-									: null;
-						}
-						certificants.map((certificant) => {
-							if (typeof certificant === 'string') {
-								data.push(certificant);
-							} else if (typeof certificant === 'object' && certificant.pub) {
-								data.push(certificant.pub);
-							}
-						});
-					}
-
-					if (typeof certificants === 'object' && certificants.pub) {
-						return certificants.pub;
-					}
-					return data.length > 0 ? data : null;
-				}
-			})();
-
+			opt = opt || {};
+			certificants = normalizeCertificants(certificants);
 			if (!certificants) {
-				return console.log('No certificant found.');
+				throw 'No certificant found.';
 			}
 
-			const expiry =
-				opt.expiry && (typeof opt.expiry === 'number' || typeof opt.expiry === 'string')
-					? parseFloat(opt.expiry)
-					: null;
+			// Never ignore an expiry that cannot be used: the certificate would be valid forever.
+			const expiry = opt.expiry ? parseFloat(opt.expiry) : null;
+			if (expiry !== null && (!isFinite(expiry) || typeof opt.expiry === 'object')) {
+				throw 'Invalid expiry, use a timestamp in milliseconds.';
+			}
 			const readPolicy = (policy || {}).read || null;
 			const writePolicy =
 				(policy || {}).write ||
-				(typeof policy === 'string' ||
+				(!policy ||
+				typeof policy === 'string' ||
 				Array.isArray(policy) ||
 				policy['+'] ||
 				policy['#'] ||
@@ -81,7 +60,7 @@ SEA.certify =
 					? policy
 					: null);
 			// `block` was formerly named `blacklist`; all three names are accepted.
-			const block = (opt || {}).block || (opt || {}).blacklist || (opt || {}).ban || {};
+			const block = opt.block || opt.blacklist || opt.ban || {};
 			const readBlock =
 				block.read && (typeof block.read === 'string' || (block.read || {})['#']) ? block.read : null;
 			const writeBlock =
@@ -92,7 +71,7 @@ SEA.certify =
 						: null;
 
 			if (!readPolicy && !writePolicy) {
-				return console.log('No policy found.');
+				throw 'No policy found.';
 			}
 
 			// The firewall rejects certificates with any other key (see isCertShape).
@@ -107,10 +86,10 @@ SEA.certify =
 
 			const certificate = await SEA.sign(data, authority, null, { raw: 1 });
 
-			let result = certificate;
-			if (!opt.raw) {
-				result = 'SEA' + JSON.stringify(result);
+			if (!certificate) {
+				throw SEA.err || 'Certificate could not be signed.';
 			}
+			const result = opt.raw ? certificate : 'SEA' + JSON.stringify(certificate);
 			if (callback) {
 				try {
 					callback(result);
@@ -120,6 +99,7 @@ SEA.certify =
 			}
 			return result;
 		} catch (error) {
+			console.log(error);
 			SEA.err = error;
 			if (SEA.throw) {
 				throw error;

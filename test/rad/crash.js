@@ -24,14 +24,13 @@ let root;
 		indexedDB.deleteDatabase('radatatest');
 	} catch (e) {}
 	if (root.Gun) {
-		root.Gun = root.Gun;
 		root.Gun.TESTING = true;
 	} else {
 		try {
 			require('fs').unlinkSync('data.json');
 		} catch (e) {}
 		try {
-			require('../../lib/fsrm')('radatatest');
+			require('../../lib/fsrm')('', 'radatatest');
 		} catch (e) {}
 		root.Gun = require('../../gun');
 		root.Gun.TESTING = true;
@@ -40,7 +39,7 @@ let root;
 	}
 
 	try {
-		const expect = (global.expect = require('../expect'));
+		global.expect = require('../expect');
 	} catch (e) {}
 })(this);
 
@@ -51,24 +50,15 @@ let root;
 		return;
 	}
 
-	const opt = {};
-	opt.file = 'radatatest';
-	const Radisk = (Gun.window && Gun.window.Radisk) || require('../../lib/radisk');
-	opt.store = ((Gun.window && Gun.window.RindexedDB) || require('../../lib/rfs'))(opt);
-	opt.chunk = 170;
-	const Radix = Radisk.Radix;
-	const rad = Radisk(opt);
-	const FIELD_SEPARATOR = String.fromCharCode(27);
+	const chunk = 170; // small, so that these few names already split a file
 
 	describe('RAD Crashes', () => {
 		describe('If Some of Split Fails, Keep Original Data', () => {
-			const gun = Gun({ chunk: opt.chunk });
+			const gun = Gun({ chunk });
 
 			it('write initial', (done) => {
 				let key;
 				const pending = {};
-				let timer;
-				let startedAt;
 				const names = ['al', 'alex', 'alexander', 'alice'];
 				names.forEach((name, number) => {
 					pending[++number] = true;
@@ -89,16 +79,15 @@ let root;
 
 			it('write alan', (done) => {
 				let key;
-				const written = {};
-				let timer;
-				let startedAt;
 				const names = ['alan'];
 				console.log('DID YOU ADD `Gun.CRASH` to Radisk f.swap?');
 				Gun.CRASH = true; // simulated crash; f.swap must check this flag
 				names.forEach((name, number) => {
-					written[++number] = true;
 					key = name.toLowerCase();
-					gun.get('names').get(key).put(number);
+					gun
+						.get('names')
+						.get(key)
+						.put(number + 1);
 				});
 				setTimeout(() => {
 					Gun.CRASH = false;

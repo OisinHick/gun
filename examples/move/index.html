@@ -1,13 +1,6 @@
 <!DOCTYPE html>
 <html>
   <head>
-    <!--
-      HELP WANTED!
-      Build decentralized Open Source Uber/Lyft!
-      Need people with experience on:
-       - Leaflet API, zoom and tile coordinates for subscribing to surrounding area.
-       - Creating cute little driving icons that animate with heading/direction.
-    -->
     <title>Move by Neon ERA</title>
     <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport" />
 		<meta charset="utf-8">
@@ -27,7 +20,6 @@
         <a id="close"><div class="button">Close</div></a>
       </center>
     </div>
-    <textarea style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 5em;" id="debug"></textarea>
     <style>
       html, body, #map {
         margin: 0;
@@ -42,6 +34,7 @@
         position: absolute;
         bottom: 1em;
         right: 1em;
+        z-index: 2; /* above the map */
       }
       .button {
         display: inline-block;
@@ -78,147 +71,113 @@
     <script src="/jquery.js"></script>
     <script src="/gun.js"></script>
     <script>
-    	// A small wrapper around Leaflet for map tracking.
-    	function Where(options, unusedCallback) {
+    	// A small wrapper around Leaflet that keeps the map and a marker on one position.
+    	function Where(options) {
     		const where = {};
-    		where.opt = options || {};
-    		where.opt.zoom = where.opt.zoom || {};
-    		where.opt.err = where.opt.err || function () {};
+    		const zoom = options.zoom;
+    		where.map = L.map('map');
+    		L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    			maxZoom: zoom.max,
+    			minZoom: zoom.min,
+    			detectRetina: true,
+    			attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+    		}).addTo(where.map);
 
-    		where.map = L.map('map', { zoom: where.opt.zoom.level });
-
-    		where.opt.tile =
-    			where.opt.tile ||
-    			L.tileLayer('http://{s}.tile.osm.org/{z}/{x}/{y}.png', {
-    				maxZoom: where.opt.zoom.max,
-    				minZoom: where.opt.zoom.min,
-    				detectRetina: true,
-    				attribution: '&copy; <a href="http://osm.org/copyright">OpenStreetMap</a> contributors'
-    			});
-    		where.map.addLayer(where.opt.tile);
-
-    		L.GridLayer.DebugCoords = L.GridLayer.extend({
-    			createTile: function (coords) {
-    				const tile = document.createElement('div');
-    				tile.innerHTML = [coords.z, coords.x, coords.y].join(', ');
-    				tile.style.outline = '1px solid black';
-    				return tile;
-    			}
+    		// Keep the zoom level that the user chooses.
+    		where.map.on('zoomend', () => {
+    			zoom.level = where.map.getZoom();
     		});
-    		L.gridLayer.debugCoords = function (opts) {
-    			return new L.GridLayer.DebugCoords(opts);
-    		};
-    		where.map.addLayer(L.gridLayer.debugCoords());
-
-    		where.opt.zoom.ing =
-    			where.opt.zoom.ing ||
-    			function () {
-    				where.opt.zoom.level = where.map.getZoom();
-    			};
-    		where.map.on('zoomstart', where.opt.zoom.ing, where.opt.err);
-    		where.map.on('zoomend', where.opt.zoom.ing, where.opt.err);
-    		where.map.on('zoomlevelschange', where.opt.zoom.ing, where.opt.err);
 
     		// Center the map on a position, at most every 400 ms.
+    		let last = 0;
+    		let waiting;
     		where.update = function (latlng) {
-    			if (Date.now() - where.update.last < 400) {
-    				clearTimeout(where.update.to);
-    				where.update.to = setTimeout(() => {
-    					where.update(latlng);
-    				});
+    			clearTimeout(waiting);
+    			const wait = last + 400 - Date.now();
+    			if (wait > 0) {
+    				waiting = setTimeout(() => where.update(latlng), wait);
     				return;
     			}
-    			const zoom = 12;
-    			const x = lng2tile(latlng.lng, zoom);
-    			const y = lat2tile(latlng.lat, zoom);
-    			console.log(x, y);
-    			where.map.setView(latlng, where.opt.zoom.level, { animate: true });
-    			where.marker = where.marker || L.marker().setLatLng(latlng).addTo(where.map);
-    			where.marker.setLatLng(latlng).update();
-    			where.update.last = Date.now();
+    			last = Date.now();
+    			where.map.setView(latlng, zoom.level, { animate: true });
+    			where.marker = where.marker || L.marker(latlng).addTo(where.map);
+    			where.marker.setLatLng(latlng);
     		};
 
-    		if (where.opt.track) {
+    		// Report our own position to `callback`, each time it changes.
+    		where.track = function (callback) {
     			where.map.on('locationfound', (pos) => {
     				where.update(pos.latlng);
-    				where.opt.track(pos);
+    				callback(pos.latlng);
     			});
-
+    			where.map.on('locationerror', (err) => console.log(err.message));
     			where.map.locate({
-    				setView: true,
-    				zoom: where.opt.zoom.level,
-    				watch: where.opt.continuous || true,
-    				timeout: where.opt.timeout || 10000,
-    				maximumAge: where.opt.maximumAge || 0,
-    				enableHighAccuracy: where.opt.enableHighAccuracy || false
+    				watch: true,
+    				timeout: options.timeout,
+    				maximumAge: options.maximumAge,
+    				enableHighAccuracy: options.enableHighAccuracy
     			});
-    		}
-
-    		// Longitude and latitude to map tile numbers.
-    		function lng2tile(lng, zoom) {
-    			return Math.floor(((lng + 180) / 360) * Math.pow(2, zoom));
-    		}
-    		function lat2tile(lat, zoom) {
-    			return Math.floor(
-    				((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) *
-    					Math.pow(2, zoom)
-    			);
-    		}
-
+    		};
     		return where;
     	}
     </script>
     <script>
+    	// With a #hash in the address: follow that device. Without: share our own position under a random id.
     	(function () {
-    		let gps;
-    		let gun;
-    		// With a #hash in the address: follow that device. Without: share our own position under a random id.
-    		gun = Gun(location.origin + '/gun');
-    		gps = {};
-    		gps.opt = {
-    			continuous: true, // get location just once uses `getCurrentPosition()` while continuously uses `watchPosition()`
-    			enableHighAccuracy: true, // HighAccuracy uses more resources, https://developer.mozilla.org/en-US/docs/Web/API/PositionOptions
+    		const gun = Gun(location.origin + '/gun');
+    		const where = Where({
+    			enableHighAccuracy: true, // more exact, but uses more power
     			timeout: 5000, // have this long to get data before erring.
     			maximumAge: 0, // set to 0 to actually track.
     			zoom: { max: 18, level: 13, min: 12 }
-    		};
+    		});
+    		let following; // the id of the device that we follow
+    		let tracking = false;
+
     		function start() {
-    			gps.follow = (window.location.hash || '').slice(1);
-    			if (gps.follow) {
-    				gps.where = gps.where || Where(gps.opt);
-    				gps.ref = gun.get('gps/' + gps.follow);
-    				gps.ref.on((latlng) => {
-    					gps.where.update(latlng);
-    				});
-    				$('#share').addClass('hide');
-    			} else {
-    				// remember our id in a cookie
-    				document.cookie =
-    					'gps=' + (gps.track = (document.cookie.match(/gps\=(.*?)(\&|$|\;)/i) || [])[1] || String.random(5));
-    				gps.ref = gun.get('gps/' + gps.track);
-    				gps.opt.track = function (pos) {
-    					pos = pos.latlng;
-    					if (
-    						gps.follow ||
-    						Gun.state() - gps.when < 1000 ||
-    						(gps.last && gps.last.lat == pos.lat && gps.last.lng == pos.lng)
-    					) {
-    						return; // throttle!
-    					}
-    					gps.when = Gun.state();
-    					gps.ref.put((gps.last = pos));
-    				};
-    				gps.where = gps.where || Where(gps.opt);
-    				$('#follow').text(location.origin + location.pathname + '#' + gps.track);
-    				$('#share').removeClass('hide');
-    				$('#share').on('click', () => {
-    					$('#link').toggleClass('hide');
-    				});
-    				$('#close').on('click', () => {
-    					$('#link').toggleClass('hide');
-    				});
+    			following = location.hash.slice(1);
+    			$('#share').toggleClass('hide', !!following);
+    			if (following) {
+    				$('#link').addClass('hide');
+    				follow(following);
+    			} else if (!tracking) {
+    				tracking = true;
+    				share();
     			}
     		}
+
+    		function follow(id) {
+    			gun.get('gps/' + id).on((latlng, key, msg, listener) => {
+    				if (id !== following) {
+    					return listener.off();
+    				}
+    				if (latlng && latlng.lat !== undefined && latlng.lng !== undefined) {
+    					where.update({ lat: latlng.lat, lng: latlng.lng });
+    				}
+    			});
+    		}
+
+    		function share() {
+    			// remember our id in a cookie
+    			const id = (document.cookie.match(/gps=(.*?)(&|$|;)/i) || [])[1] || String.random(5);
+    			document.cookie = 'gps=' + id;
+    			const ref = gun.get('gps/' + id);
+    			let last = {};
+    			let savedAt = 0;
+    			where.track((pos) => {
+    				if (following || Date.now() - savedAt < 1000 || (last.lat === pos.lat && last.lng === pos.lng)) {
+    					return; // throttle!
+    				}
+    				savedAt = Date.now();
+    				last = pos;
+    				ref.put({ lat: pos.lat, lng: pos.lng });
+    			});
+    			$('#follow').text(location.origin + location.pathname + '#' + id);
+    		}
+
+    		$('#share, #close').on('click', () => {
+    			$('#link').toggleClass('hide');
+    		});
     		start();
     		window.onhashchange = start;
     	})();

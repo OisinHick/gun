@@ -78,7 +78,7 @@ SEA.verify =
 			if (!key) {
 				throw 'Invalid public key.';
 			}
-			let isValid;
+			let isValid = false;
 			try {
 				const hash = await sha256(json.m);
 				const buffer = shim.Buffer.from(json.s, opt.encode || 'base64');
@@ -154,16 +154,15 @@ SEA.opt.slow_leak = (pub) => {
 };
 
 const seaOpt = SEA.opt;
-// Verifies data written by old SEA versions. `attempt` is compared with SEA.opt.fallback:
-// up to that number the hash is taken over the parsed message, as old versions did.
-// The signature is tried as base64 (or opt.encode), then as utf8. Throws if nothing matches.
+// The `auth` record of an old account: {ek: encrypted keys, s: salt}.
+function isOldAuth(value) {
+	return Object.keys(value).sort().join() === 'ek,s';
+}
+// Verifies data written by old SEA versions. The signature is tried as base64 (or opt.encode),
+// then as utf8. Throws if nothing matches.
 // Also leaves soul, key, value and state of the last message in SEA.opt.fall_*, which
 // SEA.opt.unpack reads when it is called without a node.
-SEA.opt.fall_verify = async function (data, pair, callback, opt, attempt) {
-	if (attempt === SEA.opt.fallback) {
-		throw 'Signature did not match';
-	}
-	attempt = attempt || 1;
+SEA.opt.fall_verify = async function (data, pair, callback, opt) {
 	const original = data || '';
 	data = SEA.opt.unpack(data) || data;
 	const json = await settings.parse(data);
@@ -182,16 +181,16 @@ SEA.opt.fall_verify = async function (data, pair, callback, opt, attempt) {
 	if (!key) {
 		throw 'Invalid public key.';
 	}
-	// The first branch is a bug of old versions, kept to accept their signatures.
-	const hash =
-		attempt <= SEA.opt.fallback
-			? shim.Buffer.from(
-					await shim.subtle.digest(
-						{ name: 'SHA-256' },
-						new shim.TextEncoder().encode(await settings.parse(json.m))
-					)
-				)
-			: await sha256(json.m);
+	const parsed = await settings.parse(json.m);
+	// Old versions hashed the parsed message, converted to text. That text is "[object Object]"
+	// for every object, and old accounts published a signature of it with their `auth` record.
+	// So it proves nothing: only accept it for such a record, never for other objects.
+	if (parsed + '' === '[object Object]' && !(typeof json.m === 'string' && isOldAuth(parsed))) {
+		throw 'Signature did not match.';
+	}
+	const hash = shim.Buffer.from(
+		await shim.subtle.digest({ name: 'SHA-256' }, new shim.TextEncoder().encode(parsed))
+	);
 	let isValid;
 	try {
 		const buffer = shim.Buffer.from(json.s, opt.encode || 'base64');

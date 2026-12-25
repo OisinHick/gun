@@ -4,7 +4,7 @@ import React, { Component }  from 'react'
 
 // Turn the node into a list of {key, val}, without GUN's metadata field '_'.
 const formatJson = json =>
-  Object.keys(json)
+  Object.keys(json || {})
     .map(key => ({ key, val: json[key]}))
     .filter(entry => entry.key !== '_')
 
@@ -15,7 +15,7 @@ export default class Json extends Component {
     this.state = { newField: '', json: [] }
   }
 
-  componentWillMount() {
+  componentDidMount() {
     this.gun.on(json => this.setState({ json: formatJson(json) }))
   }
 
@@ -26,6 +26,7 @@ export default class Json extends Component {
   
   add = event => {
     event.preventDefault()
+    if (!this.state.newField) return
     this.gun.get(this.state.newField).put('value')
     this.setState({newField: ''})
   }
@@ -44,4 +45,3 @@ export default class Json extends Component {
     </div>
   }
 }
-

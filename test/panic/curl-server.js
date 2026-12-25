@@ -78,7 +78,6 @@ describe('Server to server sync', function () {
 				test.async();
 
 				const express = require('express');
-				const bodyParser = require('body-parser');
 				const Gun = require('gun');
 
 				const app = express();
@@ -124,7 +123,7 @@ describe('Server to server sync', function () {
 				setTimeout(function () {
 					console.log('does Alice have it?', global.DATA);
 					if (!global.DATA) {
-						console.log('no data!');
+						test.fail('Alice has no data.');
 						return;
 					}
 					test.done();

@@ -7,13 +7,6 @@
 //   '~pub', '~pub/…' user graph; values must be signed by pub or come with its certificate
 //   'a#…'           content addressed; the key must be the hash of the value
 // Everything else is open, unless opt.secure is set.
-let objectToString;
-let subLexKeys;
-let lexKeys;
-let certKeys;
-let floor;
-let pendingBlockLookups;
-let linkOf;
 const SEA = require('./sea');
 const shim = require('./shim');
 const settings = require('./settings');
@@ -61,9 +54,7 @@ Gun.on('opt', function (context) {
 // Accepted signed values reach the graph as their plain value in put['='], while put[':']
 // keeps the signature for storage and other peers.
 // Several public keys can link to the same node, so a link alone is no proof of ownership.
-// TODO: only trust keys of friends (a key ring); not implemented yet.
 function check(msg) {
-	// TODO: improve, no need to pass msg/eve to each check.
 	const eve = this;
 	const context = eve.as;
 	const put = msg.put;
@@ -145,21 +136,11 @@ check.hash = function (eve, msg, value, key, soul, context, reject) {
 		value,
 		null,
 		(data) => {
-			// Appends a byte at every odd index, i.e. once per pair of hex digits. Index 0 adds
-			// nothing.
-			function hexToBase64(hexStr) {
-				let binary = '';
-				for (let i = 0; i < hexStr.length; i++) {
-					binary += !((i - 1) & 1)
-						? String.fromCharCode(parseInt(hexStr.substring(i - 1, i + 1), 16))
-						: '';
-				}
-				return btoa(binary);
-			}
 			if (
 				data &&
 				(data === target ||
-					(target.length === 64 && /^[0-9a-fA-F]{64}$/.test(target) && data === hexToBase64(target)))
+					(/^[0-9a-fA-F]{64}$/.test(target) &&
+						data === shim.Buffer.from(target, 'hex').toString('base64')))
 			) {
 				const pub = SEA.opt.pub(soul);
 				if (pub) {
@@ -224,8 +205,6 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 				let graph;
 				let writeBlockSoul;
 				let writeBlock;
-				let enteredSubtree;
-				let matched;
 				// No data: the graph's owner did not issue this certificate.
 				if (!data || typeof data !== 'object') {
 					return reject('Certificate verification fail.');
@@ -250,7 +229,6 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 					// The path below the user's own soul, without and with the key.
 					const path = soul.length > pub.length + 2 ? soul.slice(pub.length + 2) : '';
 					const fullPath = path ? path + '/' + key : key;
-					String.match = String.match || Gun.text.match;
 					const writePolicies = Array.isArray(rawWritePolicy)
 						? rawWritePolicy
 						: typeof rawWritePolicy === 'object' || typeof rawWritePolicy === 'string'
@@ -261,8 +239,8 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 					for (const lex of writePolicies) {
 						const soulPattern = get(lex, '#');
 						const keyPattern = get(lex, '.');
-						matched = false;
-						enteredSubtree = false;
+						let matched;
+						let enteredSubtree;
 						if (soulPattern !== undefined && keyPattern !== undefined) {
 							matched = matchPath(path, soulPattern) && matchPath(key, keyPattern);
 							enteredSubtree = true;
@@ -433,10 +411,10 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 
 					// Someone else's graph: attach the certificate and our pub, so that every peer
 					// can check the write.
-					if (pub !== myPub && certOption) {
+					if (certOption) {
 						const cert = await settings.parse(certOption);
 						if (cert && get(cert, 'm') !== undefined && get(cert, 's')) {
-							verify(cert, myPub, unpacked, (_) => {
+							verify(cert, myPub, unpacked, () => {
 								msg.put[':']['+'] = cert; // '+' is a certificate
 								msg.put[':']['*'] = myPub; // '*' is pub of the user who puts
 								JSON.stringifyAsync(msg.put[':'], (err, text) => {
@@ -489,7 +467,7 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 	if (rawStar) {
 		// The certificate must be checked before the signature of its holder counts
 		// (thanks @MiniTurtle).
-		verify(rawPlus || '', rawStar, get(raw, ':'), (_) => {
+		verify(rawPlus || '', rawStar, get(raw, ':'), () => {
 			verifyMsg(rawStar);
 		});
 		return;
@@ -497,11 +475,11 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 	verifyMsg(pub);
 };
 // Data outside any user graph: allowed, unless opt.secure is set.
-check.any = function (eve, msg, value, key, soul, context, reject, user) {
+check.any = function (eve, msg, value, key, soul, context, reject) {
 	if (context.opt.secure) {
 		return reject("Soul missing public key at '" + key + "'.");
 	}
-	// TODO: ask the community if data outside user graphs should be signed too.
+	// Extensions can listen to 'secure' to refuse the data; this listener runs once.
 	context
 		.on('secure', function (msg) {
 			this.off();
@@ -513,12 +491,11 @@ check.any = function (eve, msg, value, key, soul, context, reject, user) {
 		.on.on('secure', msg);
 };
 
-const valid = Gun.valid;
-// The soul a value links to, or false if it is not a link. `link` is only a local variable.
-linkOf = function (value, link) {
-	link = valid(value);
+// The soul a value links to, or false if it is not a link.
+function linkOf(value) {
+	const link = Gun.valid(value);
 	return typeof link === 'string' && link;
-};
+}
 
 const PUB_DELIMITER = /[^\w_-]/; // anything not alphanumeric or _ -
 // The public key ('x.y') in a soul such as '~x.y/path' or 'a~x.y', or undefined.
@@ -539,9 +516,6 @@ SEA.opt.pub = function (soul) {
 	}
 	soul = soul.slice(0, 2).join('.');
 	return soul;
-};
-SEA.opt.stringy = function (text) {
-	// TODO: encrypt etc. need to check for string primitives; a breaking change.
 };
 // Turns a stored value back into the {m, s} form that SEA.sign and SEA.verify use. The
 // signed message holds soul, key, value and state, so a signature cannot be moved to
@@ -677,13 +651,20 @@ SEA.opt.unpack = function (data, key, node, allowLegacy) {
 	}
 };
 SEA.opt.shuffle_attack = 1546329600000; // Jan 1, 2019
-floor = Math.floor; // TODO: states are inconsistent, so only their whole part is compared.
-// TODO: check what happens if a key starts with '-'.
+const floor = Math.floor; // states can lose their decimals, so only their whole part is compared
 
-certKeys = Object.assign(Object.create(null), { c: 1, e: 1, r: 1, w: 1, rb: 1, wb: 1 });
-lexKeys = Object.assign(Object.create(null), { '+': 1, '#': 1, '.': 1, '=': 1, '*': 1, '>': 1, '<': 1 });
-subLexKeys = Object.assign(Object.create(null), { '=': 1, '*': 1, '>': 1, '<': 1 });
-objectToString = Object.prototype.toString;
+const certKeys = Object.assign(Object.create(null), { c: 1, e: 1, r: 1, w: 1, rb: 1, wb: 1 });
+const lexKeys = Object.assign(Object.create(null), {
+	'+': 1,
+	'#': 1,
+	'.': 1,
+	'=': 1,
+	'*': 1,
+	'>': 1,
+	'<': 1
+});
+const subLexKeys = Object.assign(Object.create(null), { '=': 1, '*': 1, '>': 1, '<': 1 });
+const objectToString = Object.prototype.toString;
 // True if `object` is a plain object with no other keys than those in `allowed`.
 function onlyKeys(object, allowed) {
 	if (!object || typeof object !== 'object' || objectToString.call(object) !== '[object Object]') {
@@ -721,7 +702,7 @@ function isCertShape(data, lex) {
 	}
 	return true;
 }
-pendingBlockLookups = 0;
+let pendingBlockLookups = 0;
 // The plain value of a signed value ('{":":value,"~":signature}') from the graph.
 function unpackGraphVal(value) {
 	if (typeof value === 'string' && value[0] === '{') {

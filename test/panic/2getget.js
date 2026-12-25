@@ -54,7 +54,6 @@ manager.start({
 });
 
 var relays = clients.filter('Node.js');
-var bob = relays.pluck(1);
 var browsers = clients.excluding(relays);
 var alice = browsers.pluck(1);
 var carl = browsers.excluding(alice).pluck(1);
@@ -79,10 +78,7 @@ describe('GET GET', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -154,7 +150,7 @@ describe('GET GET', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -183,7 +179,7 @@ describe('GET GET', function () {
 		return alice.run(function (test) {
 			console.log('I AM ALICE');
 			test.async();
-			gun.get('random').get(function (ack) {
+			gun.get('random').get(function () {
 				setTimeout(function () {
 					test.done();
 				}, 1000);
@@ -202,13 +198,14 @@ describe('GET GET', function () {
 
 			let ackCount = 0;
 			// count acks, which should be none because disconnected
-			ref.put({ hello: 'world' }, function (ack) {
+			ref.put({ hello: 'world' }, function () {
 				++ackCount;
 			});
 			setTimeout(function () {
 				// make sure there were none.
 				if (ackCount) {
-					return should_not_have_ack;
+					test.fail('Alice got an ack while disconnected.');
+					return;
 				}
 				mesh.say = originalSay; // restore normal code
 				test.done();
@@ -238,12 +235,12 @@ describe('GET GET', function () {
 				if (test.c) {
 					return;
 				}
-				if (ack.put.hello !== 'bob_cache') {
-					console.log('FAIL: we_want_bob_only');
-					return we_want_bob_only;
+				test.c = 1;
+				if (!ack.put || ack.put.hello !== 'bob_cache') {
+					test.fail("Ed did not get the data from Bob's cache.");
+					return;
 				}
 				test.done();
-				test.c = 1;
 			});
 		});
 	});

@@ -2,14 +2,13 @@
 // The user name is remembered in the `alias` cookie.
 
 import React, { Component }  from 'react'
-import Gun from 'gun/gun'
 
 // Turn the {key: message} object into a list sorted by time, with a readable date in whenFmt.
 const formatMsgs = msgs => Object.keys(msgs)
   .map(key => ({ key, ...msgs[key] }))
-  .filter(message => Boolean(message.when) && message.key !== '_')
+  .filter(message => Boolean(message.when))
   .sort((a, b) => a.when - b.when)
-  .map(message => ((message.whenFmt = new Date(message.when).toLocaleString().toLowerCase()), message))
+  .map(message => ({ ...message, whenFmt: new Date(message.when).toLocaleString().toLowerCase() }))
 
 export default class Chat extends Component {
   constructor({gun}) {
@@ -17,23 +16,23 @@ export default class Chat extends Component {
     this.gun = gun.get('chat');
     this.state = {
       newMsg: '',
-      name: (document.cookie.match(/alias\=(.*?)(\&|$|\;)/i)||[])[1]||'',
+      name: (document.cookie.match(/alias=(.*?)(&|$|;)/i)||[])[1]||'',
       msgs: {},
     }
   }
-  componentWillMount() {
-    const tmpState = {}
-    this.gun.map().once((msg, key) => {
-      tmpState[key] = msg
-      this.setState({msgs: Object.assign({}, this.state.msgs, tmpState)})
-    })
 
+  componentDidMount() {
+    this.gun.map().once((msg, key) =>
+      this.setState(({ msgs }) => ({ msgs: { ...msgs, [key]: msg } }))
+    )
   }
+
   send = event => {
     event.preventDefault()
+    if (!this.state.newMsg) return
     const who = this.state.name || 'user' + String.random(6)
     this.setState({name: who})
-    document.cookie = ('alias=' + who) 
+    document.cookie = 'alias=' + who
     const when = Date.now()
     const key = `${when}_${String.random(4)}`
     this.gun.get(key).put({
@@ -43,6 +42,7 @@ export default class Chat extends Component {
     })
     this.setState({newMsg: ''})
   }
+
   render() {
     const msgs = formatMsgs(this.state.msgs)
     return <div>

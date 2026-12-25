@@ -5,7 +5,7 @@
   Stream <select id="select"><option id="from">from</option></select>
   add <input id="pass" placeholder="password" type="password">
   resolution <input id="res" value="240" step="32" max="1080" type="number" style="width:3em;">
-  or <input id="upload" type="file">
+  or <a href="upload.html">upload</a>
 </center>
 <video id="video" width="100%" controls autoplay style="display: none;"></video>
 <canvas id="canvas" width="0" style="display: none;"></canvas>
@@ -20,51 +20,52 @@
 	// Streams the camera (as JPEG images) and the microphone (as raw samples) through GUN,
 	// encrypted if a password is filled in.
 	(async function () {
-		gun = Gun(location.origin + '/gun');
+		const gun = Gun(location.origin + '/gun');
+		const picture = canvas.getContext('2d');
+		const media = navigator.mediaDevices;
+		// Encrypt or decrypt, if a password is filled in.
+		const lock = async (data) => (pass.value ? SEA.encrypt(data, pass.value) : data);
+		const unlock = async (data) => {
+			if (pass.value) {
+				data = await SEA.decrypt(data, pass.value);
+			}
+			// Text that is still encrypted needs a password that we do not have.
+			return typeof data === 'string' && !data.startsWith('SEA{') ? data : undefined;
+		};
 
-		stream = canvas.getContext('2d');
-		stream.from = navigator.mediaDevices;
-
-		(await stream.from.enumerateDevices()).forEach((device, i) => {
+		(await media.enumerateDevices()).forEach((device, i) => {
 			if (device.kind !== 'videoinput') {
 				return;
 			}
-			const option = $(from).clone().prependTo('select').get(0);
-			$(option).text((option.id = device.label || 'Camera ' + i));
-			option.value = device.deviceId;
+			$('<option>')
+				.text(device.label || 'Camera ' + i)
+				.val(device.deviceId)
+				.prependTo('#select');
 		});
 
-		// update label
-		$('select').on('change', async (event) => {
-			$(from).text('Off');
-			if (select.value == 'Off') {
-				return video.srcObject.getTracks()[0].stop();
+		$('#select').on('change', async () => {
+			$('#from').text('Off');
+			if (video.srcObject) {
+				video.srcObject.getTracks().forEach((track) => track.stop());
 			}
-			video.srcObject = await stream.from.getUserMedia({
+			if (select.value === 'Off') {
+				return;
+			}
+			video.srcObject = await media.getUserMedia({
 				audio: false,
-				video: (select.value && { deviceId: { exact: select.value } }) || { facingMode: 'environment' }
+				video: select.value ? { deviceId: { exact: select.value } } : { facingMode: 'environment' }
 			});
 		});
-		$('#upload').on('change', async (event) => {
-			console.log('Check ./upload.html');
-		});
 
-		setInterval(async (unusedArg) => {
+		setInterval(async () => {
 			if (!(video.srcObject || '').active) {
 				return;
 			}
 			const size = parseInt(res.value);
-			stream.drawImage(
-				video,
-				0,
-				0,
-				(canvas.width = size || video.videoWidth * 0.1),
-				(canvas.height = size * (video.videoHeight / video.videoWidth) || video.videoHeight * 0.1)
-			);
-			let image = canvas.toDataURL('image/jpeg');
-			if (pass.value) {
-				image = await SEA.encrypt(image, pass.value);
-			}
+			canvas.width = size || video.videoWidth * 0.1;
+			canvas.height = size * (video.videoHeight / video.videoWidth) || video.videoHeight * 0.1;
+			picture.drawImage(video, 0, 0, canvas.width, canvas.height);
+			const image = await lock(canvas.toDataURL('image/jpeg'));
 			gun.get('test').get('video').put(image);
 		}, 99);
 
@@ -72,18 +73,16 @@
 			.get('test')
 			.get('video')
 			.on(async (data) => {
-				if (pass.value) {
-					data = await SEA.decrypt(data, pass.value);
-				}
-				if (!data || data[0] != 'd') {
+				data = await unlock(data);
+				if (!data || !data.startsWith('data:image')) {
 					return;
 				}
 				img.src = data; // Beware: some browsers leak memory when src changes this often.
 			});
 
-		// === AUDIO STREAMING WITH FADE-IN/OUT ===
-		const audioContext = new (window.AudioContext || window.webkitAudioContext)();
-		const mic = await stream.from.getUserMedia({ audio: true });
+		// Audio: each piece fades in and out, so that the pieces join without clicks.
+		const audioContext = new AudioContext();
+		const mic = await media.getUserMedia({ audio: true });
 		const source = audioContext.createMediaStreamSource(mic);
 		const processor = audioContext.createScriptProcessor(2048, 1, 1);
 
@@ -110,10 +109,7 @@
 				int16[i] = Math.max(-32768, Math.min(32767, output[i] * 32768));
 			}
 
-			let audio = btoa(String.fromCharCode(...new Uint8Array(int16.buffer)));
-			if (pass.value) {
-				audio = await SEA.encrypt(audio, pass.value);
-			}
+			const audio = await lock(btoa(String.fromCharCode(...new Uint8Array(int16.buffer))));
 			gun.get('test').get('audio').put(audio);
 		};
 
@@ -121,11 +117,9 @@
 			.get('test')
 			.get('audio')
 			.on(async (data) => {
+				data = await unlock(data);
 				if (!data) {
 					return;
-				}
-				if (pass.value) {
-					data = await SEA.decrypt(data, pass.value);
 				}
 				const binary = atob(data);
 				const bytes = new Uint8Array(binary.length);

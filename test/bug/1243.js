@@ -1,121 +1,79 @@
 // Manual test for issue 1243: deploy this repo to a temporary Heroku app and check that it answers over HTTPS.
 //
-// Needs the Heroku CLI, but not the npm package (its `heroku-cli` does not work here):
+// Needs a Heroku account and the Heroku CLI, but not the npm package (its `heroku-cli` does not work here):
 //   npm uninstall heroku -g
 //   curl https://cli-assets.heroku.com/install.sh | sh
 // Then run `heroku login`, followed by `mocha test/bug/1243.js`.
-// It creates and destroys a real app, adds a git remote, and force-pushes `master` to it.
-
+// It creates and destroys a real app, adds a git remote, and force-pushes the current commit to it.
 const expect = require('../expect');
 const path = require('path');
 const https = require('https');
+const spawn = require('child_process').spawn;
 
-// Set to true to echo the output of every command.
-const outputData = false;
+const repoRoot = path.join(__dirname, '../..');
 
-// GETs https://hostname/ and calls onStatus(statusCode).
-function request(hostname, onStatus) {
-	https.get(
-		'https://' + hostname + '/',
-		{
-			timeout: 1000 * 60 * 5
-		},
-		(response) => {
-			onStatus(response.statusCode);
-		}
-	);
-}
-
-// Runs a command line (split on spaces, no quoting) and calls onExit(output) with its stdout and stderr combined.
+// Runs a command line (split on spaces, no quoting) in the repo and calls onExit(output) with stdout and stderr.
 function runCommand(command, onExit) {
-	const spawn = require('child_process').spawn;
 	const args = command.split(' ');
-	command = args.shift();
-
-	const child = spawn(command, args);
+	const child = spawn(args.shift(), args, { cwd: repoRoot });
 	let output = '';
-
-	child.stdout.on('data', (data) => {
-		appendOutput(data.toString());
+	const append = (data) => {
+		output += data;
+	};
+	child.stdout.on('data', append);
+	child.stderr.on('data', append);
+	child.on('error', (error) => {
+		append(error.message);
+		onExit(output);
 	});
-
-	child.stderr.on('data', (data) => {
-		appendOutput(data.toString());
-	});
-
-	function appendOutput(chunk) {
-		output += chunk.toString();
-		if (outputData) {
-			console.log(chunk.toString());
-		}
-	}
-
-	child.on('exit', (exitCode) => {
+	child.on('close', () => {
 		onExit(output);
 	});
 }
 
-// Random lowercase string of the given length, to keep app names unique.
-function randomId(length) {
-	let result = '';
-	const characters = 'abcdefghijklmnopqrstuvwxyz';
-	const charactersLength = characters.length;
-	for (let i = 0; i < length; i++) {
-		result += characters.charAt(Math.floor(Math.random() * charactersLength));
-	}
-	return result;
+// Runs a command and ends the test: it passes if the output contains `expected`, and shows the output otherwise.
+function expectOutput(command, expected, done) {
+	runCommand(command, (output) => {
+		done(output.indexOf(expected) > -1 ? undefined : new Error(output));
+	});
 }
 
 describe('Heroku deploy', () => {
-	const appName = 'test-gun-' + randomId(5);
-	const repoRoot = path.join(__dirname, '../..');
+	const appName = 'test-gun-' + Math.random().toString(36).slice(2, 7);
+	let url;
 
 	it('create herokuapp ' + appName, function (done) {
 		this.timeout(15 * 1000);
-		const command = 'heroku create ' + appName;
-		runCommand(command, (output) => {
-			if (output.indexOf('done') > -1) {
-				done();
-			}
+		runCommand('heroku create ' + appName, (output) => {
+			// Heroku adds a random suffix to the host name, so take the address from its answer.
+			url = (output.match(/https:\/\/\S+\.herokuapp\.com\//) || [])[0];
+			done(url ? undefined : new Error(output));
 		});
 	});
 
 	it('add git remote', function (done) {
 		this.timeout(15 * 1000);
-		const command = 'heroku git:remote -a ' + appName;
-		runCommand(command, (output) => {
-			if (output.indexOf('set git') > -1) {
-				done();
-			}
-		});
+		expectOutput('heroku git:remote -a ' + appName, 'set git', done);
 	});
 
 	it('git push heroku', function (done) {
-		this.timeout(1000 * 60 * 2); // 2 min
-		const command = 'git push heroku master --force';
-		runCommand(command, (output) => {
-			if (output.indexOf('deployed to Heroku') > -1) {
-				done();
-			}
-		});
+		this.timeout(1000 * 60 * 2);
+		expectOutput('git push heroku HEAD:refs/heads/main --force', 'deployed to Heroku', done);
 	});
 
-	it('fetch heroku app https', function (done) {
-		this.timeout(1000 * 60 * 5); // 5 min
-		request(appName + '.herokuapp.com', (statusCode) => {
-			expect(statusCode).to.be(200);
-			done();
-		});
+	it('fetch heroku app via https', function (done) {
+		this.timeout(1000 * 60 * 5);
+		https
+			.get(url, (response) => {
+				response.resume();
+				expect(response.statusCode).to.be(200);
+				done();
+			})
+			.on('error', done);
 	});
 
 	it('destroy herokuapp ' + appName, function (done) {
 		this.timeout(15 * 1000);
-
-		const command = 'heroku apps:destroy ' + appName + ' --confirm=' + appName;
-		runCommand(command, (output) => {
-			if (output.indexOf('done') > -1) {
-				done();
-			}
-		});
+		expectOutput('heroku apps:destroy ' + appName + ' --confirm=' + appName, 'done', done);
 	});
 });

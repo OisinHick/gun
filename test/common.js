@@ -1,8 +1,6 @@
 // Main GUN test suite: YSON, utilities, internal graph functions and the chain API.
 // Run with `mocha test/abc.js` on Node (which also runs rad.js and sea.js) or open test/mocha.html in a browser.
 //
-// Many tests written for older GUN versions are switched off by a bare `return;` in the middle of a describe block:
-// everything below such a line is kept for reference but never registered.
 // Tests share one storage folder, so each uses its own keys. State shared by the callbacks of a test is stored as
 // properties on its `done` function (done.c usually means "already finished").
 describe('Gun', function () {
@@ -32,10 +30,9 @@ describe('Gun', function () {
 			require('fs').unlinkSync('data.json');
 		} catch (e) {}
 		try {
-			require('../lib/fsrm')('radatatest');
+			require('../lib/fsrm')('', 'radatatest');
 		} catch (e) {}
 		if (root.Gun) {
-			root.Gun = root.Gun;
 			root.Gun.TESTING = true;
 		} else {
 			require('../lib/yson');
@@ -81,13 +78,19 @@ describe('Gun', function () {
 			if (!Gun.window) {
 				return done();
 			}
-			indexedDB.deleteDatabase('radatatest').onsuccess = function (e) {
+			indexedDB.deleteDatabase('radatatest').onsuccess = function () {
 				done();
 			};
 		});
 
 		describe('YSON', () => {
-			it('parse', () => {});
+			it('parse', (done) => {
+				JSON.parseAsync('{"a":[1,true,null,"b"]}', (err, data) => {
+					expect(err).to.not.be.ok();
+					expect(data).to.eql({ a: [1, true, null, 'b'] });
+					done();
+				});
+			});
 			it('backslash', (done) => {
 				const original = { z: 'test"wow\\' };
 				JSON.stringifyAsync(original, (err, text) => {
@@ -461,14 +464,12 @@ describe('Gun', function () {
 				expect(String.match('m', { '>': 'm' })).to.be.ok();
 				// lex is inclusive because it evaluates stricter (=) to looser (<) comparisons, see docs.
 				expect(String.match('m', { '<': 'm' })).to.be.ok();
-				// below is OLD bloat, still available in lib/match.js
 			});
-			it('plain object', function () {
+			it('plain object', () => {
 				expect(Object.plain({})).to.be(true);
 				expect(Object.plain({ a: 1 })).to.be(true);
 				expect(Object.plain(undefined)).to.be(false);
 				expect(Object.plain()).to.be(false);
-				expect(Object.plain(undefined)).to.be(false);
 				expect(Object.plain(null)).to.be(false);
 				expect(Object.plain(NaN)).to.be(false);
 				expect(Object.plain(0)).to.be(false);
@@ -482,7 +483,7 @@ describe('Gun', function () {
 				expect(Object.plain(() => {})).to.be(false);
 				expect(Object.plain(new Date())).to.be(false);
 				expect(Object.plain(/regex/)).to.be(false);
-				if (this.document) {
+				if (typeof document !== 'undefined') {
 					expect(Object.plain(document.createElement('div'))).to.be(false);
 				}
 				expect(
@@ -498,15 +499,12 @@ describe('Gun', function () {
 				expect(Object.empty()).to.be(true);
 				expect(Object.empty({ a: false })).to.be(false);
 				expect(Object.empty({ a: false }, ['a'])).to.be(true);
-				expect(Object.empty({ a: false }, ['a'])).to.be(true);
-				expect(Object.empty({ a: false, b: 1 }, ['a'])).to.be(false);
 				expect(Object.empty({ a: false, b: 1 }, ['a'])).to.be(false);
 				expect(Object.empty({ a: false, b: 1 }, ['a', 'b'])).to.be(true);
 				expect(Object.empty({ a: false, b: 1, c: 3 }, ['a', 'b'])).to.be(false);
 				expect(Object.empty({ 1: 1 }, 'danger')).to.be(false);
 			});
 		});
-		describe('Functions', () => {});
 		describe('On', () => {
 			it('subscribe', (done) => {
 				const emitter = { on: Gun.on };
@@ -547,7 +545,7 @@ describe('Gun', function () {
 			});
 			it('stun', (done) => {
 				const emitter = { on: Gun.on };
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					if (event === 2) {
 						done.first2 = true;
 						this.to.next(event);
@@ -560,7 +558,7 @@ describe('Gun', function () {
 						done();
 					}, 10);
 				});
-				emitter.on('foo', (event, listener) => {
+				emitter.on('foo', (event) => {
 					if (event === 2) {
 						done.second2 = true;
 					} else {
@@ -572,7 +570,7 @@ describe('Gun', function () {
 			});
 			it('resume', (done) => {
 				const emitter = { on: Gun.on };
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					const nextListener = this.to;
 					setTimeout(() => {
 						expect(done.second).to.not.be.ok();
@@ -588,7 +586,7 @@ describe('Gun', function () {
 			});
 			it('double resume', (done) => {
 				const emitter = { on: Gun.on };
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					const nextListener = this.to;
 					setTimeout(() => {
 						if (event === 1) {
@@ -601,7 +599,7 @@ describe('Gun', function () {
 						nextListener.next(event);
 					}, 10);
 				});
-				emitter.on('foo', (event, listener) => {
+				emitter.on('foo', (event) => {
 					done.second = true;
 					if (event === 1) {
 						expect(done.first2).to.not.be.ok();
@@ -619,7 +617,7 @@ describe('Gun', function () {
 			});
 			it('double resume different event', (done) => {
 				const emitter = { on: Gun.on };
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					const nextListener = this.to;
 					setTimeout(() => {
 						done.first1 = true;
@@ -637,7 +635,7 @@ describe('Gun', function () {
 			});
 			it('resume params', (done) => {
 				const emitter = { on: Gun.on };
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function () {
 					const nextListener = this.to;
 					setTimeout(() => {
 						expect(done.second).to.not.be.ok();
@@ -653,17 +651,16 @@ describe('Gun', function () {
 			});
 			it('map', (done) => {
 				const emitter = { on: Gun.on };
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					const nextListener = this.to;
 					Object.keys(event.it).forEach((soul) => {
-						const value = event.it[soul];
 						setTimeout(() => {
 							const emit = { field: 'where', soul: soul };
 							nextListener.next(emit);
 						}, 10);
 					});
 				});
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					const nextListener = this.to;
 					setTimeout(() => {
 						nextListener.next({ node: event.soul });
@@ -681,15 +678,14 @@ describe('Gun', function () {
 			});
 			it('map synchronous', (done) => {
 				const emitter = { on: Gun.on };
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					const nextListener = this.to;
 					Object.keys(event.node).forEach((soul) => {
-						const value = event.node[soul];
 						const emit = { field: 'where', soul: soul };
 						nextListener.next(emit);
 					});
 				});
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					const nextListener = this.to;
 					setTimeout(() => {
 						nextListener.next({ node: event.soul });
@@ -718,7 +714,7 @@ describe('Gun', function () {
 					done.first = true;
 					this.to.next(event);
 				});
-				emitter.on('foo', function (event, listener) {
+				emitter.on('foo', function (event) {
 					expect(event.b).to.be(5);
 					done.second = true;
 					const nextListener = this.to;
@@ -740,7 +736,6 @@ describe('Gun', function () {
 			});
 		});
 		describe('flow', () => {
-			let i = 0;
 			// Prototype of a step queue in which every step can hold up the following ones and call the next with a value.
 			function createFlow() {
 				let lastStep;
@@ -782,14 +777,13 @@ describe('Gun', function () {
 				step.flow((step) => {
 					step({ ok: 'now' });
 				});
-				step.flow((step) => {
+				step.flow(() => {
 					done();
 				});
 				setTimeout(() => {
 					step({ hello: 'world' });
 				}, 100);
 			});
-			i = 0;
 			(function (exports) {
 				// Same idea as createFlow, written as one shared method: next(function) adds a step, next(value) runs the chain.
 				function next(arg) {
@@ -831,7 +825,7 @@ describe('Gun', function () {
 				step.next((step) => {
 					step.next({ ok: 'now' });
 				});
-				step.next((step) => {
+				step.next(() => {
 					if (!done.a) {
 						return (done.a = true);
 					}
@@ -901,576 +895,10 @@ describe('Gun', function () {
 				expect(typeof Gun.valid({ a: 1 }) === 'string').to.be(false);
 				expect(typeof Gun.valid(() => {}) === 'string').to.be(false);
 			});
-			it.skip('is lex', () => {
-				expect(Gun.is.lex({ '#': 'soul' })).to.eql({ soul: 'soul' });
-				expect(Gun.is.lex({ '.': 'field' })).to.eql({ field: 'field' });
-				expect(Gun.is.lex({ '=': 'value' })).to.eql({ value: 'value' });
-				expect(Gun.is.lex({ '>': 'state' })).to.eql({ state: 'state' });
-				expect(Gun.is.lex({ '#': { '=': 'soul' } })).to.eql({ soul: { '=': 'soul' } });
-				expect(Gun.is.lex({ '#': { '=': 'soul' }, '.': [] })).to.be(false);
-				expect(Gun.is.lex({ '#': { '=': 'soul' }, asdf: 'oye' })).to.be(false);
-				expect(Gun.is.lex()).to.be(false);
-				expect(Gun.is.lex('')).to.be(false);
-			});
-			it.skip('is lex ify', () => {
-				expect(Gun.is.lex.ify({ '#': 'soul', '.': 'field', soul: 'foo', field: 'field', state: 0 })).to.eql({
-					'#': 'soul',
-					'.': 'field',
-					'>': 0
-				});
-			});
 		});
 	});
-	describe('ify', () => {
-		console.log('TODO: BUG! Upgrade IFY tests to new internal API!');
-		return;
-
-		const gun = Gun();
-
-		it('null', (done) => {
-			Gun.ify(null, (err, ctx) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('basic', (done) => {
-			const data = { a: false, b: true, c: 0, d: 1, e: '', f: 'g', h: null };
-			Gun.ify(
-				data,
-				(err, ctx) => {
-					expect(err).to.not.be.ok();
-					expect(ctx.err).to.not.be.ok();
-					expect(ctx.root).to.eql(data);
-					expect(ctx.root === data).to.not.ok();
-					done();
-				},
-				{ pure: true }
-			);
-		});
-
-		it('basic soul', (done) => {
-			const data = { _: { '#': 'SOUL' }, a: false, b: true, c: 0, d: 1, e: '', f: 'g', h: null };
-			Gun.ify(
-				data,
-				(err, ctx) => {
-					expect(err).to.not.be.ok();
-					expect(ctx.err).to.not.be.ok();
-
-					expect(ctx.root).to.eql(data);
-					expect(ctx.root === data).to.not.be.ok();
-					expect(Gun.node.soul(ctx.root) === Gun.node.soul(data));
-					done();
-				},
-				{ pure: true }
-			);
-		});
-
-		it('arrays', (done) => {
-			const data = { before: { path: 'kill' }, one: { two: { lol: 'troll', three: [9, 8, 7, 6, 5] } } };
-			Gun.ify(data, (err, ctx) => {
-				expect(err).to.be.ok();
-				expect((err.err || err).indexOf('one.two.three')).to.not.be(-1);
-				done();
-			});
-		});
-
-		it('undefined', (done) => {
-			const data = { z: undefined, x: 'bye' };
-			Gun.ify(data, (err, ctx) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('NaN', (done) => {
-			const data = { a: NaN, b: 2 };
-			Gun.ify(data, (err, ctx) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('Infinity', (done) => {
-			// JSON has no Infinity, so it is rejected
-			const data = { a: 1, b: Infinity };
-			Gun.ify(data, (err, ctx) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('function', (done) => {
-			const data = { c: function () {}, d: 'hi' };
-			Gun.ify(data, (err, ctx) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('extraneous', (done) => {
-			const data = { _: { '#': 'shhh', meta: { yay: 1 } }, sneak: true };
-			Gun.ify(data, (err, ctx) => {
-				expect(err).to.not.be.ok(); // extraneous metadata needs to be stored, but it can't be used for data.
-				done();
-			});
-		});
-
-		it('document', (done) => {
-			const data = { users: { 1: { where: { lat: Math.random(), lng: Math.random(), i: 1 } } } };
-			Gun.ify(data, (err, ctx) => {
-				let soul;
-				expect((soul = Gun.val.link.is(ctx.root.users))).to.be.ok();
-				let node = ctx.graph[soul];
-				expect((soul = Gun.val.link.is(node[1]))).to.be.ok();
-				node = ctx.graph[soul];
-				expect((soul = Gun.val.link.is(node.where))).to.be.ok();
-				node = ctx.graph[soul];
-				expect(node.lat).to.be.ok();
-				expect(node.lng).to.be.ok();
-				expect(node.i).to.be(1);
-				done();
-			});
-		});
-
-		return; // TODO! Fix GUN to handle this!
-		data = {};
-		data.sneak = false;
-		data.both = { inside: 'meta data' };
-		data._ = { '#': 'shhh', data: { yay: 1 }, spin: data.both };
-		const test = Gun.ify(data);
-		expect(test.err.meta).to.be.ok(); // TODO: Fail: this passes, somehow? Fix ify code!
-	});
-
-	describe('Schedule', () => {
-		console.log('TODO: BUG! Upgrade SCHEDULE tests to new internal API!');
-		return;
-		it('one', (done) => {
-			Gun.schedule(Gun.time.is(), () => {
-				expect(true).to.be(true);
-				done();
-			});
-		});
-
-		it('many', (done) => {
-			Gun.schedule(Gun.time.is() + 50, () => {
-				done.first = true;
-			});
-			Gun.schedule(Gun.time.is() + 100, () => {
-				done.second = true;
-			});
-			Gun.schedule(Gun.time.is() + 200, () => {
-				done.third = true;
-				expect(done.first).to.be(true);
-				expect(done.second).to.be(true);
-				expect(done.third).to.be(true);
-				done();
-			});
-		});
-	});
-
-	describe('Union', () => {
-		console.log('TODO: BUG! Upgrade UNION tests to new internal API!');
-		return;
-		const gun = Gun();
-
-		it('fail', () => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							a: 'cheating'
-						}
-					},
-					a: 0
-				}
-			};
-
-			expect(gun.__.graph.asdf).to.not.be.ok();
-			const ctx = Gun.HAM.graph(gun, prime);
-			expect(ctx).to.not.be.ok();
-		});
-		return;
-
-		it('basic', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							a: Gun.time.is()
-						}
-					},
-					a: 0
-				}
-			};
-
-			expect(gun.__.graph.asdf).to.not.be.ok();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(gun.__.graph.asdf.a).to.be(0);
-				done();
-			});
-		});
-
-		it('disjoint', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							b: Gun.time.is()
-						}
-					},
-					b: 'c'
-				}
-			};
-
-			expect(gun.__.graph.asdf.a).to.be(0);
-			expect(gun.__.graph.asdf.b).to.not.be.ok();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(gun.__.graph.asdf.a).to.be(0);
-				expect(gun.__.graph.asdf.b).to.be('c');
-				done();
-			});
-		});
-
-		it('mutate', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							b: Gun.time.is()
-						}
-					},
-					b: 'd'
-				}
-			};
-
-			expect(gun.__.graph.asdf.b).to.be('c');
-			const ctx = Gun.union(gun, prime, () => {
-				expect(gun.__.graph.asdf.b).to.be('d');
-				done();
-			});
-		});
-
-		it('disjoint past', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							x: 0 // beginning of time!
-						}
-					},
-					x: 'hi'
-				}
-			};
-			expect(gun.__.graph.asdf.x).to.not.be.ok();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(gun.__.graph.asdf.x).to.be('hi');
-				done();
-			});
-		});
-
-		it('past', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							x: Gun.time.is() - 60 * 1000 // above lower boundary, below now or upper boundary.
-						}
-					},
-					x: 'hello'
-				}
-			};
-
-			expect(gun.__.graph.asdf.x).to.be('hi');
-			const ctx = Gun.union(gun, prime, () => {
-				expect(gun.__.graph.asdf.x).to.be('hello');
-				done();
-			});
-		});
-
-		it('future', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							x: Gun.time.is() + 200 // above now or upper boundary, aka future.
-						}
-					},
-					x: 'how are you?'
-				}
-			};
-
-			expect(gun.__.graph.asdf.x).to.be('hello');
-			const now = Gun.time.is();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(Gun.time.is() - now).to.be.above(100);
-				expect(gun.__.graph.asdf.x).to.be('how are you?');
-				done();
-			});
-		});
-		const timer = 5000;
-		it('disjoint future', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							y: Gun.time.is() + 200 // above now or upper boundary, aka future.
-						}
-					},
-					y: 'goodbye'
-				}
-			};
-			expect(gun.__.graph.asdf.y).to.not.be.ok();
-			const now = Gun.time.is();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(Gun.time.is() - now).to.be.above(100);
-				expect(gun.__.graph.asdf.y).to.be('goodbye');
-				done();
-			});
-		});
-
-		it('disjoint future max', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							y: Gun.time.is() + 2, // above now or upper boundary, aka future.
-							z: Gun.time.is() + 200 // above now or upper boundary, aka future.
-						}
-					},
-					y: 'bye',
-					z: 'who'
-				}
-			};
-
-			expect(gun.__.graph.asdf.y).to.be('goodbye');
-			expect(gun.__.graph.asdf.z).to.not.be.ok();
-			const now = Gun.time.is();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(Gun.time.is() - now).to.be.above(100);
-				expect(gun.__.graph.asdf.y).to.be('bye');
-				expect(gun.__.graph.asdf.z).to.be('who');
-				done();
-			});
-		});
-
-		it('future max', (done) => {
-			const prime = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							w: Gun.time.is() + 2, // above now or upper boundary, aka future.
-							x: Gun.time.is() - 60 * 1000, // above now or upper boundary, aka future.
-							y: Gun.time.is() + 200, // above now or upper boundary, aka future.
-							z: Gun.time.is() + 50 // above now or upper boundary, aka future.
-						}
-					},
-					w: true,
-					x: 'nothing',
-					y: 'farewell',
-					z: 'doctor who'
-				}
-			};
-
-			expect(gun.__.graph.asdf.w).to.not.be.ok();
-			expect(gun.__.graph.asdf.x).to.be('how are you?');
-			expect(gun.__.graph.asdf.y).to.be('bye');
-			expect(gun.__.graph.asdf.z).to.be('who');
-			const now = Gun.time.is();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(Gun.time.is() - now).to.be.above(100);
-				expect(gun.__.graph.asdf.w).to.be(true);
-				expect(gun.__.graph.asdf.x).to.be('how are you?');
-				expect(gun.__.graph.asdf.y).to.be('farewell');
-				expect(gun.__.graph.asdf.z).to.be('doctor who');
-				done();
-			});
-		});
-
-		it('two nodes', (done) => {
-			// chat app problem where disk dropped the last data, turns out it was a union problem!
-			const state = Gun.time.is();
-			const prime = {
-				sadf: {
-					_: {
-						'#': 'sadf',
-						'>': {
-							1: state
-						}
-					},
-					1: { '#': 'fdsa' }
-				},
-				fdsa: {
-					_: {
-						'#': 'fdsa',
-						'>': {
-							msg: state
-						}
-					},
-					msg: "Let's chat!"
-				}
-			};
-
-			expect(gun.__.graph.sadf).to.not.be.ok();
-			expect(gun.__.graph.fdsa).to.not.be.ok();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(gun.__.graph.sadf[1]).to.be.ok();
-				expect(gun.__.graph.fdsa.msg).to.be("Let's chat!");
-				done();
-			});
-		});
-
-		it('append third node', (done) => {
-			// chat app problem where disk dropped the last data, turns out it was a union problem!
-			const state = Gun.time.is();
-			const prime = {
-				sadf: {
-					_: {
-						'#': 'sadf',
-						'>': {
-							2: state
-						}
-					},
-					2: { '#': 'fads' }
-				},
-				fads: {
-					_: {
-						'#': 'fads',
-						'>': {
-							msg: state
-						}
-					},
-					msg: 'hi'
-				}
-			};
-
-			expect(gun.__.graph.sadf).to.be.ok();
-			expect(gun.__.graph.fdsa).to.be.ok();
-			const ctx = Gun.union(gun, prime, () => {
-				expect(gun.__.graph.sadf[1]).to.be.ok();
-				expect(gun.__.graph.sadf[2]).to.be.ok();
-				expect(gun.__.graph.fads.msg).to.be('hi');
-				done();
-			});
-		});
-
-		it('ify null', () => {
-			const node = Gun.union.ify(null, 'pseudo');
-			expect(Gun.node.soul(node)).to.be('pseudo');
-		});
-
-		it('ify node', () => {
-			const graph = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							x: Gun.time.is(),
-							y: Gun.time.is()
-						}
-					},
-					x: 1,
-					y: 2
-				},
-				soul: {
-					_: {
-						'#': 'soul',
-						'~': 1,
-						'>': {
-							asdf: Gun.time.is()
-						}
-					},
-					asdf: { '#': 'asdf' }
-				}
-			};
-			const node = Gun.union.ify(graph, 'soul');
-			expect(Gun.node.soul(node)).to.be('soul');
-			expect(node.x).to.be(1);
-			expect(node.y).to.be(2);
-		});
-
-		it('ify graph', () => {
-			const graph = {
-				asdf: {
-					_: {
-						'#': 'asdf',
-						'>': {
-							a: Gun.time.is() - 2,
-							z: Gun.time.is() - 2
-						}
-					},
-					a: 1,
-					z: 1
-				},
-				fdsa: {
-					_: {
-						'#': 'fdsa',
-						'>': {
-							b: Gun.time.is() - 1,
-							z: Gun.time.is() - 1
-						}
-					},
-					b: 2,
-					z: 2
-				},
-				sadf: {
-					_: {
-						'#': 'sadf',
-						'>': {
-							c: Gun.time.is(),
-							z: Gun.time.is() - 100
-						}
-					},
-					c: 3,
-					z: 3
-				},
-				soul: {
-					_: {
-						'#': 'soul',
-						'~': 1,
-						'>': {
-							asdf: Gun.time.is(),
-							fdsa: Gun.time.is(),
-							sadf: Gun.time.is()
-						}
-					},
-					asdf: { '#': 'asdf' },
-					fdsa: { '#': 'fdsa' },
-					sadf: { '#': 'sadf' }
-				}
-			};
-			const node = Gun.union.ify(graph, 'soul');
-			expect(Gun.node.soul(node)).to.be('soul');
-			expect(node.a).to.be(1);
-			expect(node.b).to.be(2);
-			expect(node.c).to.be(3);
-			expect(node.z).to.be(2);
-		});
-	});
-
 	describe('API', () => {
-		const gunOptions = {
-			wire: {
-				put: function (nodes, callback) {
-					callback();
-				},
-				get: function (key, callback) {
-					callback();
-				}
-			}
-		};
-		if (Gun.window && location.search) {
-		}
+		const memoryOnly = { localStorage: false, file: false, radisk: false, axe: false, multicast: false };
 		const diskGun = Gun();
 		// Writes test data straight to storage through a separate instance, so that `gun` has not cached it yet.
 		Gun.statedisk = function (data, soul, callback) {
@@ -1495,120 +923,25 @@ describe('Gun', function () {
 			}, 9);
 		};
 
-		it.skip('gun chain separation', (done) => {
-			// TODO: enable again
+		it('gun chain separation', (done) => {
 			const gun = Gun();
-
-			const first = gun.put({ hello: 'world' });
-
-			const second = gun.put({ hi: 'earth' });
+			const first = gun.get('separate/first').put({ hello: 'world' });
+			const second = gun.get('separate/second').put({ hi: 'earth' });
 
 			first.on((value) => {
+				expect(value.hello).to.be('world');
 				expect(value.hi).to.not.be.ok();
+				done.first = true;
 			});
-
 			second.on((value) => {
+				expect(value.hi).to.be('earth');
 				expect(value.hello).to.not.be.ok();
+				expect(done.first).to.be.ok();
 				if (done.c) {
 					return;
 				}
-				done();
 				done.c = 1;
-			});
-		});
-
-		describe.skip('timeywimey', () => {
-			// TODO: enable again
-
-			it('kitty', (done) => {
-				const written = gun.put({ hey: 'kitty' }).key('timeywimey/kitty');
-
-				const listening = gun.get('timeywimey/kitty').on((value) => {
-					delete value._;
-					expect(value.hey).to.be('kitty');
-					expect(value.hi).to.not.be.ok();
-					expect(value.hello).to.not.be.ok();
-					expect(value.foo).to.not.be.ok();
-					if (done.c) {
-						return;
-					}
-					done();
-					done.c = 1;
-				});
-			});
-
-			it('kitty puppy', (done) => {
-				const kitty = gun.put({ hey: 'kitty' }).key('timeywimey/kitty/puppy');
-
-				const puppy = gun.put({ hi: 'puppy' }).key('timeywimey/kitty/puppy');
-
-				const merged = gun.get('timeywimey/kitty/puppy').on((value) => {
-					expect(value.hey).to.be('kitty');
-					expect(value.hi).to.be('puppy');
-					if (done.c) {
-						return;
-					}
-					done();
-					done.c = 1;
-				});
-			});
-
-			it('hello', (done) => {
-				gun.get('timeywimey/hello').on((value) => {
-					expect(value.hello).to.be('world');
-					if (done.c) {
-						return;
-					}
-					done();
-					done.c = 1;
-				});
-
-				gun.put({ hello: 'world' }).key('timeywimey/hello');
-			});
-
-			it('hello foo', (done) => {
-				gun.get('timeywimey/hello/foo').on((value) => {
-					expect(value.hello).to.be('world');
-					if (value.foo) {
-						expect(value.foo).to.be('bar');
-						if (done.c) {
-							return;
-						}
-						done();
-						done.c = 1;
-					}
-				});
-
-				gun.put({ hello: 'world' }).key('timeywimey/hello/foo');
-
-				gun.put({ foo: 'bar' }).key('timeywimey/hello/foo');
-			});
-
-			it('all', (done) => {
-				gun.put({ hey: 'kitty' }).key('timeywimey/all');
-
-				gun.put({ hi: 'puppy' }).key('timeywimey/all');
-
-				gun.get('timeywimey/all').on((value) => {
-					expect(value.hey).to.be('kitty');
-					expect(value.hi).to.be('puppy');
-					if (value.hello) {
-						expect(value.hello).to.be('world');
-						done.hello = true;
-					}
-					if (value.foo) {
-						expect(value.foo).to.be('bar');
-						if (done.c || !done.hello) {
-							return;
-						}
-						done();
-						done.c = 1;
-					}
-				});
-
-				gun.put({ hello: 'world' }).key('timeywimey/all');
-
-				gun.put({ foo: 'bar' }).key('timeywimey/all');
+				doneIfIdle(done, gun);
 			});
 		});
 
@@ -1649,18 +982,18 @@ describe('Gun', function () {
 				deepChain
 					.get('foo')
 					.get('bar')
-					.put('yay', (ack) => {
+					.put('yay', () => {
 						done.a = 1;
 						end();
 					});
 				ref
 					.get('foo')
 					.get('ah')
-					.put(1, (ack) => {
+					.put(1, () => {
 						done.b = 1;
 						end();
 					});
-				function end(ack) {
+				function end() {
 					if (!done.a || !done.b) {
 						return;
 					}
@@ -1715,8 +1048,7 @@ describe('Gun', function () {
 									}, 10);
 								}
 							});
-					},
-					1000
+					}
 				);
 			});
 
@@ -1754,8 +1086,7 @@ describe('Gun', function () {
 									}, 10);
 								}
 							});
-					},
-					1000
+					}
 				);
 			});
 
@@ -1781,7 +1112,7 @@ describe('Gun', function () {
 							.get('u/m/p/n')
 							.map()
 							.get('pet')
-							.on((value, key) => {
+							.on((value) => {
 								check[value.name] = value;
 								count[value.name] = (count[value.name] || 0) + 1;
 								if (check.Fluffy && check.Frisky) {
@@ -1797,8 +1128,7 @@ describe('Gun', function () {
 									}, 10);
 								}
 							});
-					},
-					1000
+					}
 				);
 			});
 
@@ -1847,8 +1177,7 @@ describe('Gun', function () {
 									}, 10);
 								}
 							});
-					},
-					1000
+					}
 				);
 			});
 
@@ -1874,8 +1203,7 @@ describe('Gun', function () {
 							.get('u/m/mutate')
 							.map()
 							.get('name')
-							.get((context, listener) => {
-								const err = context.err;
+							.get((context) => {
 								const value = context.put;
 								const key = context.get;
 								check[value] = key;
@@ -1894,8 +1222,7 @@ describe('Gun', function () {
 						setTimeout(() => {
 							gun.get('u/m/mutate').get('alice').put(7);
 						}, 300);
-					},
-					1000
+					}
 				);
 			});
 
@@ -1917,8 +1244,7 @@ describe('Gun', function () {
 							.get('u/m/mutate/n')
 							.map()
 							.get('name')
-							.get((context, listener) => {
-								const err = context.err;
+							.get((context) => {
 								const value = context.put;
 								const key = context.get;
 								check[value] = key;
@@ -1951,8 +1277,7 @@ describe('Gun', function () {
 								done.last = true;
 							}, 10);
 						}, 300);
-					},
-					1000
+					}
 				);
 			});
 
@@ -1989,25 +1314,19 @@ describe('Gun', function () {
 								}
 							});
 						setTimeout(() => {
-							Gun.statedisk(
-								{ name: 'Alice Zzxyz' },
-								'u/m/m/n/u/soul',
-								() => {
-									gun.get('u/m/mutate/n/u').put({
-										alice: { '#': 'u/m/m/n/u/soul' }
+							Gun.statedisk({ name: 'Alice Zzxyz' }, 'u/m/m/n/u/soul', () => {
+								gun.get('u/m/mutate/n/u').put({
+									alice: { '#': 'u/m/m/n/u/soul' }
+								});
+								setTimeout(() => {
+									gun.get('umaliceo1').put({
+										name: 'Alice Aabca'
 									});
-									setTimeout(() => {
-										gun.get('umaliceo1').put({
-											name: 'Alice Aabca'
-										});
-										done.last = true;
-									}, 10);
-								},
-								1000
-							);
+									done.last = true;
+								}, 10);
+							});
 						}, 300);
-					},
-					1000
+					}
 				);
 			});
 
@@ -2044,25 +1363,19 @@ describe('Gun', function () {
 								}
 							});
 						setTimeout(() => {
-							Gun.statedisk(
-								{ name: 'Alice Zzxyz', age: 34 },
-								'u/m/p/m/n/u/soul',
-								() => {
-									gun.get('u/m/p/mutate/n/u').put({
-										alice: { '#': 'u/m/p/m/n/u/soul' }
+							Gun.statedisk({ name: 'Alice Zzxyz', age: 34 }, 'u/m/p/m/n/u/soul', () => {
+								gun.get('u/m/p/mutate/n/u').put({
+									alice: { '#': 'u/m/p/m/n/u/soul' }
+								});
+								setTimeout(() => {
+									gun.get('umaliceo2').put({
+										name: 'Alice Aabca'
 									});
-									setTimeout(() => {
-										gun.get('umaliceo2').put({
-											name: 'Alice Aabca'
-										});
-										done.last = true;
-									}, 10);
-								},
-								1000
-							);
+									done.last = true;
+								}, 10);
+							});
 						}, 300);
-					},
-					1000
+					}
 				);
 			});
 
@@ -2122,12 +1435,10 @@ describe('Gun', function () {
 										});
 										done.last = true;
 									}, 10);
-								},
-								1000
+								}
 							);
 						}, 300);
-					},
-					1000
+					}
 				);
 			});
 
@@ -3366,7 +2677,6 @@ describe('Gun', function () {
 					expect(data).to.be('yay!');
 
 					setTimeout(() => {
-						console.only(3, '.put z');
 						gun.get('opo').get('a').put('z');
 
 						setTimeout(() => {
@@ -3436,8 +2746,8 @@ describe('Gun', function () {
 
 			gun
 				.get('val/follow')
-				.once((data) => {})
-				.get((context) => {
+				.once(() => {})
+				.get(() => {
 					if (done.c) {
 						return;
 					}
@@ -3479,9 +2789,7 @@ describe('Gun', function () {
 			const list = gun.get('list-s');
 
 			list.set(gun.get('alice-s').put({ name: 'Alice', group: 'awesome', married: true }));
-			const check = {};
-			const count = {};
-			list.map().on((data, id) => {
+			list.map().on((data) => {
 				expect(data.group).to.be('awesome');
 				expect(data.married).to.be(true);
 				expect(data.name).to.be('Alice');
@@ -3527,41 +2835,6 @@ describe('Gun', function () {
 					}, 50);
 				}
 			});
-			/*
-				Have we asked for this yet? No.
-				Do we have it cached? No.
-				Is its parent cached? Yes.
-				Reply immediately with that cache for map to process.
-			*/
-
-			/*
-				chain has a root // all
-				an ID // all
-				a back // all
-				inputs // all
-				and outputs // all
-				acks // any
-				echo // any
-				next // any
-				cache or map of many ones // only a one can have a cache, only a map can have many, and they must be ones. However any chain might have neither. By default a chain is a many, unless it is designated as a one.
-
-				gun.get('alice').also('bob').path('name').on(cb);
-				gun.get('users').map().path('friends').map().on(cb);
-
-				friends is a map, it has an echo
-				{name: "alice", friends: []}
-					{name: "xavier"}
-					{name: "yara"}
-					{name: "zack"}
-				{name: "bob", friends: []}
-					{name: "xavier"}
-					{name: "yara"}
-					{name: "zack"}
-				{name: "carl", friends: []}
-					{name: "xavier"}
-					{name: "yara"}
-					{name: "zack"}
-			*/
 		});
 
 		it('get get get set root get put', (done) => {
@@ -3672,8 +2945,7 @@ describe('Gun', function () {
 						.get('parallel')
 						.get('bob')
 						.get('age')
-						.get((context, listener) => {
-							const err = context.err;
+						.get((context) => {
 							const data = context.put;
 							const field = context.get;
 							expect(data).to.be(29);
@@ -3684,8 +2956,7 @@ describe('Gun', function () {
 						.get('parallel')
 						.get('bob')
 						.get('name')
-						.get((context, listener) => {
-							const err = context.err;
+						.get((context) => {
 							const data = context.put;
 							const field = context.get;
 							expect(data).to.be('Bob!');
@@ -3713,8 +2984,7 @@ describe('Gun', function () {
 						.get('parallel/later')
 						.get('bob')
 						.get('age')
-						.get((context, listener) => {
-							const err = context.err;
+						.get((context) => {
 							const data = context.put;
 							const field = context.get;
 							expect(data).to.be(29);
@@ -3726,8 +2996,7 @@ describe('Gun', function () {
 							.get('parallel/later')
 							.get('bob')
 							.get('name')
-							.get((context, listener) => {
-								const err = context.err;
+							.get((context) => {
 								const data = context.put;
 								const field = context.get;
 								expect(data).to.be('Bob!');
@@ -3750,8 +3019,7 @@ describe('Gun', function () {
 				.get('parallel/not')
 				.get('bob')
 				.get('age')
-				.get((context, listener) => {
-					const err = context.err;
+				.get((context) => {
 					const data = context.put;
 					const field = context.get;
 					expect(data).to.be(undefined);
@@ -3762,8 +3030,7 @@ describe('Gun', function () {
 				.get('parallel/not')
 				.get('bob')
 				.get('name')
-				.get((context, listener) => {
-					const err = context.err;
+				.get((context) => {
 					const data = context.put;
 					const field = context.get;
 					expect(data).to.be(undefined);
@@ -3783,8 +3050,7 @@ describe('Gun', function () {
 				.get('parallel/not/later')
 				.get('bob')
 				.get('age')
-				.get((context, listener) => {
-					const err = context.err;
+				.get((context) => {
 					const data = context.put;
 					const field = context.get;
 					expect(data).to.be(undefined);
@@ -3796,8 +3062,7 @@ describe('Gun', function () {
 					.get('parallel/not/later')
 					.get('bob')
 					.get('name')
-					.get((context, listener) => {
-						const err = context.err;
+					.get((context) => {
 						const data = context.put;
 						const field = context.get;
 						expect(data).to.be(undefined);
@@ -3821,17 +3086,13 @@ describe('Gun', function () {
 				},
 				'full',
 				() => {
-					gun.get('full').get((context, listener) => {
-						const err = context.err;
+					gun.get('full').get((context) => {
 						const data = context.$._.put || context.put;
-						const field = context.get;
 						expect(data.hello).to.be('world');
 						expect(data.goodbye).to.be('mars');
 					});
-					gun.get('full').get((context, listener) => {
-						const err = context.err;
+					gun.get('full').get((context) => {
 						const data = context.$._.put || context.put;
-						const field = context.get;
 						expect(data.hello).to.be('world');
 						expect(data.goodbye).to.be('mars');
 						if (done.c) {
@@ -3852,18 +3113,14 @@ describe('Gun', function () {
 				},
 				'full/later',
 				() => {
-					gun.get('full/later').get((context, listener) => {
-						const err = context.err;
+					gun.get('full/later').get((context) => {
 						const data = context.$._.put || context.put;
-						const field = context.get;
 						expect(data.hello).to.be('world');
 						expect(data.goodbye).to.be('mars');
 					});
 					setTimeout(() => {
-						gun.get('full/later').get((context, listener) => {
-							const err = context.err;
+						gun.get('full/later').get((context) => {
 							const data = context.$._.put || context.put;
-							const field = context.get;
 							expect(data.hello).to.be('world');
 							expect(data.goodbye).to.be('mars');
 							if (done.c) {
@@ -3901,7 +3158,7 @@ describe('Gun', function () {
 					.get('A')
 					.map()
 					.map()
-					.on((data, key) => {
+					.on((data) => {
 						check.on[data.pub] = true;
 					});
 			}, 900);
@@ -3911,7 +3168,7 @@ describe('Gun', function () {
 					.get('A')
 					.map()
 					.map()
-					.once((data, key) => {
+					.once((data) => {
 						check.once[data.pub] = true;
 						if (check.on.asdf && check.on.fdsa && check.once.asdf && check.once.fdsa) {
 							if (done.c) {
@@ -3931,70 +3188,58 @@ describe('Gun', function () {
 				levelB2: { levelB3: { levelB4: { levelB5: 'world' } } }
 			};
 
-			Gun.statedisk(
-				data,
-				'level1',
-				() => {
-					const check = {};
-					const log = function () {} || console.log;
-					gun.get('level1').on((value, key) => {
-						log(1, key, value);
+			Gun.statedisk(data, 'level1', () => {
+				const check = {};
+				gun.get('level1').on((value, key) => {
+					check[key] = value;
+				});
+				gun
+					.get('level1')
+					.map()
+					.on((value, key) => {
 						check[key] = value;
 					});
-					gun
-						.get('level1')
-						.map()
-						.on((value, key) => {
-							log('*', 2, key, value);
-							check[key] = value;
-						});
-					gun
-						.get('level1')
-						.map()
-						.map()
-						.on((value, key) => {
-							log('*', 3, key, value);
-							check[key] = value;
-						});
-					gun
-						.get('level1')
-						.map()
-						.map()
-						.map()
-						.on((value, key) => {
-							log('*', 4, key, value);
-							check[key] = value;
-							check.to =
-								check.to ||
-								setTimeout(() => {
-									expect(check.level1.levelA2).to.eql({ '#': 'level1/levelA2' });
-									expect(check.level1.levelB2).to.eql({ '#': 'level1/levelB2' });
+				gun
+					.get('level1')
+					.map()
+					.map()
+					.on((value, key) => {
+						check[key] = value;
+					});
+				gun
+					.get('level1')
+					.map()
+					.map()
+					.map()
+					.on((value, key) => {
+						check[key] = value;
+						check.to =
+							check.to ||
+							setTimeout(() => {
+								expect(check.level1.levelA2).to.eql({ '#': 'level1/levelA2' });
+								expect(check.level1.levelB2).to.eql({ '#': 'level1/levelB2' });
 
-									expect(check.levelA2.levelA3).to.eql({ '#': 'level1/levelA2/levelA3' });
-									expect(check.levelA3.levelA4).to.eql({ '#': 'level1/levelA2/levelA3/levelA4' });
-									expect(check.levelA4.levelA5).to.be('hello');
+								expect(check.levelA2.levelA3).to.eql({ '#': 'level1/levelA2/levelA3' });
+								expect(check.levelA3.levelA4).to.eql({ '#': 'level1/levelA2/levelA3/levelA4' });
+								expect(check.levelA4.levelA5).to.be('hello');
 
-									expect(check.levelB2.levelB3).to.eql({ '#': 'level1/levelB2/levelB3' });
-									expect(check.levelB3.levelB4).to.eql({ '#': 'level1/levelB2/levelB3/levelB4' });
-									expect(check.levelB4.levelB5).to.be('world');
+								expect(check.levelB2.levelB3).to.eql({ '#': 'level1/levelB2/levelB3' });
+								expect(check.levelB3.levelB4).to.eql({ '#': 'level1/levelB2/levelB3/levelB4' });
+								expect(check.levelB4.levelB5).to.be('world');
 
-									doneIfIdle(done, gun);
-								}, 250);
-						});
-					// see test below
-					gun
-						.get('level1')
-						.map()
-						.map()
-						.map()
-						.map()
-						.on((value, key) => {
-							log('*', 5, key, value);
-							check[key] = value;
-						});
-				},
-				1000
-			);
+								doneIfIdle(done, gun);
+							}, 250);
+					});
+				gun
+					.get('level1')
+					.map()
+					.map()
+					.map()
+					.map()
+					.on((value, key) => {
+						check[key] = value;
+					});
+			});
 		});
 
 		it('many maps with @rogowski last value map', (done) => {
@@ -4004,32 +3249,25 @@ describe('Gun', function () {
 				levelB2: { levelB3: { levelB4: { levelB5: 'world' } } }
 			};
 
-			Gun.statedisk(
-				data,
-				'level1p',
-				() => {
-					const check = {};
-					const log = function () {} || console.log;
-					gun
-						.get('level1p')
-						.map()
-						.map()
-						.map()
-						.map()
-						.on((value, key) => {
-							log('level5', key, value);
-							check[key] = value;
-							check.to =
-								check.to ||
-								setTimeout(() => {
-									expect(check.levelA5).to.be('hello');
-									expect(check.levelB5).to.be('world');
-									doneIfIdle(done, gun);
-								}, 20);
-						});
-				},
-				1000
-			);
+			Gun.statedisk(data, 'level1p', () => {
+				const check = {};
+				gun
+					.get('level1p')
+					.map()
+					.map()
+					.map()
+					.map()
+					.on((value, key) => {
+						check[key] = value;
+						check.to =
+							check.to ||
+							setTimeout(() => {
+								expect(check.levelA5).to.be('hello');
+								expect(check.levelB5).to.be('world');
+								doneIfIdle(done, gun);
+							}, 20);
+					});
+			});
 		});
 
 		it('multiple map test with @rogowski!', (done) => {
@@ -4181,35 +3419,30 @@ describe('Gun', function () {
 								doneIfIdle(done, gun);
 							});
 					}, 400);
-				},
-				1000
+				}
 			);
 		});
 
 		it('put on a put', (done) => {
-			try {
-				const gun = Gun();
-				const chainA = gun.get('put/on/put').get('a').get('b');
-				const bar = gun.get('put/on/put/ok').get('a').get('b');
+			const gun = Gun();
+			const chainA = gun.get('put/on/put').get('a').get('b');
+			const bar = gun.get('put/on/put/ok').get('a').get('b');
 
-				bar.put({ a: 1 });
-				bar.on((data) => {
-					if (data.a === 1 && data.c === 3) {
-						if (done.c) {
-							return;
-						}
-						done.c = 1;
-						doneIfIdle(done, gun);
+			bar.put({ a: 1 });
+			bar.on((data) => {
+				if (data.a === 1 && data.c === 3) {
+					if (done.c) {
+						return;
 					}
-				});
+					done.c = 1;
+					doneIfIdle(done, gun);
+				}
+			});
 
-				chainA.on((ack) => {
-					bar.put({ c: 3 });
-				});
-				chainA.put({ b: 2 });
-			} catch (e) {
-				console.log('!!!!!!!!!!!', e);
-			}
+			chainA.on(() => {
+				bar.put({ c: 3 });
+			});
+			chainA.put({ b: 2 });
 		});
 
 		it('map with map function', (done) => {
@@ -4235,7 +3468,6 @@ describe('Gun', function () {
 						}, 99);
 					}
 				});
-			// on put, table-scan flag doesn't get set, but is needed for initial!??
 			list.set({ name: 'alice', age: 27 });
 			list.set({ name: 'bob', age: 27 });
 			list.set({ name: 'carl', age: 29 });
@@ -4244,10 +3476,6 @@ describe('Gun', function () {
 
 		it('once map function once', (done) => {
 			const gun = Gun();
-			const soul = 'o/mf/o';
-			let undef;
-			const app = gun.get(soul);
-			const list = app.get('list');
 
 			const check = {};
 			gun.get('useromo').get('alice').put({ name: 'Alice', email: 'alice@example.com' });
@@ -4277,7 +3505,6 @@ describe('Gun', function () {
 		it('val and then map', (done) => {
 			const gun = Gun();
 			const soul = 'val/then/map';
-			let undef;
 			const list = gun.get(soul);
 
 			list.set(gun.get('alice').put({ name: 'alice', age: 27 }));
@@ -4318,7 +3545,7 @@ describe('Gun', function () {
 
 		it('check null on map', (done) => {
 			const list = gun.get('myList');
-			list.map((value, id) => {
+			list.map((value) => {
 				if (value === 'hello world') {
 					done.one = true;
 				}
@@ -4341,12 +3568,10 @@ describe('Gun', function () {
 			let gunD;
 			let gunB;
 			// NOTICE: The behavior of this test changed from v0.2020.520 to version after.
-			try {
-				require('fs').unlinkSync('bdata');
-			} catch (e) {}
-			try {
-				require('fs').unlinkSync('ddata');
-			} catch (e) {}
+			if (!Gun.window) {
+				require('../lib/fsrm')('', 'bdata');
+				require('../lib/fsrm')('', 'ddata');
+			}
 			Gun.on('opt', (ctx) => {
 				ctx.on('out', function (msg) {
 					this.to.next(msg);
@@ -4379,7 +3604,7 @@ describe('Gun', function () {
 
 			gunD = Gun({ file: 'ddata' });
 			const chainD = gunD.get('key');
-			chainD.map().on((value, field) => {
+			chainD.map().on((value) => {
 				expect(value).to.be('hello');
 				if (done.c) {
 					return;
@@ -4399,12 +3624,12 @@ describe('Gun', function () {
 				.get('nv/foo')
 				.get('bar')
 				.get('baz')
-				.once((value, key) => {
+				.once((value) => {
 					expect(value).to.be(undefined);
 					done.fbb = true;
 				});
 
-			gun.get('nv/totesnothing').once((value, key) => {
+			gun.get('nv/totesnothing').once((value) => {
 				expect(value).to.be(undefined);
 				done.t = true;
 			});
@@ -4412,7 +3637,7 @@ describe('Gun', function () {
 			gun
 				.get('nv/bz')
 				.get('lul')
-				.once((value, key) => {
+				.once((value) => {
 					expect(value).to.be(undefined);
 					done.bzl = true;
 					setTimeout(() => {
@@ -4436,7 +3661,7 @@ describe('Gun', function () {
 				data.b = 2;
 			});
 
-			gun.get('ds/safe').once((data) => {
+			gun.get('ds/safe').once(() => {
 				expect(gun.back(-1)._.graph['ds/safe'].b).to.not.be.ok();
 				if (done.c) {
 					return;
@@ -4447,112 +3672,101 @@ describe('Gun', function () {
 		});
 
 		it('If chain cannot be called, ack', (done) => {
-			Gun.statedisk(
-				{ wat: 1, a: true },
-				'nl/app',
-				() => {
-					const gun = Gun();
-					const app = gun.get('nl/app');
+			Gun.statedisk({ wat: 1, a: true }, 'nl/app', () => {
+				const gun = Gun();
+				const app = gun.get('nl/app');
 
-					app.get(
+				app.get(
+					(context) => {
+						if (done.a) {
+							return;
+						}
+						context = (context.$$ || context.$)._.put;
+						expect(context.wat).to.be(1);
+						expect(context.a).to.be(true);
+						done.a = 1;
+					},
+					{ v2020: 1 }
+				);
+
+				app
+					.get('a')
+					.get('b')
+					.get(
 						(context) => {
-							if (done.a) {
-								return;
-							}
 							context = (context.$$ || context.$)._.put;
-							expect(context.wat).to.be(1);
-							expect(context.a).to.be(true);
-							done.a = 1;
+							expect(context).to.be(undefined);
+							expect(done.a).to.be.ok();
+							done.b = (done.b || 0) + 1;
 						},
 						{ v2020: 1 }
 					);
 
+				setTimeout(() => {
 					app
 						.get('a')
 						.get('b')
-						.get(
-							(context) => {
-								context = (context.$$ || context.$)._.put;
-								expect(context).to.be(undefined);
-								expect(done.a).to.be.ok();
-								done.b = (done.b || 0) + 1;
-							},
-							{ v2020: 1 }
-						);
+						.get(() => {
+							expect(done.b).to.be(1);
+							done.c = (done.c || 0) + 1;
+						});
+
+					app.get('a').put('lol');
 
 					setTimeout(() => {
-						app
-							.get('a')
-							.get('b')
-							.get((context) => {
-								context = (context.$$ || context.$)._.put;
-								expect(done.b).to.be(1);
-								done.c = (done.c || 0) + 1;
-							});
-
-						app.get('a').put('lol');
-
-						setTimeout(() => {
-							expect(done.c).to.be(1);
-							if (done.d) {
-								return;
-							}
-							done.d = 1;
-							doneIfIdle(done, gun);
-						}, 50);
+						expect(done.c).to.be(1);
+						if (done.d) {
+							return;
+						}
+						done.d = 1;
+						doneIfIdle(done, gun);
 					}, 50);
-				},
-				1000
-			);
+				}, 50);
+			});
 		});
 
 		it('Chain on known nested object should ack', (done) => {
-			Gun.statedisk(
-				{ bar: { wat: 1 } },
-				'nl/app',
-				() => {
-					const gun = Gun();
-					const app = gun.get('nl/app').get('bar');
+			Gun.statedisk({ bar: { wat: 1 } }, 'nl/app', () => {
+				const gun = Gun();
+				const app = gun.get('nl/app').get('bar');
 
-					app.get((context) => {
-						if (!context || !context.put || !context.put.wat) {
-							return;
-						}
-						expect(context.put.wat).to.be(1);
-						done.a = 1;
-						if (!done.u) {
-							return;
-						}
-						expect(done.u).to.be.ok();
-						if (done.c) {
-							return;
-						}
-						done.c = 1;
-						doneIfIdle(done, gun);
-					});
+				app.get((context) => {
+					if (!context || !context.put || !context.put.wat) {
+						return;
+					}
+					expect(context.put.wat).to.be(1);
+					done.a = 1;
+					if (!done.u) {
+						return;
+					}
+					expect(done.u).to.be.ok();
+					if (done.c) {
+						return;
+					}
+					done.c = 1;
+					doneIfIdle(done, gun);
+				});
 
-					app
-						.get('a')
-						.get('b')
-						.get(
-							(context) => {
-								expect(context.put).to.be(undefined);
-								done.u = true;
-								if (!done.a) {
-									return;
-								}
-								expect(done.a).to.be.ok();
-								if (done.c) {
-									return;
-								}
-								done.c = 1;
-								doneIfIdle(done, gun);
-							},
-							{ v2020: 1 }
-						);
-				},
-				1000
-			);
+				app
+					.get('a')
+					.get('b')
+					.get(
+						(context) => {
+							expect(context.put).to.be(undefined);
+							done.u = true;
+							if (!done.a) {
+								return;
+							}
+							expect(done.a).to.be.ok();
+							if (done.c) {
+								return;
+							}
+							done.c = 1;
+							doneIfIdle(done, gun);
+						},
+						{ v2020: 1 }
+					);
+			});
 		});
 
 		it('Soul above but not beneath', function (done) {
@@ -4589,7 +3803,6 @@ describe('Gun', function () {
 			});
 
 			const check = {};
-			let count = 0;
 			gun
 				.get('users/mm')
 				.map()
@@ -4598,10 +3811,7 @@ describe('Gun', function () {
 				.get('said')
 				.map()
 				.on((msg) => {
-					if (check[msg.num]) {
-					}
 					delete check[msg.num];
-					count++;
 					clearTimeout(end);
 					end = setTimeout(() => {
 						if (!Object.empty(check)) {
@@ -4646,7 +3856,6 @@ describe('Gun', function () {
 			const total = 500;
 			let largest = -1;
 			const gone = {};
-			// TODO: It would be nice if we could change these numbers for different platforms/versions of javascript interpreters so we can squeeze as much out of them.
 			gun
 				.get('history')
 				.map()
@@ -4659,7 +3868,7 @@ describe('Gun', function () {
 				});
 			let turns = 0;
 			many = setTimeout(function writeNext() {
-				// TODO: NOTE: BUG? using setInterval caused poor CPU scheduling that did fail this test, it is possible actual apps might use that approach even tho for now they should use this adjusted version, so maybe we need to review a test in future for that?
+				// setTimeout rather than setInterval: an interval is scheduled less evenly, which failed this test.
 				if (turns > total || (diff || 0) > max + 5) {
 					if (diff === undefined) {
 						return;
@@ -4677,7 +3886,7 @@ describe('Gun', function () {
 				const put = {};
 				put[(turns += 1)] = prev;
 				gun.put({ history: put });
-				many = setTimeout(writeNext, 1); // see above NOTE, increasing total runs to compensate.
+				many = setTimeout(writeNext, 1);
 			}, 1);
 		});
 
@@ -4687,7 +3896,7 @@ describe('Gun', function () {
 			gun
 				.get('c/p/c')
 				.get('a')
-				.put('lol', (ack) => {
+				.put('lol', () => {
 					doneIfIdle(done, gun);
 				});
 		});
@@ -4936,11 +4145,11 @@ describe('Gun', function () {
 			const check = {};
 			gun.get('m/s/key').put({ property: 'value' });
 
-			gun.get('m/s/key').on((data, key) => {
+			gun.get('m/s/key').on((data) => {
 				check['a' + data.property] = 1;
 			});
 
-			gun.get('m/s/key').on((data, key) => {
+			gun.get('m/s/key').on((data) => {
 				check['b' + data.property] = 1;
 				if (check.avalue && check.bvalue && check.anewValue && check.bnewValue) {
 					if (done.c) {
@@ -4961,7 +4170,7 @@ describe('Gun', function () {
 			gun
 				.get('who')
 				.get('all')
-				.put({ what: 'hello world!', when: Gun.state() }, (ack) => {
+				.put({ what: 'hello world!', when: Gun.state() }, () => {
 					gun
 						.get('who')
 						.get('all')
@@ -4979,11 +4188,11 @@ describe('Gun', function () {
 			const ref = gun
 				.get('s/r/who')
 				.get('all')
-				.set(msg, (ack) => {});
+				.set(msg, () => {});
 			gun
 				.get('s/r/who')
 				.get('said')
-				.set(ref, (ack) => {});
+				.set(ref, () => {});
 			gun
 				.get('s/r/who')
 				.get('said')
@@ -4998,13 +4207,13 @@ describe('Gun', function () {
 			const gun = Gun();
 
 			const app = gun.get('nl/app');
-			const node = app.get('watcher/1').put({ stats: { num: 3 }, name: 'trex' });
+			app.get('watcher/1').put({ stats: { num: 3 }, name: 'trex' });
 			let callCount = 0;
 
 			app
 				.get('watcher/1')
 				.get('stats')
-				.on((value, key) => {
+				.on((value) => {
 					if (++callCount === 1) {
 						expect(value.num).to.be(3);
 						return;
@@ -5023,10 +4232,10 @@ describe('Gun', function () {
 		});
 
 		it.skip('do not refire', (done) => {
-			// Reported by @yokowasis.
+			// Reported by @yokowasis. Fails: `on` runs once per batch the puts are split into (16 times here), not once.
 			const gun = Gun();
 
-			for (i = 0; i <= 100; i++) {
+			for (let i = 0; i <= 100; i++) {
 				gun
 					.get('something')
 					.get('level1')
@@ -5035,7 +4244,7 @@ describe('Gun', function () {
 					});
 			}
 
-			for (i = 0; i <= 100; i++) {
+			for (let i = 0; i <= 100; i++) {
 				gun
 					.get('something')
 					.get('level1')
@@ -5058,7 +4267,7 @@ describe('Gun', function () {
 					gun
 						.get('something')
 						.get('level1')
-						.once((value) => {
+						.once(() => {
 							setTimeout(() => {
 								expect(count).to.be(1);
 								doneIfIdle(done, gun);
@@ -5075,13 +4284,13 @@ describe('Gun', function () {
 
 			const check = {};
 
-			gunA.get('some path A').map((value, key) => {
+			gunA.get('some path A').map((value) => {
 				check.A = value;
 			});
-			gunB.get('some path B').map((value, key) => {
+			gunB.get('some path B').map((value) => {
 				check.B = value;
 			});
-			gunC.get('some path C').map((value, key) => {
+			gunC.get('some path C').map((value) => {
 				check.C = value;
 			});
 
@@ -5099,86 +4308,54 @@ describe('Gun', function () {
 		});
 
 		it('ack aggregation bypass', (done) => {
-			console.log('WORKS IN BROWSER, NOT SURE WHY NODEJS CONFUSED, CHECK LATER');
-			done();
-			return;
-			const alice = Gun({ localStorage: false, file: false, rad: false, radisk: false });
-			const bob = Gun({ localStorage: false, file: false, rad: false, radisk: false });
-			const carl = Gun({ localStorage: false, file: false, rad: false, radisk: false });
+			// Alice <-> Bob (relay) <-> Carl. Carl's answer has to travel back to Alice through Bob.
+			// The WebSocket stub makes GUN create a mesh on Node; the wires below replace the network.
+			const create = () => Gun(Object.assign({ peers: [], WebSocket: function () {} }, memoryOnly));
+			const alice = create();
+			const bob = create();
+			const carl = create();
 
-			const adam = alice.back('opt.mesh');
-			const aliceSay = adam.say;
-
-			const bobMesh = bob.back('opt.mesh');
-			const bobSay = bobMesh.say;
-
-			const carlMesh = carl.back('opt.mesh');
-			const carlSay = carlMesh.say;
-
-			adam.say = function (raw, peer) {
-				console.only(2, 'adam says:', raw);
-				console.only(1, '...');
-				bobMesh.hear((raw.length && raw) || JSON.stringify(raw), {});
-				aliceSay(raw, peer);
+			const connect = function (left, right) {
+				const toRight = { id: String.random(9) };
+				const toLeft = { id: String.random(9) };
+				toRight.wire = { send: (raw) => setTimeout(() => right.hear(raw, toLeft), 1) };
+				toLeft.wire = { send: (raw) => setTimeout(() => left.hear(raw, toRight), 1) };
+				left.hi(toRight);
+				right.hi(toLeft);
 			};
-			bobMesh.say = function (raw, peer) {
-				console.only(7, 'bob the relay is like YO', raw);
-				adam.hear((raw.length && raw) || JSON.stringify(raw), {});
-				carlMesh.hear((raw.length && raw) || JSON.stringify(raw), {});
-				bobSay(raw, peer);
-			};
-			carlMesh.say = function (raw, peer) {
-				console.only(4, 'carl speaks out:', raw);
-				console.only(3, '...');
-				bobMesh.hear((raw.length && raw) || JSON.stringify(raw), {});
-				carlSay(raw, peer);
-			};
+			connect(alice.back('opt.mesh'), bob.back('opt.mesh'));
+			connect(bob.back('opt.mesh'), carl.back('opt.mesh'));
 
-			carl.on('put', async function (msg) {
+			carl.on('put', function (msg) {
 				this.to.next(msg);
-
-				const putData = msg.put;
-
 				setTimeout(() => {
-					carl.on('out', { '@': msg['#'] + '', ok: { BANANA: 9 } });
+					carl.on('out', { '@': msg['#'], ok: { BANANA: 9 } });
 				}, 10);
 			});
 
-			alice.on('get', (msg) => {
-				setTimeout(() => {
-					Gun.on.get.ack(msg);
-				}, 9);
-			});
-
-			setTimeout(async () => {
-				const pair = await SEA.pair();
-				const user = alice.user();
-				setTimeout(() => {
-					let count = 0;
-					alice.get('test').put(
-						{ a: 1, b: 2, c: 3 },
-						(ack) => {
-							if (ack.ok.BANANA && ++count === count) {
-								done();
-							}
-						},
-						{ acks: 99 }
-					);
-				}, 10);
-			}, 100);
+			setTimeout(() => {
+				alice.get('test').put(
+					{ a: 1, b: 2, c: 3 },
+					(ack) => {
+						if (done.c || !ack.ok || !ack.ok.BANANA) {
+							return;
+						}
+						done.c = 1;
+						expect(ack.ok.BANANA).to.be(9);
+						done();
+					},
+					{ acks: 99 }
+				);
+			}, 50);
 		});
 
 		it('get any any none', (done) => {
-			gun.get('full/none').get((context, listener) => {
-				const err = context.err;
+			gun.get('full/none').get((context) => {
 				const data = context.put;
-				const field = context.get;
 				expect(data).to.be(undefined);
 			});
-			gun.get('full/none').get((context, listener) => {
-				const err = context.err;
+			gun.get('full/none').get((context) => {
 				const data = context.put;
-				const field = context.get;
 				expect(data).to.be(undefined);
 				if (done.c) {
 					return;
@@ -5189,17 +4366,13 @@ describe('Gun', function () {
 		});
 
 		it('get any any none later', (done) => {
-			gun.get('full/none/later').get((context, listener) => {
-				const err = context.err;
+			gun.get('full/none/later').get((context) => {
 				const data = context.put;
-				const field = context.get;
 				expect(data).to.be(undefined);
 			});
 			setTimeout(() => {
-				gun.get('full/none/later').get((context, listener) => {
-					const err = context.err;
+				gun.get('full/none/later').get((context) => {
 					const data = context.put;
-					const field = context.get;
 					expect(data).to.be(undefined);
 					doneIfIdle(done, gun);
 				});
@@ -5207,34 +4380,29 @@ describe('Gun', function () {
 		});
 
 		it('get get any parallel', (done) => {
-			Gun.statedisk(
-				{ bob: { age: 29, name: 'Bob!' } },
-				'parallel/get/get',
-				() => {
-					gun
-						.get('parallel/get/get')
-						.get('bob')
-						.get((data) => {
-							data = data.put;
-							expect(data.age).to.be(29);
-							expect(data.name).to.be('Bob!');
-						});
-					gun
-						.get('parallel/get/get')
-						.get('bob')
-						.get((data) => {
-							data = data.put;
-							expect(data.age).to.be(29);
-							expect(data.name).to.be('Bob!');
-							if (done.c) {
-								return;
-							}
-							done.c = 1;
-							doneIfIdle(done, gun);
-						});
-				},
-				1000
-			);
+			Gun.statedisk({ bob: { age: 29, name: 'Bob!' } }, 'parallel/get/get', () => {
+				gun
+					.get('parallel/get/get')
+					.get('bob')
+					.get((data) => {
+						data = data.put;
+						expect(data.age).to.be(29);
+						expect(data.name).to.be('Bob!');
+					});
+				gun
+					.get('parallel/get/get')
+					.get('bob')
+					.get((data) => {
+						data = data.put;
+						expect(data.age).to.be(29);
+						expect(data.name).to.be('Bob!');
+						if (done.c) {
+							return;
+						}
+						done.c = 1;
+						doneIfIdle(done, gun);
+					});
+			});
 		});
 
 		it('once on link to nothing @mimiza', (done) => {
@@ -5258,1078 +4426,10 @@ describe('Gun', function () {
 				});
 		});
 
-		return;
-
-		it('get get any parallel later', (done) => {
-			Gun.statedisk(
-				{ bob: { age: 29, name: 'Bob!' } },
-				'parallel/get/get/later',
-				() => {
-					gun
-						.get('parallel/get/get/later')
-						.path('bob')
-						.any((err, data, field, context, listener) => {
-							expect(data.age).to.be(29);
-							expect(data.name).to.be('Bob!');
-						});
-					setTimeout(() => {
-						gun
-							.get('parallel/get/get/later')
-							.path('bob')
-							.any((err, data, field, context, listener) => {
-								expect(data.age).to.be(29);
-								expect(data.name).to.be('Bob!');
-								done();
-							});
-					}, 400);
-				},
-				1000
-			);
-		});
-
-		it('get get any none', (done) => {
-			Gun.statedisk(
-				{ alice: { age: 31, name: 'alice' } },
-				'get/get/none',
-				() => {
-					let count = 0;
-					let isSecond = 0;
-					gun
-						.get('get/get/none')
-						.path('bob')
-						.any((err, data, field, context, listener) => {
-							count++;
-							isSecond = 0;
-							expect(data).to.be(undefined);
-						});
-					isSecond = 1;
-					gun
-						.get('get/get/none')
-						.path('bob')
-						.any((err, data, field, context, listener) => {
-							count++;
-							// TODO: unresolved whether this second reply should be counted separately.
-							expect(data).to.be(undefined);
-							if (count === 2) {
-								// We want 2 replies for each `any`, once from LS replying with the soul (but not the field), and once from WSP replying that the soul couldn't be found.
-								// The above may be outdated: localStorage alone may handle this now, without WSP.
-								done();
-							}
-						});
-				},
-				1000
-			);
-		});
-
-		it('get get any none later', (done) => {
-			Gun.statedisk(
-				{ alice: { age: 31, name: 'alice' } },
-				'get/get/none/later',
-				() => {
-					let count = 0;
-					gun
-						.get('get/get/none/later')
-						.path('bob')
-						.any((err, data, field, context, listener) => {
-							count++;
-							expect(data).to.be(undefined);
-						});
-					setTimeout(() => {
-						gun
-							.get('get/get/none/later')
-							.path('bob')
-							.any((err, data, field, context, listener) => {
-								count++;
-								expect(data).to.be(undefined);
-								// Active listeners cached waiting for data may already have received several "not found" replies, so this can be answered
-								// immediately from the cache. It will still be called again if data arrives later.
-								done();
-							});
-					}, 400);
-				},
-				1000
-			);
-		});
-
-		it('get get primitive get any', (done) => {
-			Gun.statedisk(
-				{ bob: 'is awesome' },
-				'get/get/prim',
-				() => {
-					gun
-						.get('get/get/prim')
-						.path('bob')
-						.path('age')
-						.any((err, data, field, context, listener) => {
-							expect(data).to.be(undefined);
-						});
-					gun
-						.get('get/get/prim')
-						.path('bob')
-						.path('age')
-						.any((err, data, field, context, listener) => {
-							expect(data).to.be(undefined);
-							done();
-						});
-				},
-				1000
-			);
-		});
-
-		it('get put any', (done) => {
-			Gun.statedisk(
-				{ here: 'we go' },
-				'get/put/any',
-				() => {
-					gun
-						.get('get/put/any')
-						.put({})
-						.any((err, data, field, context, listener) => {
-							done();
-						});
-				},
-				1000
-			);
-		});
-		return;
-		it('get any, get put any', (done) => {
-			Gun.statedisk(
-				{ here: 'we go' },
-				'get/any/get/put/any',
-				() => {
-					gun.get('get/any/get/put/any').any((err, data, field, context, listener) => {
-						// it is okay for `any` to get called multiple times.
-						if (done.first) {
-							return;
-						}
-						expect(data.here).to.be('we go');
-						if (done.first) {
-							expect(data.yes).to.be('please');
-						}
-						done.first = 1;
-					});
-					setTimeout(() => {
-						gun
-							.get('get/any/get/put/any')
-							.put({ yes: 'please' })
-							.any((err, data, field, context, listener) => {
-								// it is okay for `any` to get called multiple times.
-								if (done.second) {
-									return;
-								}
-								expect(data.here).to.be('we go');
-								expect(data.yes).to.be('please');
-								done();
-								done.second = 1;
-							});
-					}, 400);
-				},
-				1000
-			);
-		});
-
-		it('mutate pointer to primitive deep on', (done) => {
-			Gun.statedisk(
-				{ bob: { age: 29, name: 'Bob!', pet: { name: 'Fluffy', species: 'kitty' } } },
-				'change/pointer',
-				() => {
-					gun
-						.get('change/pointer')
-						.path('bob')
-						.path('pet')
-						.any((err, data, field, context, listener) => {
-							if (done.c) {
-								expect(data).to.be(undefined);
-								return;
-							}
-							expect(data.name).to.be('Fluffy');
-							expect(data.species).to.be('kitty');
-							done.c = 1;
-						});
-					setTimeout(() => {
-						gun.get('change/pointer').put({
-							bob: null
-						});
-						setTimeout(() => {
-							gun.get('change/pointer').put({
-								bob: 'hello!'
-							});
-						}, 400);
-					}, 400);
-					gun.get('change/pointer').any((err, data) => {
-						if (done.e >= 2 && data.bob) {
-							expect(data.bob).to.be('hello!');
-							done();
-							return;
-						}
-						if (done.e >= 1) {
-							expect(data.bob).to.be(null);
-							done.e = 2;
-							return;
-						}
-						expect(Gun.val.link.is(data.bob)).to.be.ok();
-						done.e = 1;
-					});
-				},
-				1000
-			);
-		});
-
-		it('get only soul', (done) => {
-			Gun.statedisk(
-				{ bob: { age: 29, name: 'Bob!', pet: { name: 'Fluffy', species: 'kitty' } } },
-				'only/soul',
-				() => {
-					gun.get('only/soul').any(
-						(err, data) => {
-							expect(Gun.obj.empty(data, '_')).to.be.ok();
-							done();
-						},
-						{ '.': null }
-					);
-				},
-				1000
-			);
-		});
-
-		it('get path only soul', (done) => {
-			Gun.statedisk(
-				{ bob: { age: 29, name: 'Bob!', pet: { name: 'Fluffy', species: 'kitty' } } },
-				'only/p/soul',
-				() => {
-					gun
-						.get('only/p/soul')
-						.path('bob')
-						.any(
-							(err, data) => {
-								expect(Gun.val.link.is(data)).to.be.ok();
-								done();
-							},
-							{ '.': null }
-						);
-				},
-				1000
-			);
-		});
-
-		it('mutate pointer to self', (done) => {
-			Gun.statedisk(
-				{ bob: { age: 29, name: 'Bob!', pet: { name: 'Fluffy', species: 'kitty' } } },
-				'change/pointer/point',
-				() => {
-					gun
-						.get('change/pointer/point')
-						.path('bob')
-						.any((err, data) => {
-							if (done.c) {
-								expect(data.age).to.be(30);
-								expect(data.name).to.be('Bob!');
-								expect(Gun.val.link.is(data.pet)).to.be.ok();
-								expect(done.c).to.be(1);
-								done();
-								done.c = 2;
-								return;
-							}
-							expect(data.age).to.be(29);
-							expect(data.name).to.be('Bob!');
-							expect(Gun.val.link.is(data.pet)).to.be.ok();
-							done.c = 1;
-						});
-					setTimeout(() => {
-						gun.get('change/pointer/point').path('bob').put({ age: 30 });
-					}, 400);
-				},
-				1000
-			);
-		});
-		it('mutate pointer to self deep', (done) => {
-			Gun.statedisk(
-				{ bob: { age: 29, name: 'Bob!', pet: { name: 'Fluffy', species: 'kitty' } } },
-				'change/pointer/point/deep',
-				() => {
-					gun
-						.get('change/pointer/point/deep')
-						.path('bob')
-						.any((err, data) => {
-							if (done.c) {
-								expect(data.age).to.be(30);
-								expect(data.name).to.be('Bob!');
-								expect(Gun.val.link.is(data.pet)).to.be.ok();
-								done();
-								return;
-							}
-							expect(data.age).to.be(29);
-							expect(data.name).to.be('Bob!');
-							expect(Gun.val.link.is(data.pet)).to.be.ok();
-							done.c = 1;
-						});
-					setTimeout(() => {
-						gun.get('change/pointer/point/deep').path('bob').path('age').put(30);
-					}, 400);
-				},
-				1000
-			);
-		});
-
-		it('mutate pointer to primitive after any', (done) => {
-			Gun.statedisk(
-				{ bob: { _: { '#': 'asdffdsa' }, age: 29, name: 'Bob!', pet: { name: 'Fluffy', species: 'kitty' } } },
-				'change/pointer/to/prime',
-				() => {
-					const bob = gun.get('asdffdsa').any((err, data) => {});
-					gun
-						.get('change/pointer/to/prime')
-						.path('bob')
-						.any((err, data, field, context) => {
-							if (!Gun.obj.is(data)) {
-								expect(data).to.be(3);
-								if (done.c) {
-									return;
-								}
-								done();
-								done.c = 1;
-								return;
-							}
-							expect(data.age).to.be(29);
-							expect(data.name).to.be('Bob!');
-							expect(Gun.val.link.is(data.pet)).to.be.ok();
-						});
-					setTimeout(() => {
-						gun.get('change/pointer/to/prime').path('bob').put(3);
-						setTimeout(() => {
-							bob.put({ age: 30 });
-						}, 100);
-					}, 400);
-				},
-				1000
-			);
-		});
-
-		it('mutate pointer to primitive after any deep', (done) => {
-			Gun.statedisk(
-				{ bob: { age: 29, name: 'Bob!', pet: { _: { '#': 'sadffads' }, name: 'Fluffy', species: 'kitty' } } },
-				'change/pointer/to/prime/deep',
-				() => {
-					const chain = gun.get('sadffads').any((err, data) => {});
-					gun
-						.get('change/pointer/to/prime/deep')
-						.path('bob')
-						.path('pet')
-						.any((err, data) => {
-							if (!Gun.obj.is(data)) {
-								expect(data).to.be(undefined);
-								if (done.c) {
-									return;
-								}
-								done();
-								done.c = 1;
-								return;
-							}
-							expect(data.species).to.be('kitty');
-							expect(data.name).to.be('Fluffy');
-						});
-					setTimeout(() => {
-						gun.get('change/pointer/to/prime/deep').path('bob').put(3);
-						setTimeout(() => {
-							chain.put({ laser_eyes: true });
-						}, 100);
-					}, 400);
-				},
-				1000
-			);
-		});
-		return;
-		it.only('mutate pointer to another pointer after any', (done) => {
-			Gun.statedisk(
-				{ bob: { _: { '#': 'dafssfad' }, age: 29, name: 'Bob!', pet: { name: 'Fluffy', species: 'kitty' } } },
-				'change/pointer/to/pointer',
-				() => {
-					const bob = gun.get('dafssfad').any((err, data) => {
-						console.log('***', data);
-					});
-					console.debug.i = 1;
-					console.log('--------------------');
-					gun
-						.get('change/pointer/to/pointer')
-						.path('bob')
-						.any((err, data) => {
-							console.log('*********', data);
-							return;
-							if (done.soul && done.soul !== Gun.node.soul(data)) {
-								expect(Gun.node.soul(data)).to.be('fsdaadsf');
-								expect(data.cat).to.be(true);
-								expect(data.age).to.not.be.ok();
-								expect(data.name).to.not.be.ok();
-								expect(data.pet).to.not.be.ok();
-								if (done.c) {
-									return;
-								}
-								done();
-								done.c = 1;
-								return;
-							}
-							expect((done.soul = Gun.node.soul(data))).to.be('dafssfad');
-							expect(data.age).to.be(29);
-							expect(data.name).to.be('Bob!');
-							expect(Gun.val.link.is(data.pet)).to.be.ok();
-						});
-					return;
-					setTimeout(() => {
-						gun
-							.get('change/pointer/to/pointer')
-							.path('bob')
-							.put(Gun.node.ify({ cat: true }, 'fsdaadsf'));
-						setTimeout(() => {
-							bob.put({ age: 30 });
-						}, 100);
-					}, 400);
-				},
-				1000
-			);
-		});
-		return;
-		it.only('deep freeze put', (done) => {
-			gun.get('deep/freeze').put({
-				bob: {
-					age: 29,
-					name: 'Bob!',
-					pet: {
-						name: 'Fluffy',
-						species: 'kitty'
-					}
-				}
-			});
-			gun
-				.get('deep/freeze')
-				.path('bob')
-				.path('pet')
-				.any((err, data) => {
-					console.log('********************', data);
-					expect(data.name).to.be('Fluffy');
-					expect(data.species).to.be('kitty');
-					setTimeout(() => {
-						done();
-					}, 100);
-				});
-		});
-
-		it('deep freezing put', (done) => {
-			gun.get('deep/freeze/ing').put({
-				bob: {
-					age: 29,
-					name: 'Bob!',
-					pet: {
-						name: 'Fluffy',
-						species: 'kitty'
-					}
-				}
-			});
-			gun
-				.get('deep/freeze/ing')
-				.path('bob')
-				.path('pet')
-				.any((err, data) => {
-					if (done.c) {
-						expect(data).to.be(undefined);
-						return;
-					}
-					expect(data.name).to.be('Fluffy');
-					expect(data.species).to.be('kitty');
-					done.c = 1;
-				});
-			gun.get('deep/freeze/ing').put({ bob: 'lol' });
-			gun
-				.get('deep/freeze/ing')
-				.path('bob')
-				.path('pet')
-				.any((err, data) => {
-					expect(data).to.be(undefined);
-					done();
-				});
-		});
-		return;
-		it('put put put put', () => {
-			const gun = Gun();
-			const get = gun.get('put/put/put/put');
-			get.put({});
-			get.put({
-				all: {
-					the: {
-						way: 'down'
-					}
-				}
-			});
-			get.put({ foo: 'bar' });
-			get.any((err, data) => {
-				expect(Gun.val.link.is(data.all)).to.be.ok();
-				expect(data.foo).to.be('bar');
-			});
-		});
-
-		it('perf put', (done) => {
-			const gun = Gun();
-			const hey = gun.get('heylo');
-			hey.put({ hello: 'world' });
-			hey.any((err, data) => {
-				expect(data.hello).to.be('world');
-				done();
-			});
-		});
-
-		it('put', (done) => {
-			gun.put('hello', (err, ok) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('put NaN', (done) => {
-			gun.put({ num: NaN }, (err, ok) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('put date', (done) => {
-			gun.put({ date: new Date() }, (err, ok) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('put regex', (done) => {
-			gun.put({ reg: /regex/i }, (err, ok) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('put node', (done) => {
-			gun.put({ hello: 'world' }, (err, ok) => {
-				expect(err).to.not.be.ok();
-				done();
-			});
-		});
-
-		it('put node then value', (done) => {
-			const ref = gun.put({ hello: 'world' });
-			ref.put('hello', (err, ok) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('put node then put', (done) => {
-			gun.put({ hello: 'world' }).put({ goodbye: 'world' }, (err, ok) => {
-				expect(err).to.not.be.ok();
-				done();
-			});
-		});
-
-		it('put node with soul get soul', (done) => {
-			gun.put({ _: { '#': 'foo' }, hello: 'world' }).get({ '#': 'foo' }, (err, node) => {
-				expect(err).to.not.be.ok();
-				expect(Gun.node.soul(node)).to.be('foo');
-				expect(node.hello).to.be('world');
-				if (done.c) {
-					return;
-				}
-				done();
-				done.c = 1;
-			});
-		});
-
-		it('put node with soul get soul tweak', (done) => {
-			Gun().put({ _: { '#': 'foo' }, hello: 'world' });
-			setTimeout(() => {
-				const gun = Gun();
-				gun.put({ _: { '#': 'foo' }, boo: 'bear' }).get({ '#': 'foo' }, (err, node) => {
-					if (done.c >= 1) {
-						return;
-					}
-					expect(Gun.node.soul(node)).to.be('foo');
-					expect(err).to.not.be.ok();
-					expect(node.boo).to.be('bear');
-					done();
-					done.c = 2;
-				});
-			}, 100);
-		});
-
-		it('put node key get', (done) => {
-			gun
-				.put({ hello: 'key' })
-				.key('yes/key', (err, ok) => {
-					expect(err).to.not.be.ok();
-					done.w = 1;
-					if (done.c) {
-						return;
-					}
-					if (done.r) {
-						done();
-						done.c = 1;
-					}
-				})
-				.get('yes/key', (err, node) => {
-					expect(err).to.not.be.ok();
-					expect(Gun.node.soul(node)).to.be('yes/key');
-					expect(node.hello).to.be('key');
-					done.r = 1;
-					if (done.c) {
-						return;
-					}
-					if (done.w) {
-						done();
-						done.c = 1;
-					}
-				});
-		});
-
-		it('put node key gun get', (done) => {
-			gun.put({ hello: 'a key' }).key('yes/a/key', (err, ok) => {
-				expect(err).to.not.be.ok();
-			});
-			gun.get('yes/a/key', (err, node) => {
-				expect(err).to.not.be.ok();
-				expect(node.hello).to.be('a key');
-				if (done.c) {
-					return;
-				}
-				done();
-				done.c = 1;
-			});
-		});
-
-		it('gun key', () => {
-			// Revisit this behavior?
-			try {
-				gun.key('fail/key');
-			} catch (err) {
-				expect(err).to.be.ok();
-			}
-		});
-
-		it('get key no override', (done) => {
-			const gun = Gun();
-			gun
-				.put({ cream: 'pie' })
-				.key('cream/pie')
-				.get('cream/pie', (err, node) => {
-					expect(Gun.node.soul(node)).to.be('cream/pie');
-					if (done.c) {
-						return;
-					}
-					if (node.cream && node.pie) {
-						expect(node.cream).to.be('pie');
-						expect(node.pie).to.be('cream');
-						done();
-						done.c = 1;
-					}
-					return;
-					if (done.c >= 2) {
-						return;
-					}
-					if (done.c) {
-						done();
-						done.c = 2;
-						return;
-					}
-					done.c = 1;
-				});
-			gun.get('cream/pie').key('pie/cream');
-			gun.get('pie/cream').put({ pie: 'cream' });
-		});
-
-		it('get key', (done) => {
-			gun
-				.get('yes/key', (err, node) => {
-					expect(err).to.not.be.ok();
-					expect(node.hello).to.be('key');
-				})
-				.key('hello/key', (err, ok) => {
-					expect(err).to.not.be.ok();
-					done.key = true;
-					if (!done.c && done.yes) {
-						done();
-						done.c = 1;
-					}
-				})
-				.key('yes/hello', (err, ok) => {
-					expect(err).to.not.be.ok();
-					done.yes = true;
-					if (!done.c && done.key) {
-						done();
-						done.c = 1;
-					}
-				});
-		});
-
-		it('get key null', (done) => {
-			gun.get('yes/key').key('', (err, ok) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('key node has no key relations', (done) => {
-			const gun = Gun();
-			gun.put({ hello: 'world' }).key('hello/earth');
-			gun.put({ continent: 'africa' }).key('hello/earth');
-			gun.put({ place: 'asia' }).key('hello/earth');
-			gun.put({ north: 'america' }).key('hello/galaxy');
-			gun.put({ south: 'pole' }).key('hello/galaxy');
-			gun.get('hello/earth').key('hello/galaxy', (err, ok) => {
-				expect(err).to.not.be.ok();
-			});
-			// TODO: is this correct?
-			const node = gun.back(-1)._.graph['hello/earth'] || {};
-			expect(node['hello/galaxy']).to.not.be.ok();
-			gun.get('hello/earth', (err, pseudo) => {
-				expect(pseudo.hello).to.be('world');
-				expect(pseudo.continent).to.be('africa');
-				expect(pseudo.place).to.be('asia');
-				expect(pseudo.north).to.not.be.ok();
-			});
-			// TODO: is this correct?
-			const galaxy = gun.back(-1)._.graph['hello/galaxy'] || {};
-			expect(galaxy['hello/earth']).to.not.be.ok();
-			gun.get('hello/galaxy', (err, pseudo) => {
-				if (done.c || !pseudo.hello || !pseudo.south || !pseudo.place || !pseudo.continent || !pseudo.north) {
-					return;
-				}
-				expect(pseudo.hello).to.be('world');
-				expect(pseudo.south).to.be('pole');
-				expect(pseudo.place).to.be('asia');
-				expect(pseudo.continent).to.be('africa');
-				expect(pseudo.north).to.be('america');
-				expect(pseudo['hello/earth']).to.not.be.ok();
-				expect(pseudo['#hello/earth#']).to.not.be.ok();
-				done();
-				done.c = 1;
-			});
-		});
-
-		// Collects the souls that a key node points to, following nested key nodes.
-		function collectSouls(gun, keyNode, souls) {
-			// TODO: WARNING! The key implementation has changed significantly and these tests are partly hardcoded to the old one.
-			souls = souls || [];
-			keyNode = Gun.obj.copy(keyNode);
-			delete keyNode._;
-			expect(Gun.obj.empty(keyNode, '##')).to.be.ok();
-			keyNode = gun.back(-1)._.graph[Gun.val.link.is(keyNode['##'])];
-			Gun.node.is(keyNode, (node, soul) => {
-				const linkedNode = gun.back(-1)._.graph[soul];
-				if (Gun.obj.has(linkedNode, '##')) {
-					collectSouls(gun, linkedNode, souls);
-					return;
-				}
-				souls.push(soul);
-			});
-			return souls;
-		}
-
-		it('get node put node merge', (done) => {
-			gun
-				.get('hello/key', (err, node) => {
-					if (done.soul) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					expect(node.hello).to.be('key');
-					done.soul = Gun.node.soul(node);
-				})
-				.put({ hi: 'you' }, (err, ok) => {
-					expect(err).to.not.be.ok();
-					const keynode = gun.back(-1)._.graph[done.soul];
-					expect(keynode.hi).to.not.be.ok();
-					const souls = collectSouls(gun, keynode);
-					const soul = souls[0];
-					expect(souls.length).to.be(1);
-					const node = gun.back(-1)._.graph[soul];
-					expect(node.hello).to.be('key');
-					expect(node.hi).to.be('you');
-				})
-				.on((node) => {
-					if (done.c) {
-						return;
-					}
-					// TODO: the soul no longer equals done.soul here; unresolved whether that change was intended.
-					expect(node.hi).to.be('you');
-					expect(node.hello).to.be('key');
-					done();
-					done.c = 1;
-				});
-		});
-
-		it('get null put node never', (done) => {
-			// TODO: GET returns nothing, and then doing a PUT?
-			gun
-				.get(null, (err, ok) => {
-					expect(err).to.be.ok();
-					done.err = true;
-				})
-				.put({ hi: 'you' }, (err, ok) => {
-					done.flag = true;
-				});
-			setTimeout(() => {
-				expect(done.err).to.be.ok();
-				expect(done.flag).to.not.be.ok();
-				done();
-			}, 500);
-		});
-
-		it('get key no data put', (done) => {
-			const gun = Gun({ init: true });
-			gun
-				.get('this/key/definitely/does/not/exist', (err, data) => {
-					done.gcb = true;
-					done.err = err;
-					expect(err).to.not.be.ok();
-					expect(data).to.not.be.ok();
-				})
-				.put({ testing: 'stuff' }, (err, ok) => {
-					done.flag = true;
-				});
-			setTimeout(() => {
-				expect(done.gcb).to.be.ok();
-				expect(done.err).to.not.be.ok();
-				expect(done.flag).to.not.be.ok();
-				done();
-			}, 500);
-		});
-
-		it('get node put node merge conflict', (done) => {
-			gun
-				.get('hello/key', (err, node) => {
-					if (done.soul) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					expect(node.hello).to.be('key');
-					expect(node.hi).to.be('you');
-					done.soul = Gun.node.soul(node);
-				})
-				.put({ hi: 'overwritten' }, (err, ok) => {
-					if (done.c) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					const keynode = gun.back(-1)._.graph[done.soul];
-					const souls = collectSouls(gun, keynode);
-					const soul = souls[0];
-					expect(souls.length).to.be(1);
-					const node = gun.back(-1)._.graph[soul];
-					expect(node.hello).to.be('key');
-					expect(node.hi).to.be('overwritten');
-					done.w = 1;
-					if (done.r) {
-						done();
-						done.c = 1;
-					}
-				})
-				.on((node) => {
-					if (done.c) {
-						return;
-					}
-					// Open question: since put has changed chains, do we keep the pseudomerge key context?
-					expect(node.hello).to.be('key');
-					expect(node.hi).to.be('overwritten');
-					done.r = 1;
-					if (done.w) {
-						done();
-						done.c = 1;
-					}
-				});
-		});
-
-		it('get key path put', (done) => {
-			const gun = Gun().put({ foo: 'lol', extra: 'yes' }).key('key/path/put');
-			const data = gun.get('key/path/put');
-			data.path('foo').put('epic');
-			data.once((value, field) => {
-				expect(value.foo).to.be('epic');
-				expect(Gun.node.soul(value)).to.be('key/path/put');
-				done();
-			});
-		});
-
-		it('put node path', (done) => {
-			const gun = Gun();
-			gun.put({ hello: 'world' }).path('hello', (err, value, field) => {
-				// it is okay for path's callback to be called multiple times.
-				if (done.end) {
-					return;
-				}
-				expect(err).to.not.be.ok();
-				expect(field).to.be('hello');
-				expect(value).to.be('world');
-				done();
-				done.end = true;
-			});
-		});
-
-		it('put node path path', (done) => {
-			const gun = Gun();
-			const chain = gun
-				.put({ hello: { little: 'world' } })
-				.path('hello')
-				.path('little', (err, value, field, context) => {
-					// it is okay for path's callback to be called multiple times.
-					if (done.end) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					expect(field).to.be('little');
-					expect(value).to.be('world');
-					done();
-					done.end = true;
-				});
-		});
-
-		it('put node path rel', (done) => {
-			gun.put({ foo: { bar: 'lol' } }).path('foo', (err, value, field) => {
-				// it is okay for path's callback to be called multiple times.
-				if (done.end) {
-					return;
-				}
-				expect(err).to.not.be.ok();
-				expect(field).to.be('foo');
-				expect(value.bar).to.be('lol');
-				done();
-				done.end = true;
-			});
-		});
-
-		it('get node path', (done) => {
-			gun.get('hello/key').path('hi', (err, value, field) => {
-				// it is okay for path's callback to be called multiple times.
-				if (done.end) {
-					return;
-				}
-				expect(err).to.not.be.ok();
-				expect(field).to.be('hi');
-				expect(value).to.be('overwritten');
-				done();
-				done.end = true;
-			});
-		});
-
-		it('put node get field', (done) => {
-			// future feature.
-			const gun = Gun();
-			gun.put({ _: { '#': 'soul/field' }, hi: 'lol', foo: 'bar' });
-			gun.get({ '#': 'soul/field', '.': 'hi' }, (err, value) => {
-				// TODO: revise the API? `value.hi` was once expected to be 'lol' here.
-				expect(value).to.be('lol');
-				done();
-			});
-		});
-
-		it('get node path put value', (done) => {
-			gun
-				.get('hello/key', (err, node) => {
-					expect(err).to.not.be.ok();
-					if (done.soul) {
-						return;
-					}
-					expect(node.hi).to.be('overwritten');
-					done.soul = Gun.node.soul(node);
-				})
-				.path('hi')
-				.put('again', (err, ok) => {
-					if (done.c) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					const keynode = gun.back(-1)._.graph[done.soul];
-					const souls = collectSouls(gun, keynode);
-					const soul = souls[0];
-					expect(souls.length).to.be(1);
-					const node = gun.back(-1)._.graph[(done.sub = soul)];
-					expect(node.hello).to.be('key');
-					expect(node.hi).to.be('again');
-					done.w = 1;
-					if (done.r) {
-						done();
-						done.c = 1;
-					}
-				})
-				.on((value, field) => {
-					if (done.c) {
-						return;
-					}
-					expect(value).to.be('again');
-					expect(field).to.be('hi');
-					done.r = 1;
-					if (done.w) {
-						done();
-						done.c = 1;
-					}
-				});
-		});
-
-		it('get node path put object', (done) => {
-			const pathChain = gun
-				.get('hello/key', (err, node) => {
-					if (done.soul) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					expect(node.hi).to.be('again');
-					expect(node.hello).to.be('key');
-					done.soul = Gun.node.soul(node);
-				})
-				.path('hi')
-				.put({ yay: 'value' }, (err, ok) => {
-					if (done.c) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					const keynode = gun.back(-1)._.graph[done.soul];
-					const souls = collectSouls(gun, keynode);
-					const soul = souls[0];
-					expect(souls.length).to.be(1);
-					const root = gun.back(-1)._.graph[soul];
-					expect(root.hello).to.be('key');
-					expect(root.yay).to.not.be.ok();
-					expect(Gun.val.link.is(root.hi)).to.be.ok();
-					expect(Gun.val.link.is(root.hi)).to.not.be(soul);
-					const node = gun.back(-1)._.graph[Gun.val.link.is(root.hi)];
-					expect(node.yay).to.be('value');
-					if (done.sub) {
-						expect(done.sub).to.be(Gun.val.link.is(root.hi));
-					} else {
-						done.sub = Gun.val.link.is(root.hi);
-					}
-					done.w = 1;
-					if (done.r) {
-						done();
-						done.c = 1;
-					}
-				})
-				.on((node, field) => {
-					if (done.c) {
-						return;
-					}
-					expect(field).to.be('hi');
-					expect(node.yay).to.be('value');
-					if (done.sub) {
-						expect(done.sub).to.be(Gun.node.soul(node));
-					} else {
-						done.sub = Gun.node.soul(node);
-					}
-					done.r = 1;
-					if (done.w) {
-						done();
-						done.c = 1;
-					}
-				});
-		});
-
-		it('get path wire', (done) => {
+		it('get get wire', (done) => {
 			const gun = Gun();
 			const get = gun.get('shallow/path');
-			const path = get.path('one');
+			const path = get.get('one');
 			const put = path.put('good');
 			put.once((value, field) => {
 				expect(value).to.be('good');
@@ -6338,10 +4438,10 @@ describe('Gun', function () {
 			});
 		});
 
-		it('get path wire shallow', (done) => {
+		it('get get wire shallow', (done) => {
 			const gun = Gun();
 			const get = gun.get('slightly/shallow/path');
-			const path = get.path('one');
+			const path = get.get('one');
 			const put = path.put({ you: 'are', here: 1 });
 			put.once((value, field) => {
 				expect(value.you).to.be('are');
@@ -6351,167 +4451,10 @@ describe('Gun', function () {
 			});
 		});
 
-		it('get put, Gun get path', (done) => {
-			// For testing lazy eval that it works on cb style.
-			const gun = Gun();
-			gun.get('test').put({ you: { are: 'cool' } });
-			// TODO: BUG? Occasionally has a stack overflow.
-			setTimeout(() => {
-				// TODO: NOTE! This will not work for in-memory only. This means it might not be viable as a test for core.
-				const freshGun = Gun();
-				freshGun.get('test').path('you', (err, data) => {
-					if (!data || done.c) {
-						return;
-					}
-					expect(data.are).to.be('cool');
-					done.c = true;
-					setTimeout(() => {
-						done();
-					}, 10);
-				});
-			}, 250);
-		});
-
-		it('get put, Gun get path to path', (done) => {
-			// For testing lazy eval that it works on cb style.
-			const gun = Gun();
-			gun.get('test1').put({ you: { are: 'cool' } });
-			setTimeout(() => {
-				// TODO: NOTE! This will not work for in-memory only. This means it might not be viable as a test for core.
-				const freshGun = Gun();
-				const chain = freshGun.get('test1').path('you');
-				setTimeout(() => {
-					chain.path('are', (err, data) => {
-						if (!data || done.c) {
-							return;
-						}
-						expect(data).to.be('cool');
-						done();
-						done.c = true;
-					});
-				}, 100);
-			}, 100);
-		});
-
-		it('get put, Gun get path path', (done) => {
-			// For testing lazy eval that it works on cb style.
-			const gun = Gun();
-			gun.get('test2').put({ you: { are: 'cool' } });
-			setTimeout(() => {
-				// TODO: NOTE! This will not work for in-memory only. This means it might not be viable as a test for core.
-				const freshGun = Gun();
-				const chain = freshGun
-					.get('test2')
-					.path('you')
-					.path('are', (err, data) => {
-						if (!data || done.c) {
-							return;
-						}
-						expect(data).to.be('cool');
-						done();
-						done.c = true;
-					});
-			}, 100);
-		});
-
-		it('get get not', (done) => {
-			Gun.statedisk(
-				{ b: 1, c: 2 },
-				'a',
-				() => {
-					function callback(err, data, field, context) {
-						if (field === 'b' && data === 1) {
-							done.b = true;
-						}
-						if (field === 'c' && data === 2) {
-							done.c = true;
-						}
-						if (field === 'd' && !data) {
-							done.d = true;
-						}
-						if (done.done) {
-							return;
-						}
-						if (done.b && done.c && done.d) {
-							done.done = true;
-							done();
-						}
-					}
-					gun.get('a').path('b').get(callback);
-					gun.get('a').path('c').get(callback);
-					gun.get('a').path('d').get(callback);
-				},
-				1000
-			);
-		});
-
-		it('any not any not any not', (done) => {
-			function callback(err, data, field, context) {
-				if (field === 'b' && !data) {
-					done.b = true;
-				}
-				if (field === 'c' && !data) {
-					done.c = true;
-				}
-				if (field === 'd' && !data) {
-					done.d = true;
-				}
-				if (done.b && done.c && done.d) {
-					done();
-				}
-			}
-			gun.get('x').path('b').any(callback);
-			gun.get('x').path('c').any(callback);
-			gun.get('x').path('d').any(callback);
-		});
-
-		it('get put, put deep', (done) => {
-			const gun = Gun();
-			const get = gun.get('put/deep/ish');
-			get.put({});
-			get.once((data) => {
-				// TODO: API CHANGE! Empty objects should react.
-				expect(Gun.obj.empty(data, '_')).to.be.ok();
-			});
-			setTimeout(() => {
-				const put = get.put({
-					very: {
-						deep: {
-							ly: {
-								oriented: true
-							}
-						}
-					}
-				});
-				get.once((data) => {
-					expect(Gun.val.link.is(data.very)).to.be.ok();
-				});
-				setTimeout(() => {
-					put.once((data) => {
-						expect(Gun.val.link.is(data.very)).to.be.ok();
-						done.val = true;
-					});
-					const chain = put.path('very');
-					chain.put({ we: 'have gone!' });
-					setTimeout(() => {
-						chain.once((data) => {
-							expect(data.we).to.be('have gone!');
-							expect(Gun.val.link.is(data.deep)).to.be.ok();
-						});
-						chain.put('EXPLODE');
-						setTimeout(() => {
-							expect(done.val).to.be.ok();
-							done();
-						}, 5);
-					}, 150);
-				}, 250);
-			}, 110);
-		});
-
-		it('get path wire shallow swoop', (done) => {
+		it('get get wire shallow swoop', (done) => {
 			const gun = Gun();
 			const get = gun.get('slightly/shallow/path/swoop');
-			const path = get.path('one.two');
+			const path = get.get('one').get('two');
 			const put = path.put({ oh: 'okay' });
 			put.once((value, field) => {
 				expect(value.oh).to.be('okay');
@@ -6520,253 +4463,39 @@ describe('Gun', function () {
 			});
 		});
 
-		it('get path wiring', (done) => {
+		it('get get wiring', (done) => {
 			const gun = Gun();
-			const get = gun.get('deep/path');
-			const path = get.path('one.two');
-			const path3 = path.path('three');
-			const put = path3.put({ you: 'found', the: 'bottom!' });
+			const put = gun
+				.get('deep/path')
+				.get('one')
+				.get('two')
+				.get('three')
+				.put({ you: 'found', the: 'bottom!' });
 			put.once((value, field) => {
 				expect(value.you).to.be('found');
 				expect(value.the).to.be('bottom!');
 				expect(field).to.be('three');
-			});
-			gun
-				.get('deep/path')
-				.path('one.two.three.you')
-				.put('are')
-				.once((value, field) => {
-					expect(value).to.be('are');
-					expect(field).to.be('you');
-					done();
-				});
-		});
-
-		it('get node path put object merge isolated', (done) => {
-			// MORAL OF THE STORY: in KEY ON.GET check for change as NODE = AT.CHANGE || GUN.__.GRAPH[AT.soul] && Gun.node.soul(NODE, 'KEY') === 1; BAM!
-			const gun = Gun();
-			const put = gun.put({ hello: 'key' }).key('hello/key/iso');
-			const get = gun.get('hello/key/iso');
-			const puthi = get.put({ hi: 'you' });
-			puthi.on((node) => {
-				if (done.hi) {
-					return;
-				}
-				expect(node.hello).to.be('key');
-				expect(node.hi).to.be('you');
-				done.hi = 1;
-			});
-			setTimeout(() => {
-				const get2 = gun.get('hello/key/iso');
-				const path2 = get2.path('hi');
-				path2._.id = 'path2';
-				const putyay = path2.put({ yay: 'value' });
-				putyay.on((node, field) => {
-					if (done.yay) {
-						return;
-					}
-					expect(field).to.be('hi');
-					expect(node.yay).to.be('value');
-					done.yay = true;
-				});
-				setTimeout(() => {
-					const get3 = gun.get('hello/key/iso');
-					const path3 = get3.path('hi');
-					path3._.id = 'path3';
-					const puthappy = path3.put({ happy: 'faces' });
-					puthappy.on((node, field) => {
-						expect(field).to.be('hi');
-						expect(node.happy).to.be('faces');
-						expect(node.yay).to.be('value');
-						setTimeout(() => {
-							console.log('******************************');
-							done();
-						}, 200);
+				gun
+					.get('deep/path')
+					.get('one')
+					.get('two')
+					.get('three')
+					.get('you')
+					.put('are')
+					.once((value, field) => {
+						expect(value).to.be('are');
+						expect(field).to.be('you');
+						done();
 					});
-				}, 100);
-			}, 100);
-		});
-
-		it('get node path put object merge', (done) => {
-			const chain = gun.get('hello/key', (err, node) => {
-				if (done.soul) {
-					return;
-				}
-				expect(err).to.not.be.ok();
-				expect((done.ref = Gun.val.link.is(node.hi))).to.be.ok();
-				done.soul = Gun.node.soul(node);
 			});
-			chain
-				.path('hi')
-				.put({ happy: 'faces' }, (err, ok) => {
-					if (done.c) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					const keynode = gun.back(-1)._.graph[done.soul];
-					const souls = collectSouls(gun, keynode);
-					const soul = souls[0];
-					expect(souls.length).to.be(1);
-					const root = gun.back(-1)._.graph[soul];
-					const sub = gun.back(-1)._.graph[done.ref];
-					expect(root.hello).to.be('key');
-					expect(root.yay).to.not.be.ok();
-					expect(Gun.node.soul(sub)).to.be(done.ref);
-					expect(sub.yay).to.be('value');
-					expect(sub.happy).to.be('faces');
-					if (done.sub) {
-						expect(done.sub).to.be(done.ref);
-					} else {
-						done.sub = done.ref;
-					}
-					done.w = 1;
-					if (done.r) {
-						done();
-						done.c = 1;
-					}
-				})
-				.on((node, field) => {
-					if (done.c) {
-						return;
-					}
-					expect(field).to.be('hi');
-					expect(node.happy).to.be('faces');
-					expect(node.yay).to.be('value');
-					if (done.sub) {
-						expect(done.sub).to.be(Gun.node.soul(node));
-					} else {
-						done.sub = Gun.node.soul(node);
-					}
-					done.r = 1;
-					if (done.w) {
-						done();
-						done.c = 1;
-					}
-				});
 		});
 
-		it('get node path put value conflict relation', (done) => {
+		it('get put get', (done) => {
 			gun
-				.get('hello/key', (err, node) => {
-					if (done.soul) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					expect((done.ref = Gun.val.link.is(node.hi))).to.be.ok();
-					done.soul = Gun.node.soul(node);
-				})
-				.path('hi')
-				.put('crushed', (err, ok) => {
-					if (done.c) {
-						return;
-					}
-					expect(err).to.not.be.ok();
-					const keynode = gun.back(-1)._.graph[done.soul];
-					const souls = collectSouls(gun, keynode);
-					const soul = souls[0];
-					expect(souls.length).to.be(1);
-					const root = gun.back(-1)._.graph[soul];
-					const sub = gun.back(-1)._.graph[done.ref];
-					expect(root.hello).to.be('key');
-					expect(root.yay).to.not.be.ok();
-					expect(Gun.node.soul(sub)).to.be(done.ref);
-					expect(sub.yay).to.be('value');
-					expect(sub.happy).to.be('faces');
-					expect(root.hi).to.be('crushed');
-					done.w = 1;
-					if (done.r) {
-						done();
-						done.c = 1;
-					}
-				})
-				.on((value, field) => {
-					if (done.c) {
-						return;
-					}
-					expect(field).to.be('hi');
-					expect(value).to.be('crushed');
-					done.r = 1;
-					if (done.w) {
-						done();
-						done.c = 1;
-					}
-				});
-		});
-
-		it.skip('put gun node', (done) => {
-			const mark = gun.put({ age: 23, name: 'Mark Nadal' });
-			const timber = gun.put({ age: 3, name: 'Timber Nadal' });
-			mark.path('boss').put(timber, (err) => {
-				expect(err).to.not.be.ok();
-			});
-			mark.path('boss.name').once((value) => {
-				expect(value).to.be('timber Nadal');
-			});
-		});
-
-		it('put val', (done) => {
-			gun.put({ hello: 'world' }).once((value) => {
-				expect(value.hello).to.be('world');
-				expect(done.c).to.not.be.ok();
-				done.c = 1;
-			});
-			setTimeout(() => {
-				expect(done.c).to.be.ok();
-				done();
-			}, 100);
-		});
-
-		it('put key val', (done) => {
-			gun
-				.put({ hello: 'world' })
-				.key('hello/world')
-				.once((value, field) => {
-					if (done.c) {
-						return;
-					}
-					expect(value.hello).to.be('world');
-					expect(done.c).to.not.be.ok();
-					done.c = 1;
-				});
-			setTimeout(() => {
-				expect(done.c).to.be.ok();
-				done();
-			}, 100);
-		});
-
-		it('get val', (done) => {
-			gun.get('hello/world').once((value, field) => {
-				expect(value.hello).to.be('world');
-				expect(done.c).to.not.be.ok();
-				done.c = 1;
-			});
-			setTimeout(() => {
-				expect(done.c).to.be.ok();
-				done();
-			}, 100);
-		});
-
-		it('get path', (done) => {
-			gun
-				.get('hello/world')
-				.path('hello')
-				.once((value) => {
-					expect(value).to.be('world');
-					expect(done.c).to.not.be.ok();
-					done.c = 1;
-				});
-			setTimeout(() => {
-				expect(done.c).to.be.ok();
-				done();
-			}, 1900);
-		});
-
-		it('get put path', (done) => {
-			gun
-				.get('hello/world')
+				.get('hello/world/implicit')
 				.put({ hello: 'Mark' })
-				.path('hello')
-				.once((value, field) => {
+				.get('hello')
+				.once((value) => {
 					expect(value).to.be('Mark');
 					expect(done.c).to.not.be.ok();
 					done.c = 1;
@@ -6777,10 +4506,10 @@ describe('Gun', function () {
 			}, 100);
 		});
 
-		it('get path put', (done) => {
+		it('get get put', (done) => {
 			gun
-				.get('hello/world')
-				.path('hello')
+				.get('hello/world/implicit')
+				.get('hello')
 				.put('World')
 				.once((value) => {
 					expect(value).to.be('World');
@@ -6789,37 +4518,6 @@ describe('Gun', function () {
 				});
 			setTimeout(() => {
 				expect(done.c).to.be.ok();
-				done();
-			}, 100);
-		});
-
-		it('get empty put', (done) => {
-			const gun = Gun({ init: true });
-			gun.get('nothing/here').put({ far: 'wide' }, (err, ok) => {
-				done.put = true;
-			});
-			gun.get({ '#': 'asdfoobar' }).put({ far: 'wide' }, (err, ok) => {
-				done.put2 = true;
-			});
-			setTimeout(() => {
-				expect(done.put).to.not.be.ok();
-				expect(done.put2).to.not.be.ok();
-				done();
-			}, 100);
-		});
-
-		it('get path empty put val', (done) => {
-			const gun = Gun({ init: true }).put({ hello: 'Mark' }).key('hello/world/not');
-			gun
-				.get('hello/world/not')
-				.path('earth')
-				.put('mars')
-				.once((value) => {
-					done.c = 1;
-				});
-			setTimeout(() => {
-				// CHANGELOG: API 0.3 BREAKING CHANGE, .put is suppose to be dependent on the previous chain, which means it SHOULD NOT PUT on an empty path.
-				expect(done.c).to.not.be.ok();
 				done();
 			}, 100);
 		});
@@ -6834,55 +4532,23 @@ describe('Gun', function () {
 			});
 		});
 
-		it('get empty path put val implicit split', (done) => {
+		it('get empty get put val implicit split', (done) => {
 			const gun = Gun();
 			const get = gun.get('hello/imp/where');
-			const path = get.path('where');
+			const path = get.get('where');
 			const put = path.put('the mars');
-			const chain = put.once((chain, field) => {
+			put.once((value, field) => {
 				expect(field).to.be('where');
-				expect(chain).to.be('the mars');
+				expect(value).to.be('the mars');
 				done();
 			});
 		});
 
-		it('get path empty put val implicit', (done) => {
+		it('get get empty put val implicit', (done) => {
 			gun
-				.get('hello/world')
-				.path('earth')
+				.get('hello/world/implicit')
+				.get('earth')
 				.put('mars')
-				.once((value, field) => {
-					expect(value).to.be('mars');
-					expect(done.c).to.not.be.ok();
-					done.c = 1;
-				});
-			setTimeout(() => {
-				expect(done.c).to.be.ok();
-				done();
-			}, 100);
-		});
-
-		it('get path val', (done) => {
-			const gun = Gun({ init: true }).put({ hello: 'Mark' }).key('hello/world/not');
-			gun.get('hello/world').path('earth').put('mars');
-			gun
-				.get('hello/world/not')
-				.path('earth')
-				.once((value) => {
-					expect(value).to.be('mars');
-					expect(done.c).to.not.be.ok();
-					done.c = 1;
-				});
-			setTimeout(() => {
-				expect(done.c).to.not.be.ok();
-				done();
-			}, 100);
-		});
-
-		it('get path val implicit', (done) => {
-			gun
-				.get('hello/world')
-				.path('earth')
 				.once((value) => {
 					expect(value).to.be('mars');
 					expect(done.c).to.not.be.ok();
@@ -6892,810 +4558,10 @@ describe('Gun', function () {
 				expect(done.c).to.be.ok();
 				done();
 			}, 100);
-		});
-
-		describe('some nots', () => {
-			it('get not kick val', (done) => {
-				gun
-					.get('some/empty/thing')
-					.not(function (key, kick) {
-						// that if you call not first
-						// you can put stuff
-						this.put({ now: 'exists' }).key(key);
-					})
-					.once((value) => {
-						// and THEN still retrieve it.
-						expect(value.now).to.be('exists');
-						done();
-					});
-			});
-
-			it('get not kick val when it already exists', (done) => {
-				const emptyChain = gun.get('some/empty/thing');
-				emptyChain
-					.not(function (key, kick) {
-						done.not = true;
-						this.put({ now: 'THIS SHOULD NOT HAPPEN' }).key(key);
-					})
-					.once((value) => {
-						expect(value.now).to.be('exists');
-						expect(done.not).to.not.be.ok();
-						done();
-					});
-			});
-		});
-
-		it('put path val sub', (done) => {
-			gun
-				.put({ last: { some: 'object' } })
-				.path('last')
-				.once((value) => {
-					expect(value.some).to.be('object');
-					done();
-				});
-		});
-		it('chain ordering', (done) => {
-			const second = gun.get('order/second');
-			const resume = Gun.on.stun(second);
-			gun.get('order/first', () => {
-				// this has a race condition against the third get. However if it fulfills first...
-				done.zero = true;
-				expect(done.one).to.not.be.ok();
-				expect(done.two).to.not.be.ok();
-				resume(() => {
-					second.any(() => {
-						// then this guy should be run before the third get, since it is queued first relative to this soul.
-						done.one = true;
-						expect(done.zero).to.be.ok();
-						expect(done.one).to.be.ok();
-						expect(done.two).to.not.be.ok();
-						resume();
-					});
-				});
-			});
-
-			gun.get('order/second', () => {
-				done.two = true;
-				expect(done.zero).to.be.ok();
-				expect(done.one).to.be.ok();
-				expect(done.two).to.be.ok();
-				done();
-			});
-		});
-
-		it('get put null', (done) => {
-			gun
-				.put({ last: { some: 'object' } })
-				.path('last')
-				.once((value, field) => {
-					expect(field).to.be('last');
-					expect(value.some).to.be('object');
-				})
-				.put(null)
-				.once((value, field) => {
-					expect(field).to.be('last');
-					expect(value).to.be(null);
-					done();
-				});
-		});
-
-		it('Gun get put null', (done) => {
-			// flip flop bug
-			const gun = Gun();
-			gun
-				.put({ last: { some: 'object' } })
-				.path('last')
-				.once((value, field) => {
-					done.some = true;
-					expect(value.some).to.be('object');
-				})
-				.put(null)
-				.once((value, field) => {
-					expect(value).to.be(null);
-					expect(done.some).to.be.ok();
-					done();
-				});
-		});
-
-		it('var put key path', (done) => {
-			// contexts should be able to be saved to a variable
-			const fooChain = gun.put({ foo: 'bar' }).key('foo/bar');
-			fooChain.path('hello.world.nowhere'); // this should become a sub-context, that doesn't alter the original
-			setTimeout(() => {
-				fooChain.path('foo').once((value) => {
-					// and then the original should be able to be reused later
-					expect(value).to.be('bar'); // this should work
-					done();
-				});
-			}, 500);
-		});
-
-		it('var get path', (done) => {
-			// contexts should be able to be saved to a variable
-			const fooChain = gun.get('foo/bar');
-			fooChain.path('hello.world.nowhere'); // this should become a sub-context, that doesn't alter the original
-			setTimeout(() => {
-				fooChain.path('foo').once((value) => {
-					// and then the original should be able to be reused later
-					expect(value).to.be('bar'); // this should work
-					done();
-				});
-			}, 500);
-		});
-
-		it('get not put val path val', (done) => {
-			const todos = gun
-				.get('examples/list/foobar')
-				.not(function (key) {
-					this.put({
-						id: 'foobar',
-						title: 'awesome title',
-						todos: {}
-					}).key(key);
-				})
-				.once((data) => {
-					expect(data.id).to.be('foobar');
-				})
-				.path('todos')
-				.once(
-					(todos, field) => {
-						expect(field).to.be('todos');
-						expect(todos).to.not.have.property('id');
-						done();
-					},
-					{ empty: true }
-				); // API CHANGED! .val fires on empty by default now.
-		});
-
-		it('put circular ref', (done) => {
-			const data = {};
-			data[0] = 'DATA!';
-			data.a = { c: 'd', e: 1, f: true };
-			data.b = { x: 2, y: 'z' };
-			data.a.kid = data.b;
-			data.b.parent = data.a;
-			gun
-				.put(data, (err, ok) => {
-					expect(err).to.not.be.ok();
-				})
-				.once((value) => {
-					setTimeout(() => {
-						// TODO: Is this cheating? I don't think so cause we are using things outside of the API!
-						const nodeA = gun.back(-1)._.graph[Gun.val.link.is(value.a)];
-						const nodeB = gun.back(-1)._.graph[Gun.val.link.is(value.b)];
-						expect(Gun.val.link.is(value.a)).to.be(Gun.node.soul(nodeA));
-						expect(Gun.val.link.is(value.b)).to.be(Gun.node.soul(nodeB));
-						expect(Gun.val.link.is(nodeA.kid)).to.be(Gun.node.soul(nodeB));
-						expect(Gun.val.link.is(nodeB.parent)).to.be(Gun.node.soul(nodeA));
-						done();
-					}, 10);
-				});
-		});
-
-		it('gun put path and some changes node', (done) => {
-			done.c = 0;
-			const ref = gun.put({
-				foo: { bar: 'lol' }
-			});
-			const sub = ref.path('foo').on((value) => {
-				done.c++;
-				if (value) {
-					expect(value.extra).to.not.be.ok();
-				}
-				if (done.c === 1) {
-					expect(value.bar).to.be('lol');
-					ref.put({ foo: 'hi' });
-					return;
-				}
-				if (done.c === 2) {
-					expect(value).to.be('hi');
-					done();
-				}
-			});
-		});
-
-		it('gun put two nodes, link one, path and detach', (done) => {
-			done.c = 0;
-			// this test is not written yet!
-			const ref = gun.put({
-				foo: { bar: 'lol' }
-			});
-			const sub = ref.path('foo').on((value) => {
-				done.c++;
-				if (value) {
-					expect(value.extra).to.not.be.ok();
-				}
-				if (done.c === 1) {
-					expect(value.bar).to.be('lol');
-					ref.put({ foo: 'hi' });
-					return;
-				}
-				if (done.c === 2) {
-					expect(value).to.be('hi');
-					done();
-				}
-			});
-		});
-
-		it('gun put path deep primitive', (done) => {
-			gun
-				.put({
-					foo: {
-						bar: {
-							lol: true
-						}
-					}
-				})
-				.path('foo.bar.lol')
-				.once((value) => {
-					expect(value).to.be(true);
-					done();
-				});
-		});
-
-		it('gun put path deep node', (done) => {
-			gun
-				.put({
-					foo: {
-						bar: {
-							lol: { ok: true }
-						}
-					}
-				})
-				.path('foo.bar.lol')
-				.once((value) => {
-					expect(value.ok).to.be(true);
-					done();
-				});
-		});
-
-		it('put circular deep', (done) => {
-			const mark = {
-				age: 23,
-				name: 'Mark Nadal'
-			};
-			const timber = {
-				age: 23,
-				name: 'timber Nadal',
-				phd: true
-			};
-			mark.boss = timber;
-			timber.husband = mark;
-			const catData = {
-				age: 3,
-				name: 'Hobbes'
-			};
-			mark.pet = catData;
-			timber.pet = catData;
-			catData.owner = mark;
-			catData.master = timber;
-			gun
-				.put(mark, (err, ok) => {
-					expect(err).to.not.be.ok();
-				})
-				.once((value) => {
-					expect(value.age).to.be(23);
-					expect(value.name).to.be('Mark Nadal');
-					expect(Gun.val.link.is(value.boss)).to.be.ok();
-					expect(Gun.val.link.is(value.pet)).to.be.ok();
-				})
-				.path('boss.pet.name')
-				.once((value) => {
-					expect(value).to.be('Hobbes');
-				})
-				.back()
-				.path('pet.master')
-				.once((value) => {
-					expect(value.name).to.be('timber Nadal');
-					expect(value.phd).to.be.ok();
-					expect(value.age).to.be(23);
-					expect(Gun.val.link.is(value.pet)).to.be.ok();
-					done();
-				});
-		});
-
-		it('key get', (done) => {
-			const gun = Gun();
-			gun.get('key/get').put({ yay: 'something' }).key('index/yay');
-			gun.get('index/yay', (err, node) => {
-				expect(node.yay).to.be('something');
-				if (done.c) {
-					return;
-				}
-				done();
-				done.c = 1;
-			});
-		});
-
-		it('put partial sub merge', (done) => {
-			const gun = Gun();
-			const mark = gun
-				.put({ name: 'Mark', boss: { name: 'timber' } })
-				.key('person/mark')
-				.once((mark) => {
-					done.marksoul = Gun.node.soul(mark);
-					expect(mark.name).to.be('Mark');
-				});
-			mark.put({ age: 23, boss: { age: 3 } });
-			setTimeout(() => {
-				mark.put({ citizen: 'USA', boss: { citizen: 'USA' } }).once(function (mark) {
-					expect(mark.name).to.be('Mark');
-					expect(mark.age).to.be(23);
-					expect(mark.citizen).to.be('USA');
-					this.path('boss').on((timber) => {
-						// TODO: turn this .on back into a .val
-						if (done.c) {
-							return;
-						}
-						expect(done.c).to.not.be.ok(); // RELATED TO BELOW #"CONTEXT NO DOUBLE EMIT".
-						expect(timber.name).to.be('timber');
-						expect(timber.age).to.be(23);
-						expect(timber.citizen).to.be('USA');
-						done();
-						done.c = 1;
-					});
-				});
-			}, 500);
-		});
-
-		it('path path', (done) => {
-			const deep = gun.put({ some: { deeply: { nested: 'value' } } });
-			deep.path('some.deeply.nested').once((value) => {
-				expect(value).to.be('value');
-			});
-			deep
-				.path('some')
-				.path('deeply')
-				.path('nested')
-				.once((value) => {
-					expect(value).to.be('value');
-					done();
-				});
-		});
-
-		it('context null put value val error', (done) => {
-			gun.put('oh yes', (err) => {
-				expect(err).to.be.ok();
-				done();
-			});
-		});
-
-		it('context no double emit', (done) => {
-			// annoying problem where somehow the gun.path in a put starts subscribing and firing to its context if we let get handle emitting for the chain in put.
-			let count = 0;
-			const gun = Gun();
-			const chain = gun.put({ fo: 'bar' });
-			Gun.log.ba = 1;
-			chain.put({ ba: {} }).once((obj, field) => {
-				count += 1;
-				expect(count).to.be(1);
-				done();
-			});
-			Gun.log.ba = 0;
-			const childChain = chain.path('ba');
-			childChain.put({ co: 'do' });
-		});
-
-		describe('random', () => {
-			let barChain;
-			let fooChain;
-
-			it('context null put node', (done) => {
-				fooChain = gun.put({ foo: 'bar' }).once((value) => {
-					expect(value.foo).to.be('bar');
-					done();
-				});
-			});
-
-			it('context node put val', (done) => {
-				fooChain.put('banana', (err) => {
-					expect(err).to.be.ok();
-					done();
-				});
-			});
-
-			it('context node put node', (done) => {
-				fooChain.put({ bar: { zoo: 'who' } }).once((obj, field) => {
-					expect(obj.foo).to.be('bar');
-					expect(Gun.val.link.is(obj.bar)).to.ok();
-					done();
-				});
-			});
-
-			it('context node and field of relation put node', (done) => {
-				barChain = fooChain.path('bar');
-				expect(globalLeaks.check()).to.not.be.ok();
-				barChain.put({ combo: 'double' }).once((obj, field) => {
-					expect(obj.combo).to.be('double');
-					done();
-				});
-			});
-
-			it('context node and field put value', (done) => {
-				const target = fooChain.path('tar');
-				target.put('zebra').once((value) => {
-					expect(value).to.be('zebra');
-					done();
-				});
-			});
-
-			it('context node and field, put node', (done) => {
-				barChain
-					.path('combo')
-					.put({ another: 'node' })
-					.once((obj) => {
-						expect(obj.another).to.be('node');
-						// double .vals here also RELATED to the #"context no double emit" but because of a faulty .not or .init system.
-						barChain.once((node) => {
-							expect(Gun.val.link.is(node.combo)).to.be.ok();
-							expect(Gun.val.link.is(node.combo)).to.be(Gun.node.soul(obj));
-							done();
-						});
-					});
-			});
-		});
-
-		it('val path put val', (done) => {
-			const gun = Gun();
-
-			const alfredChain = gun.put({ gender: 'm', age: 30, name: 'alfred' }).key('user/alfred');
-			const bethChain = gun.put({ gender: 'f', age: 22, name: 'beth' }).key('user/beth');
-
-			alfredChain.once((alfred) => {
-				bethChain
-					.put({ friend: alfred }, (err, ok) => {
-						expect(err).to.not.be.ok();
-					})
-					.path('friend')
-					.once((friend) => {
-						expect(Gun.node.soul(alfred)).to.be(Gun.node.soul(friend));
-						done();
-					});
-			});
-		});
-		// TODO: Write a test that tests for keysoul has a key meta indicator.
-		// TODO: A soulsoul does not have a key meta indicator.
-		// TODO: Souls match their graph.
-		it('val path put val key', function (done) {
-			// bug discovered from Jose's visualizer
-			const gun = Gun();
-			const startTime = Gun.time.is();
-			const now = function () {
-				return Gun.time.is();
-			};
-			this.timeout(5000);
-
-			gun.put({ gender: 'm', age: 30, name: 'alfred' }).key('user/alfred');
-			gun.put({ gender: 'f', age: 22, name: 'beth' }).key('user/beth');
-			gun.get('user/alfred').once((alfred) => {
-				gun.get('user/beth').put({ friend: alfred }, (err, ok) => {
-					// b - friend_of -> a
-					expect(err).to.not.be.ok();
-					const keynode = gun.back(-1)._.graph['user/alfred'];
-					const souls = collectSouls(gun, keynode);
-					const soul = souls[0];
-					expect(souls.length).to.be(1);
-				});
-				gun.get('user/beth').once((beth) => {
-					gun
-						.get('user/alfred')
-						.put({ friend: beth })
-						.once((alfred) => {
-							// a - friend_of -> b
-							gun
-								.get('user/beth')
-								.put({ cat: { name: 'fluffy', age: 3, coat: 'tabby' } })
-								.once((beth) => {
-									gun.get('user/alfred').path('friend.cat').key('the/cat');
-									gun.get('the/cat').once((cat) => {
-										expect(cat.name).to.be('fluffy');
-										expect(cat.age).to.be(3);
-										expect(cat.coat).to.be('tabby');
-										done();
-									});
-								});
-						});
-				});
-			});
-		});
-
-		it('map', (done) => {
-			let count = 0;
-			const set = gun.put({ a: { here: 'you' }, b: { go: 'dear' }, c: { sir: '!' } });
-			set.map((value, field) => {
-				count++;
-				if (field === 'a') {
-					expect(value.here).to.be('you');
-				}
-				if (field === 'b') {
-					expect(value.go).to.be('dear');
-				}
-				if (field === 'c') {
-					expect(value.sir).to.be('!');
-				}
-				if (count === 3) {
-					done();
-				}
-			});
-		});
-
-		it.skip('key soul', (done) => {
-			// TODO: Deprecated? Maybe.
-			const gun = Gun();
-			gun.key(
-				'me',
-				(err, ok) => {
-					expect(err).to.not.be.ok();
-					const keynode = gun.back(-1)._.graph.me;
-					const souls = collectSouls(gun, keynode);
-					const soul = souls[0];
-					expect(souls.length).to.be(1);
-
-					expect(soul).to.be('qwertyasdfzxcv');
-					done();
-				},
-				'qwertyasdfzxcv'
-			);
-		});
-
-		it.skip('no false positive null emit', (done) => {
-			let soul; // TODO: the API has changed, redo this test.
-			const gun = Gun({
-				wire: {
-					get: function (key, callback) {
-						let graph = {};
-						graph[soul] = { _: { '#': soul, '>': { a: 0 } }, a: 'b' };
-						callback(null, graph);
-						graph = {};
-						graph[soul] = { _: { '#': soul, '>': { c: 0 } }, c: 'd' };
-						callback(null, graph);
-						graph = {};
-						graph[soul] = { _: { '#': soul } };
-						callback(null, graph);
-						callback(); // false trigger!
-					}
-				}
-			});
-			soul = Gun.text.random();
-			gun
-				.get(soul)
-				.not((err, ok) => {
-					done.fail = true;
-				})
-				.once((value) => {
-					setTimeout(() => {
-						expect(value.a).to.be('b');
-						expect(value.c).to.be('d');
-						expect(done.fail).to.not.be.ok();
-						done();
-					}, 5);
-				});
-		});
-
-		it.skip('unique val on stream', (done) => {
-			let candidate; // TODO: the API has changed, redo this test.
-			const gun = Gun({
-				wire: {
-					get: function (key, callback) {
-						if (Gun.obj.has(key, '#')) {
-							key = key['#'];
-							const node = candidate.graph[key];
-							callback(null, node);
-							callback(null, Gun.is.node.ify({}, key));
-							callback(null, {});
-						}
-					}
-				}
-			});
-			candidate = { graph: {} };
-			candidate.graph[(candidate.soul = Gun.text.random())] = candidate.node = { a: 'b', c: 'd' };
-			Gun.is.node.ify(candidate.node, candidate.soul);
-
-			candidate.graph.me = candidate.keynode = {};
-			Gun.obj.put((candidate.rel = {}), '#', candidate.soul);
-			candidate.keynode[candidate.soul] = candidate.rel;
-			Gun.is.node.ify(candidate.keynode, 'me');
-			candidate.keynode['#'].key = 1;
-
-			gun
-				.get('me', (err, data) => {})
-				.once((value) => {
-					done.count = (done.count || 0) + 1;
-					setTimeout(() => {
-						expect(value.a).to.be('b');
-						expect(value.c).to.be('d');
-						expect(done.count).to.be(1);
-						done();
-					}, 5);
-				});
-		});
-
-		it.skip('unique path val on stream', (done) => {
-			let soul; // TODO: the API has changed, redo this test.
-			const gun = Gun({
-				wire: {
-					get: function (key, callback) {
-						let node = {};
-						node = { _: { '#': soul, '>': { a: 0 } }, a: 'a' };
-						callback(null, node);
-						node = {};
-						node = { _: { '#': soul, '>': { a: 1 } }, a: 'b' };
-						callback(null, node);
-						node = {};
-						node = { _: { '#': soul } };
-						callback(null, node);
-					}
-				}
-			});
-			soul = Gun.text.random();
-
-			gun
-				.get(soul)
-				.path('a')
-				.once((value) => {
-					done.count = (done.count || 0) + 1;
-					setTimeout(() => {
-						expect(value).to.be('b');
-						expect(done.count).to.be(1);
-						done();
-					}, 5);
-				});
-		});
-
-		it('double not', (done) => {
-			// from the thought tutorial
-			const gun = Gun(gunOptions)
-				.get('thoughts')
-				.not(function (key) {
-					this.put({}).key(key);
-				});
-
-			setTimeout(() => {
-				gun
-					.not(() => {
-						done.not = true;
-					})
-					.once(
-						() => {
-							expect(done.not).to.not.be.ok();
-							done();
-						},
-						{ empty: true }
-					);
-			}, 10);
-		});
-
-		it('node path node path node path', (done) => {
-			const gun = Gun();
-			const data = gun.get('data');
-			gun
-				.put({
-					a: 1,
-					b: 2,
-					c: 3
-				})
-				.key('data');
-			data.path('a', (err, value, field) => {
-				expect(done.D).to.not.be.ok();
-				if (done.a) {
-					return;
-				}
-				expect(done.a).to.not.be.ok();
-				expect(value).to.be(1);
-				done.a = true;
-			});
-			data.path('b', (err, value, field) => {
-				expect(done.D).to.not.be.ok();
-				if (done.b) {
-					return;
-				}
-				expect(done.b).to.not.be.ok();
-				expect(value).to.be(2);
-				done.b = true;
-			});
-			data.path('c', (err, value, field) => {
-				expect(done.D).to.not.be.ok();
-				if (done.c) {
-					return;
-				}
-				expect(done.c).to.not.be.ok();
-				expect(value).to.be(3);
-				done.c = true;
-			});
-			setTimeout(() => {
-				done.D = true;
-				data.put({ d: 4 });
-				expect(done.a).to.be.ok();
-				expect(done.b).to.be.ok();
-				expect(done.c).to.be.ok();
-				done();
-			}, 250);
-		});
-
-		it('node path obj node path obj node path obj', (done) => {
-			const gun = Gun();
-			const data = gun.get('data1');
-			gun
-				.put({
-					a: { v: 1 },
-					b: { v: 2 },
-					c: { v: 3 }
-				})
-				.key('data1');
-			data.path('a', (err, value, field) => {
-				expect(done.D).to.not.be.ok();
-				if (done.a) {
-					return;
-				}
-				expect(done.a).to.not.be.ok();
-				expect(value.v).to.be(1);
-				done.a = true;
-			});
-			data.path('b', (err, value, field) => {
-				expect(done.D).to.not.be.ok();
-				if (done.b) {
-					return;
-				}
-				expect(done.b).to.not.be.ok();
-				expect(value.v).to.be(2);
-				done.b = true;
-			});
-			data.path('c', (err, value, field) => {
-				expect(done.D).to.not.be.ok();
-				if (done.c) {
-					return;
-				}
-				expect(done.c).to.not.be.ok();
-				expect(value.v).to.be(3);
-				done.c = true;
-			});
-			setTimeout(() => {
-				done.D = true;
-				expect(done.a).to.be.ok();
-				expect(done.b).to.be.ok();
-				expect(done.c).to.be.ok();
-				done();
-			}, 100);
-		});
-
-		describe('prototype crash', () => {
-			it('instance.key', (done) => {
-				Gun().key('oye', (err) => {
-					expect(err).to.be.ok();
-					done();
-				});
-			});
-
-			it('instance.on', (done) => {
-				Gun().on();
-				done();
-			});
-
-			it('instance.path', (done) => {
-				Gun().path('oye', (err) => {
-					expect(err).to.be.ok();
-					done();
-				});
-			});
-
-			it('instance.map', (done) => {
-				Gun().map();
-				done();
-			});
-
-			it('instance.not', (done) => {
-				Gun().not();
-				done();
-			});
-
-			it('instance.val', (done) => {
-				Gun().once();
-				done();
-			});
 		});
 
 		it('implicit put on empty get', (done) => {
-			const gun = Gun().get('init');
+			const gun = Gun().get('init/implicit');
 			gun.on((value) => {
 				expect(value.not).to.be(true);
 				if (done.c) {
@@ -7707,181 +4573,86 @@ describe('Gun', function () {
 			gun.put({ not: true });
 		});
 
-		it.skip('implicit put on empty get explicit not', (done) => {
-			// This looks like wrong behaviour.
-			const gun = Gun().get('init/not').not();
-			gun.on((value) => {
-				console.log('??', value);
-				done.c = 1;
-			});
-			gun.put({ not: true });
-			setTimeout(() => {
-				expect(done.c).to.not.be.ok();
-				done();
-			}, 1);
-		});
-
-		it('no implicit put on empty get', (done) => {
-			const gun = Gun({ init: true }).get('not/init');
-			gun.on((value) => {
-				console.log('hmmm???', value);
-				expect(value.not).to.be(true);
-				if (done.c) {
-					return;
+		it('map chain after', (done) => {
+			const chain = Gun().get('m/c/a');
+			chain.map().on((value, key) => {
+				done[key] = value;
+				if (done.a && done.b) {
+					done();
 				}
-				done.c = 1;
 			});
-			gun.put({ not: true });
-			setTimeout(() => {
-				expect(done.c).to.not.be.ok();
-				done();
-			}, 1);
+			chain.put({ a: 1, b: 2 });
 		});
 
-		it('no implicit put on empty get explicit init', (done) => {
-			const gun = Gun({ init: true }).get('not/init/init').init();
-			gun.on((value) => {
-				if (value.not) {
-					expect(value.not).to.be(true);
-					if (done.c) {
+		it('map chain map to', (done) => {
+			const chain = Gun().get('m/c/m/to');
+			const obj = {
+				a: { x: 1, y: 2, z: 3 },
+				b: { u: 4, v: 5, w: 6 }
+			};
+			const check = { x: 1, y: 1, z: 1, u: 1, v: 1, w: 1 };
+			chain
+				.map()
+				.map()
+				.on((value, key) => {
+					check[key] = 0;
+					if (Object.values(check).some(Boolean) || done.c) {
 						return;
 					}
-					done();
 					done.c = 1;
-					return;
-				}
-				expect(Gun.obj.empty(value, '_')).to.be.ok();
-			});
-			gun.put({ not: true });
-		});
-
-		it('init', (done) => {
-			const gun = Gun().get('init/todo').init();
-			gun.on((value) => {
-				console.log('*******', value);
-				if (done.c) {
-					return;
-				}
-				if (value.data) {
-					expect(value.data).to.be('initialized!');
 					done();
-					done.c = 1;
-					return;
-				}
-				expect(Gun.obj.empty(value, '_')).to.be.ok();
-			});
-			gun.put({ data: 'initialized!' });
-		});
-
-		describe('map able', () => {
-			it('map chain', (done) => {
-				Gun()
-					.put({ a: 1, b: 2 })
-					.map()
-					.on((value, key) => {
-						done[key] = value;
-						if (done.a && done.b) {
-							done();
-						}
-					});
-			});
-
-			it('map chain after', (done) => {
-				const chain = Gun().get('m/c/a');
-				chain.map().on((value, key) => {
-					done[key] = value;
-					if (done.a && done.b) {
-						done();
-					}
 				});
-				chain.put({ a: 1, b: 2 });
-			});
-
-			it('map chain map to', (done) => {
-				const chain = Gun().get('m/c/m/to');
-				const obj = {
-					a: { x: 1, y: 2, z: 3 },
-					b: { u: 4, v: 5, w: 6 }
-				};
-				const check = { x: 1, y: 1, z: 1, u: 1, v: 1, w: 1 };
-				chain
-					.map()
-					.map()
-					.on((value, key) => {
-						check[key] = 0;
-						if (
-							Gun.obj.map(check, (value, key) => {
-								if (value) {
-									return true;
-								}
-							})
-						) {
-							return;
-						}
-						done();
-					});
-				setTimeout(() => {
-					chain.put(obj);
-				}, 110);
-			});
-
-			it('map chain map', (done) => {
-				const chain = Gun().get('m/c/m');
-				const obj = {
-					a: { x: 1, y: 2, z: 3 },
-					b: { u: 4, v: 5, w: 6 }
-				};
-				const check = { x: 1, y: 1, z: 1, u: 1, v: 1, w: 1 };
-				chain
-					.map()
-					.map()
-					.on((value, key) => {
-						check[key] = 0;
-						if (
-							Gun.obj.map(check, (value, key) => {
-								if (value) {
-									return true;
-								}
-							})
-						) {
-							return;
-						}
-						done();
-					});
+			setTimeout(() => {
 				chain.put(obj);
-			});
+			}, 110);
+		});
 
-			it('map chain map before', (done) => {
-				const chain = Gun().get('m/c/m/b');
-				const obj = {
-					a: { x: 1, y: 2, z: 3 },
-					b: { u: 4, v: 5, w: 6 }
-				};
-				const check = { x: 1, y: 1, z: 1, u: 1, v: 1, w: 1 };
-				chain.put(obj);
-				chain
-					.map()
-					.map()
-					.on((value, key) => {
-						check[key] = 0;
-						if (
-							Gun.obj.map(check, (value, key) => {
-								if (value) {
-									return true;
-								}
-							})
-						) {
-							return;
-						}
-						done();
-					});
-			});
+		it('map chain map', (done) => {
+			const chain = Gun().get('m/c/m');
+			const obj = {
+				a: { x: 1, y: 2, z: 3 },
+				b: { u: 4, v: 5, w: 6 }
+			};
+			const check = { x: 1, y: 1, z: 1, u: 1, v: 1, w: 1 };
+			chain
+				.map()
+				.map()
+				.on((value, key) => {
+					check[key] = 0;
+					if (Object.values(check).some(Boolean) || done.c) {
+						return;
+					}
+					done.c = 1;
+					done();
+				});
+			chain.put(obj);
+		});
+
+		it('map chain map before', (done) => {
+			const chain = Gun().get('m/c/m/b');
+			const obj = {
+				a: { x: 1, y: 2, z: 3 },
+				b: { u: 4, v: 5, w: 6 }
+			};
+			const check = { x: 1, y: 1, z: 1, u: 1, v: 1, w: 1 };
+			chain.put(obj);
+			chain
+				.map()
+				.map()
+				.on((value, key) => {
+					check[key] = 0;
+					if (Object.values(check).some(Boolean) || done.c) {
+						return;
+					}
+					done.c = 1;
+					done();
+				});
 		});
 
 		it('init todo', (done) => {
 			const gun = Gun();
 			const todo = gun.get('init/todo/early');
-			todo.path('random1').put('eat chocolate');
+			todo.get('random1').put('eat chocolate');
 			todo.map().on((value, field) => {
 				expect(value).to.be('eat chocolate');
 				expect(field).to.be('random1');
@@ -7906,212 +4677,11 @@ describe('Gun', function () {
 				done.c = 1;
 			});
 			setTimeout(() => {
-				todo.path('random1').put('eat chocolate');
+				todo.get('random1').put('eat chocolate');
 			}, 100);
-		});
-
-		it('val should not print relation', (done) => {
-			// #132
-			const users = Gun().get('example').path('users');
-			users.path(Gun.text.random()).put('bob');
-			users.path(Gun.text.random()).put('sam');
-			setTimeout(() => {
-				users.once((value) => {
-					expect(Gun.val.link.is(value)).to.not.be.ok();
-					expect(Object.keys(value).length).to.be(3);
-					done();
-				});
-			}, 100);
-		});
-
-		it('peer 1 get key, peer 2 put key, peer 1 val', (done) => {
-			let gun1;
-			const hooks = {
-				get: function (key, callback, opt) {
-					callback();
-				},
-				put: function (nodes, callback, opt) {
-					Gun.union(gun1, nodes);
-					callback();
-				}
-			};
-			gun1 = Gun({ wire: { get: hooks.get } }).get('race');
-			const gun2 = Gun({ wire: hooks });
-
-			setTimeout(() => {
-				gun2.put({ the: 'data' }).key('race');
-				setTimeout(() => {
-					gun1.on((value) => {
-						expect(value.the).to.be('data');
-						if (done.c) {
-							return;
-						}
-						done();
-						done.c = 1;
-					});
-				}, 10);
-			}, 10);
-		});
-
-		it('get pseudo merge', (done) => {
-			const gun = Gun();
-
-			gun.put({ a: 1, z: -1 }).key('pseudo');
-			gun.put({ b: 2, z: 0 }).key('pseudo');
-
-			gun.get('pseudo').once((value) => {
-				expect(value.a).to.be(1);
-				expect(value.b).to.be(2);
-				expect(value.z).to.be(0);
-				done();
-			});
-		});
-
-		it('get pseudo merge on', (done) => {
-			const gun = Gun();
-
-			gun.put({ a: 1, z: -1 }).key('pseudon');
-			gun.put({ b: 2, z: 0 }).key('pseudon');
-
-			gun.get('pseudon').on((value) => {
-				// TODO: Maybe prevent repeat ons where there is no diff? (may not happen to after 1.0.0)
-				if (done.val) {
-					return;
-				}
-				done.val = value;
-				expect(value.a).to.be(1);
-				expect(value.b).to.be(2);
-				expect(value.z).to.be(0);
-				done();
-			});
-		});
-
-		it.skip('get pseudo merge across peers', (done) => {
-			let gun1;
-			let gun2;
-			let connect;
-			let graphB;
-			let graphA;
-			let callbackB;
-			let callbackA; // TODO: These tests should be replaced with PANIC tests!
-
-			Gun.on('opt').event((gun, options) => {
-				if (connect) {
-					return;
-				}
-				gun.__.opt.wire = {
-					get: function (key, callback, opt) {
-						key = key['#'];
-						if (options.alice) {
-							callbackA = callback;
-							graphA = gun.__.graph;
-						} else {
-							callbackB = callback;
-							graphB = gun.__.graph;
-						}
-						const other = options.alice ? gun2 : gun1;
-						if (connect) {
-							const node = other.__.graph[key];
-							callback(null, node);
-						} else {
-							callback();
-						}
-					},
-					put: function (nodes, callback, opt) {
-						const other = options.alice ? gun2 : gun1;
-						if (connect) {
-							Gun.union(other, nodes);
-						}
-						callback();
-					}
-				};
-			});
-			function pushAtoB(key) {
-				const node = graphA[key];
-				callbackB(null, node);
-			}
-			function pushBtoA(key) {
-				const node = graphB[key];
-				callbackA(null, node);
-			}
-			gun1 = Gun({ alice: true }).get('pseudo/merge').put({ hello: 'world!' });
-			gun1.once((value) => {
-				expect(value.hello).to.be('world!');
-			});
-			setTimeout(() => {
-				gun2 = Gun({ bob: true }).get('pseudo/merge').put({ hi: 'mars!' });
-				gun2.once((value) => {
-					expect(value.hi).to.be('mars!');
-				});
-				setTimeout(() => {
-					// connect the two peers
-					connect = true;
-					pushBtoA('pseudo/merge');
-					pushAtoB('pseudo/merge');
-					setTimeout(() => {
-						gun1.once((value) => {
-							expect(value.hello).to.be('world!');
-							expect(value.hi).to.be('mars!');
-							done.g1 = true;
-						});
-						gun2.once((value) => {
-							expect(value.hello).to.be('world!');
-							expect(value.hi).to.be('mars!');
-							expect(done.g1).to.be.ok();
-							Gun({});
-							done();
-						});
-					}, 10);
-				}, 10);
-			}, 10);
-		});
-
-		it('get map val -> map val', (done) => {
-			// Terje's bug
-			const gun = Gun(); // we can test GUN locally.
-			const passengers = gun.get('passengers').not(function (key) {
-				this.put({
-					randombob: {
-						name: 'Bob',
-						location: { lat: '37.6159', lng: '-128.5' },
-						direction: '128.2'
-					},
-					randomfred: {
-						name: 'Fred',
-						location: { lat: 'f37.6159', lng: 'f-128.5' },
-						direction: 'f128.2'
-					}
-				}).key(key);
-			}); // this is now a list of passengers that we will map over.
-			const ctx = { n: 0, d: 0, l: 0 };
-			passengers.map().once(function (passenger, id) {
-				this.map().once((change, field) => {
-					if (field == 'name') {
-						expect(change).to.be(passenger.name);
-						ctx.n++;
-					}
-					if (field == 'direction') {
-						expect(change).to.be(passenger.direction);
-						ctx.d++;
-					}
-					if (field == 'location') {
-						delete change._;
-						ctx.l++;
-						if (passenger.name == 'Bob') {
-							expect(change).to.eql({ lat: '37.6159', lng: '-128.5' });
-						} else {
-							expect(change).to.eql({ lat: 'f37.6159', lng: 'f-128.5' });
-						}
-					}
-					if (ctx.n == 2 && ctx.d == 2 && ctx.l == 2) {
-						done();
-					}
-				});
-			});
 		});
 
 		it('put map update sub', (done) => {
-			const freshGun = Gun();
 			const list = gun.get('map/sub');
 			list.put({ a: { x: 1 }, b: { y: 1 } });
 			const check = {};
@@ -8128,19 +4698,17 @@ describe('Gun', function () {
 					done();
 				}
 			});
-			list.path('a').path('w').put(2);
+			list.get('a').get('w').put(2);
 		});
 
 		it('put map update sub val', (done) => {
-			const freshGun = Gun();
 			const list = gun.get('map/sub/val');
 			list.put({ a: { x: 1 }, b: { y: 1 } });
-			list.path('a').path('w').put(2);
+			list.get('a').get('w').put(2);
 			const check = {};
 			list.map().once(
 				(value, key) => {
 					check[key] = value;
-					console.log('*************************', key, value);
 					if (check.a && check.b) {
 						expect(check.a.w).to.be(2);
 						expect(check.a.x).to.be(1);
@@ -8152,31 +4720,7 @@ describe('Gun', function () {
 			);
 		});
 
-		it('put map update sub val after', (done) => {
-			const freshGun = Gun();
-			const list = gun.get('map/sub/val/after');
-			const check = {};
-			list.map().once((value, key) => {
-				check[key] = value;
-				if (check.a && check.b) {
-					setTimeout(() => {
-						expect(check.a.x).to.be(1);
-						expect(check.b.y).to.be(1);
-						expect(check.a.w).to.not.be.ok();
-						expect(done.c).to.not.be.ok();
-						done();
-						done.c = 1;
-					}, 400);
-				}
-			});
-			list.put({ a: { x: 1 }, b: { y: 1 } });
-			setTimeout(() => {
-				list.path('a').path('w').put(2);
-			}, 300);
-		});
-
 		it('put map update sub val after to', (done) => {
-			const freshGun = Gun();
 			const list = gun.get('map/sub/val/after/to');
 			const check = {};
 			list.map().once((value, key) => {
@@ -8193,11 +4737,10 @@ describe('Gun', function () {
 				}
 			});
 			list.put({ a: { x: 1 }, b: { y: 1 } });
-			list.path('a').path('w').put(2);
+			list.get('a').get('w').put(2);
 		});
 
 		it('put map simple after', (done) => {
-			const freshGun = Gun();
 			const list = gun.get('map/simple/after');
 			const check = {};
 			list.map().once((value, key) => {
@@ -8213,11 +4756,10 @@ describe('Gun', function () {
 				}
 			});
 			list.put({ a: 1, b: 1 });
-			list.path('a').put(2);
+			list.get('a').put(2);
 		});
 
 		it('put map simple after to', (done) => {
-			const freshGun = Gun();
 			const list = gun.get('map/simple/after/to');
 			const check = {};
 			list.map().once((value, key) => {
@@ -8234,38 +4776,14 @@ describe('Gun', function () {
 			});
 			list.put({ a: 1, b: 1 });
 			setTimeout(() => {
-				list.path('a').put(2);
+				list.get('a').put(2);
 			}, 300);
-		});
-
-		it('put map', (done) => {
-			const gun = Gun();
-			const get = gun.get('map/that');
-			const put = gun.put({ a: 1, b: 2, c: 3 }).key('map/that');
-			get.map((value, key) => {
-				if (value === 1) {
-					done.a = true;
-				}
-				if (value === 2) {
-					done.b = true;
-				}
-				if (value === 3) {
-					done.c = true;
-				}
-				if (done.a && done.b && done.c) {
-					if (done.done) {
-						return;
-					}
-					done();
-					done.done = 1;
-				}
-			});
 		});
 
 		it('put map before', (done) => {
 			const gun = Gun();
 			const get = gun.get('map/that/before');
-			get.map((value, key) => {
+			get.map((value) => {
 				if (value === 1) {
 					done.a = true;
 				}
@@ -8283,126 +4801,7 @@ describe('Gun', function () {
 					done.done = 1;
 				}
 			});
-			const put = get.put({ a: 1, b: 2, c: 3 });
-		});
-
-		it('get map map val', (done) => {
-			// Terje's bug
-			// we can test GUN locally.
-			const gun = Gun();
-			const passengers = gun.get('passengers/map').not((key) => {
-				gun
-					.put({
-						randombob: {
-							name: 'Bob',
-							location: { lat: '37.6159', lng: '-128.5' },
-							direction: '128.2'
-						}
-					})
-					.key(key);
-			}); // this is now a list of passengers that we will map over.
-			const ctx = { n: 0, d: 0, l: 0 };
-			passengers
-				.map()
-				.map()
-				.once((value, field) => {
-					if (field == 'name') {
-						expect(value).to.be(!ctx.n ? 'Bob' : 'Fred');
-						ctx.n++;
-					}
-					if (field == 'direction') {
-						expect(value).to.be(!ctx.d ? '128.2' : 'f128.2');
-						ctx.d++;
-					}
-					if (field == 'location') {
-						delete value._;
-						if (!ctx.l) {
-							expect(value).to.eql({ lat: '37.6159', lng: '-128.5' });
-						} else {
-							expect(value).to.eql({ lat: 'f37.6159', lng: 'f-128.5' });
-						}
-						ctx.l++;
-					}
-					if (ctx.n == 2 && ctx.d == 2 && ctx.l == 2) {
-						done();
-					}
-				});
-			setTimeout(() => {
-				passengers.put({
-					randomfred: {
-						name: 'Fred',
-						location: { lat: 'f37.6159', lng: 'f-128.5' },
-						direction: 'f128.2'
-					}
-				});
-			}, 400);
-		});
-
-		it('not before map deep after conflict', (done) => {
-			const gun = Gun();
-			const chain = gun.get('n/b/l/a/c').not((key) => {
-				console.log('not', key);
-				gun
-					.put({
-						a: {
-							x: 1,
-							y: 1
-						}
-					})
-					.key('n/b/l/a/c');
-			});
-			const check = { a: {}, b: {} };
-			let current = 'a';
-			chain
-				.map()
-				.map()
-				.once((value, key) => {
-					const seenHere = check[current];
-					seenHere[key] = value;
-					if (check.b && check.b.x && check.b.y) {
-						expect(check.a.x).to.be(1);
-						expect(check.a.y).to.be(1);
-						expect(check.b.x).to.be(1);
-						expect(check.b.y).to.be(1);
-						done();
-					}
-				});
-			setTimeout(() => {
-				current = 'b';
-				chain.put({ b: { x: 1, y: 1 } });
-			}, 400);
-		});
-
-		it('not before map deep after', (done) => {
-			const gun = Gun();
-			const chain = gun.get('n/b/l/a').not((key) => {
-				console.log('not', key);
-				gun
-					.put({
-						a: {
-							x: 1,
-							y: 1
-						}
-					})
-					.key('n/b/l/a');
-			});
-			const check = {};
-			chain
-				.map()
-				.map()
-				.once((value, key) => {
-					check[key] = value;
-					if (check.x && check.y && check.w && check.u) {
-						expect(check.x).to.be(1);
-						expect(check.y).to.be(1);
-						expect(check.w).to.be(1);
-						expect(check.u.deep).to.be(true);
-						done();
-					}
-				});
-			setTimeout(() => {
-				chain.put({ b: { w: 1, u: { deep: true } } });
-			}, 400);
+			get.put({ a: 1, b: 2, c: 3 });
 		});
 
 		it('before map after', (done) => {
@@ -8455,7 +4854,6 @@ describe('Gun', function () {
 		it('get map map map map', (done) => {
 			const gun = Gun();
 			const chain = gun.get('m/m/m/m');
-			console.log(' // TODO: BUG!!! If you make them have the same fields, they do not both iterate.');
 			chain.put({
 				a: {
 					b: {
@@ -8490,270 +4888,14 @@ describe('Gun', function () {
 				});
 		});
 
-		it('get users map path path any', (done) => {
-			const gun = Gun();
-			const check = {};
-			gun
-				.get('g/n/m/f')
-				.map()
-				.path('spouse')
-				.path('work')
-				.any(function (err, value, field) {
-					console.log('********', field, value, this);
-					check[value.name] = true;
-					if (check['ACME INC'] && check['GUN INC']) {
-						done();
-					}
-				});
-			gun.put({
-				_: { '#': 'g/n/m/f' },
-				alice: {
-					name: 'alice',
-					age: 24,
-					spouse: {
-						name: 'carl',
-						age: 25,
-						work: {
-							name: 'GUN INC'
-						}
-					},
-					bout: { huh: 1 }
-				},
-				bob: {
-					name: 'bob',
-					age: 26,
-					spouse: {
-						name: 'diana',
-						age: 27,
-						work: {
-							name: 'ACME INC'
-						}
-					}
-				}
-			});
-		});
-
-		it('get users map path path val after', (done) => {
-			const gun = Gun();
-			gun.put({
-				_: { '#': 'g/n/m/f/a' },
-				alice: {
-					name: 'alice',
-					age: 24,
-					spouse: {
-						name: 'carl',
-						age: 25,
-						work: {
-							name: 'GUN INC'
-						}
-					},
-					bout: { huh: 1 }
-				},
-				bob: {
-					name: 'bob',
-					age: 26,
-					spouse: {
-						name: 'diana',
-						age: 27,
-						work: {
-							name: 'ACME INC'
-						}
-					}
-				}
-			});
-			setTimeout(() => {
-				const check = {};
-				gun
-					.get('g/n/m/f/a')
-					.map()
-					.path('spouse')
-					.path('work')
-					.any(function (err, value, field) {
-						console.log('********', field, value, this);
-						check[value.name] = true;
-						if (check['ACME INC'] && check['GUN INC']) {
-							done();
-						}
-					});
-			}, 100);
-		});
-
-		it('get users map path path any later', (done) => {
-			const gun = Gun();
-			gun.get('g/n/m/f/l').map().path('spouse').path('work');
-			gun.put({
-				_: { '#': 'g/n/m/f/l' },
-				alice: {
-					name: 'alice',
-					age: 24,
-					spouse: {
-						name: 'carl',
-						age: 25,
-						work: {
-							name: 'GUN INC'
-						}
-					},
-					bout: { huh: 1 }
-				},
-				bob: {
-					name: 'bob',
-					age: 26,
-					spouse: {
-						name: 'diana',
-						age: 27,
-						work: {
-							name: 'ACME INC'
-						}
-					}
-				}
-			});
-			setTimeout(() => {
-				const work = {};
-				console.log('..........', gun);
-				return;
-				gun
-					.get('g/n/m/f')
-					.map()
-					.path('spouse')
-					.path('work')
-					.any(function (err, value, field) {
-						console.log('********', field, value, this);
-						return;
-						check[value.name] = true;
-						if (check['ACME INC'] && check['GUN INC']) {
-							done();
-						}
-					});
-			}, 100);
-		});
-
-		it('get graph node field ref', (done) => {
-			const gun = Gun();
-			gun.put({ data: { a: 1, b: 2 } }, null, 'g/n/f');
-			console.debug.i = 1;
-			console.log('-----------------');
-			gun
-				.get('g/n/f')
-				.path('data')
-				.path('a')
-				.any((err, value) => {
-					console.log(':D', value, err);
-					expect(value).to.be(1);
-					done();
-				});
-		});
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		return;
-		it('get map path val', (done) => {
-			// Terje's bug
-			const gun = Gun();
-			const ctx = { l: -1, d: 0 };
-			const passengers = gun.get('passengers/path').not(function (key) {
-				this.put({
-					randombob: {
-						name: 'Bob',
-						location: { lat: '37.6159', lng: '-128.5' },
-						direction: '128.2'
-					}
-				}).key(key);
-			});
-			passengers
-				.map()
-				.path('location.lng')
-				.once((value, field) => {
-					console.log('******', field, value);
-					expect(field).to.be('lng');
-					if (ctx.l) {
-						expect(value).to.be('-128.5');
-					} else {
-						expect(value).to.eql('f-128.5');
-					}
-					ctx.l++;
-					if (ctx.l) {
-						done();
-					}
-				});
-			setTimeout(() => {
-				console.debug.i = 1;
-				console.log('-------------------------------------');
-				passengers.put({
-					randomfred: {
-						name: 'Fred',
-						location: { lat: 'f37.6159', lng: 'f-128.5' },
-						direction: 'f128.2'
-					}
-				});
-			}, 300);
-		});
-
-		it('FILT ER FILTER', (done) => {
-			const freshGun = Gun();
-			const alice = gun.put({});
-			const bob = gun.put({ age: 19, name: 'bob' });
-
-			console.debug.i = 1;
-			console.log('~~~~~~~~~~~~~~~~~~~~~~~~~');
-			(window.ALICE = alice.filter()).path('spouse.name').on((value, key) => {
-				console.log('1', key, value);
-			});
-
-			alice.put({ age: 24, name: 'alice', spouse: { name: 'carl' } });
-			return;
-			bob.filter().on((value, key) => {
-				console.log('2', key, value);
-			});
-		});
-
-		it('map path before', (done) => {
-			const gun = Gun();
-			const chain = gun.put({ a: { x: 1 }, b: { x: 2 }, c: { x: 3 } });
-			let count = 0;
-			const mapped = chain
-				.map()
-				.path('x')
-				.on((value, key) => {
-					console.log('*********************', key, value);
-					if (++count === 3 && value === 3) {
-						done();
-					}
-				});
-		});
-
-		it('map path', (done) => {
+		it('map get', (done) => {
 			const gun = Gun();
 			const chain = gun.get('map/path/ing');
 			let count = 0;
-			const mapped = chain
+			chain
 				.map()
-				.path('x')
-				.on((value, key) => {
+				.get('x')
+				.on((value) => {
 					if (++count === 3 && value === 3) {
 						done();
 					}
@@ -8761,14 +4903,15 @@ describe('Gun', function () {
 			chain.put({ a: { x: 1 }, b: { x: 2 }, c: { x: 3 } });
 		});
 
-		it('map path path', (done) => {
+		it('map get get', (done) => {
 			const gun = Gun();
 			const chain = gun.get('map/path/path/ing');
 			let count = 0;
-			const mapped = chain
+			chain
 				.map()
-				.path('x.y')
-				.on((value, key) => {
+				.get('x')
+				.get('y')
+				.on((value) => {
 					if (++count === 3 && value === 3) {
 						done();
 					}
@@ -8776,445 +4919,13 @@ describe('Gun', function () {
 			chain.put({ a: { x: { y: 1 } }, b: { x: { y: 2 } }, c: { x: { y: 3 } } });
 		});
 
-		it('put path deep val -> path val', (done) => {
-			// Terje's bug
-			const gun = Gun();
-			gun
-				.put({ you: { have: { got: { to: { be: { kidding: 'me!' } } } } } })
-				.path('you.have.got.to.be')
-				.once(function (value, field) {
-					expect(value.kidding).to.be('me!');
-					this.path('kidding').once((value) => {
-						expect(value).to.be('me!');
-						done();
-					});
-				});
-		});
-
-		it('get set path put, map path val -> path val', (done) => {
-			// Terje's bug
-			const gun = Gun();
-			const ctx = { l: -1, d: 0 };
-			let passengers = gun;
-			passengers = passengers.put({ randombob: { name: 'Bob', direction: {} } });
-			passengers
-				.path('randombob.direction', (err, ok, field) => {})
-				.put({ lol: { just: 'kidding', dude: '!' } });
-			passengers
-				.map()
-				.path('direction.lol')
-				.once(function (value) {
-					this.path('just')
-						.once((value) => {
-							expect(value).to.be('kidding');
-						})
-						.back()
-						.path('dude')
-						.once((value) => {
-							expect(value).to.be('!');
-							done();
-						});
-				});
-		});
-
-		it('path rel should not slowdown', function (done) {
-			let many;
-			let diff;
-			let prev;
-			this.timeout(5000);
-			const gun = Gun().put({
-				history: {}
-			});
-			const max = 100;
-			const total = 20;
-			let largest = -1;
-			const gone = {};
-			let run = 0;
-			gun.path('history').map((entry, index) => {
-				// TODO: known bug: `entry` can be missing here.
-				++run;
-				const i = run + '';
-				expect(i).to.be(index + '');
-				expect(i).to.be(entry.x + '');
-				expect(i).to.be(entry.y + '');
-				expect(i).to.be(entry.direction + '');
-				expect(entry.axis).to.be.ok();
-				expect(entry.direction).to.be.ok();
-				if (run > total) {
-					if (done.c) {
-						return;
-					}
-					setTimeout(() => {
-						done();
-						done.c = true;
-					}, 20);
-				}
-				return;
-				gone[index] = diff;
-				diff = Gun.time.is() - (entry.time || prev);
-				largest = largest < diff ? diff : largest;
-				expect(diff > max).to.not.be.ok();
-			});
-
-			let turns = 0;
-			many = setInterval(() => {
-				if (turns > total || diff > max + 5) {
-					clearTimeout(many);
-					return;
-					expect(Gun.num.is(diff)).to.be.ok();
-					if (done.c) {
-						return;
-					}
-					done();
-					done.c = 1;
-					return;
-				}
-				prev = Gun.time.is();
-				turns += 1;
-				const entry = {
-					x: turns,
-					y: turns,
-					axis: 'y',
-					direction: turns,
-					time: prev
-				};
-				const put = {};
-				put[turns] = entry;
-				gun.put({ history: put });
-			}, 1);
-		});
-
-		it.skip('paths rel should not slowdown', function (done) {
-			let many;
-			let turns;
-			let diff;
-			let prev; // TODO: NEED TO ADD THIS NEW TEST!
-			this.timeout(5000);
-
-			const gun = Gun(gunOptions).put({
-				history: {}
-			});
-			const max = 100;
-			const total = 100;
-			let largest = -1;
-			const gone = {};
-			gun.path('history').map((entry, index) => {
-				// TODO: known bug: `entry` can be missing here.
-				gone[index] = diff;
-				diff = Gun.time.is() - (entry.time || prev);
-				largest = largest < diff ? diff : largest;
-				console.log('turn', turns, 'index', index, 'diff', diff, 'largest', largest);
-				expect(diff > max).to.not.be.ok();
-			});
-
-			turns = 0;
-			many = setInterval(() => {
-				if (turns > total || diff > max + 5) {
-					clearTimeout(many);
-					expect(Gun.num.is(diff)).to.be.ok();
-					if (done.c) {
-						return;
-					}
-					done();
-					done.c = 1;
-					return;
-				}
-				prev = Gun.time.is();
-				Gun.log.base = Gun.log.ref = Gun.log.fer = prev;
-				const entry = {
-					TURN: turns + 1,
-					x: 1,
-					y: 1,
-					axis: 'y',
-					direction: 1,
-					time: prev
-				};
-				gun.path(['history', (turns += 1)]).put(entry);
-			}, 1);
-		});
-
-		it('gun get on, later gun put key', (done) => {
-			const gun = Gun();
-
-			const keyC = gun.get('keyC').on((value) => {
-				expect(value.hello).to.be('world');
-				if (done.done) {
-					return;
-				}
-				done.done = true;
-				done();
-			});
-
-			setTimeout(() => {
-				gun.put({ hello: 'world' }).key('keyC');
-			}, 100);
-		});
-
-		it('gun get put, sub path put, original val', (done) => {
-			// bug from Jesse working on Trace //
-			const gun = Gun(gunOptions).get('players');
-
-			gun.put({
-				taken: true,
-				history: { 0: {}, 1: {} }
-			});
-
-			gun.path('history').put(null).back().path('taken').put(false);
-
-			// TODO: BUG! There is a variation of this, where we just do `.val` rather than `gun.val` and `.val` by itself (chained off of the sub-paths) doesn't even get called. :(
-			gun.on((players) => {
-				// this val is subscribed to the original put and therefore does not get any of the sub-path listeners, therefore it gets called EARLY with the original/old data rather than waiting for the sub-path data to "finish" and then get called.
-				expect(players.history).to.be(null);
-				expect(players.taken).to.be(false);
-				if (done.c) {
-					return;
-				}
-				done();
-				done.c = 1;
-			});
-		});
-
-		it('gun put recursive path slowdown', function (done) {
-			let gun2;
-			this.timeout(5000);
-			const gun = Gun();
-			gun.__.opt.wire.put = null;
-			function writeSerialized(amount, unused) {
-				const now = new Date().getTime();
-				let callback;
-				for (let i = 1; i <= amount; i++) {
-					if (i === amount) {
-						callback = function (err, ok) {
-							console.log(amount + 'ops: ' + (new Date().getTime() - now) / 1000 + 's');
-						};
-					}
-					Gun.ify({
-						deeply: {
-							nested: i
-						}
-					})(callback);
-				}
-				return new Date().getTime() - now;
-			}
-			writeSerialized(1000, true);
-
-			gun2 = Gun();
-			gun2.__.opt.wire.put = null;
-			function writeWithApi(amount, isLast) {
-				const now = new Date().getTime();
-				let callback;
-				for (let i = 1; i <= amount; i++) {
-					if (i === amount) {
-						callback = function () {
-							console.log(amount + ' API ops: ' + (new Date().getTime() - now) / 1000 + 's');
-							if (isLast) {
-								done();
-							}
-						};
-					}
-					gun2.put(
-						{
-							deeply: {
-								nested: i
-							}
-						},
-						callback
-					);
-				}
-				return new Date().getTime() - now;
-			}
-			Gun.log.start = Gun.time.is();
-			writeWithApi(1);
-			// TODO: BUG! Interesting! If you add another 0 it causes a stack overflow! If I make Gun.time.now() not recurse then it runs but takes 4x as long. Even on the 10k ops there seems to be about a 4x overhead with the API versus raw serializer.
-			writeWithApi(1000);
-			writeWithApi(1, true);
-		});
-
-		it('choke time.now by using a while loop', () => {
-			let i = 10; // 100000 operations overflow the stack.
-			while (--i) {
-				Gun.time.now();
-			}
-		});
-		it('gun get empty set, path not -> this put', (done) => {
-			// Issue #99 #101, bug in survey and trace game.
-			const test = { c: 0 };
-			const gun = Gun();
-			const game = gun.get('some/not/yet/set/put/thing').not((key) => {
-				gun.put({ alias: {} }).key(key);
-			});
-			const playerChain = game.path('alias').on(function (value) {
-				if (!done.put) {
-					return;
-				}
-				expect(value).to.not.be(undefined);
-				expect(value.a).to.be('b');
-				const soul = Gun.node.soul(value);
-				const self = this;
-				if (done.c) {
-					return;
-				}
-				done();
-				done.c = 1;
-			});
-			setTimeout(() => {
-				done.put = true;
-				playerChain.put({ a: 'b' });
-			}, 100);
-		});
-
-		it('gun get empty set path empty later path put multi', (done) => {
-			let path; // Issue #99 #101, bug in survey and trace game.
-			done.c = 0;
-			const gun = Gun();
-			const data = gun.get('some/not/yet/set/put/thing/2');
-			path = data.path('sub');
-			function putLater(value, delay, isLast) {
-				setTimeout(() => {
-					path.put(value, (err, ok) => {
-						expect(err).to.not.be.ok();
-						done.c++;
-						if (isLast && done.c >= 3) {
-							done();
-						}
-					});
-				}, delay || 10);
-			}
-			putLater({ on: 'bus', not: 'transparent' });
-			putLater({ on: null, not: 'torrent' }, 200);
-			putLater({ on: 'sub', not: 'parent' }, 250, true);
-		});
-
-		it('ToDo', (done) => {
-			// Simulate ToDo app!
-			const gun = Gun().get('example/todo/data');
-			gun.on((value) => {
-				if (done.done) {
-					return;
-				}
-				if (done.clear) {
-					done.done = true;
-					expect(value[done.id]).to.not.be.ok();
-					return done();
-				}
-				delete value._;
-				Gun.obj.map(value, (value, field) => {
-					return (done.id = field);
-				});
-				expect(value[done.id]).to.be('groceries');
-			});
-			setTimeout(() => {
-				// form submit
-				gun.path('random1').put('groceries');
-				setTimeout(() => {
-					// clear off element
-					done.clear = true;
-					gun.path(done.id).put(null);
-				}, 100);
-			}, 200);
-		});
-
-		it('gun put null path on put sub object', (done) => {
-			// consensus4's bug
-			done.c = 1;
-			const gun = Gun();
-			const game = gun.put({ board: null, teamA: null, teamB: null, turn: null }).key('the/game');
-			game.path('board').on((board, field) => {
-				expect(field).to.be('board');
-				if (done.c === 1) {
-					expect(board).to.not.be.ok();
-				}
-				if (done.c === 2) {
-					if (!board[11] || !board[22] || !board[33]) {
-						return;
-					}
-					done.c++;
-					delete board._;
-					expect(board).to.be.eql({ 11: ' ', 22: ' ', 33: 'A' });
-					done();
-				}
-			});
-			setTimeout(() => {
-				done.c++;
-				game.put({ board: { 11: ' ', 22: ' ', 33: 'A' } });
-			}, 100);
-		});
-
-		it('get init put map -> put, foreach gun path map', (done) => {
-			let playerChain; // replicate Jesse's Trace game bug
-			done.c = 0;
-			const gun = Gun(gunOptions)
-				.opt({ init: true })
-				.get('players')
-				.init()
-				.put(
-					{
-						0: {
-							num: 0
-						},
-						1: {
-							num: 1
-						},
-						2: {
-							num: 2
-						},
-						3: {
-							num: 3
-						}
-					},
-					(err, ok) => {
-						expect(done.c++).to.be(0);
-					}
-				)
-				.once((player) => {
-					done.p = Gun.node.soul(player);
-					done.m = Gun.val.link.is(player[0]);
-					expect(Gun.val.link.is(player[0])).to.be.ok();
-					expect(Gun.val.link.is(player[1])).to.be.ok();
-					expect(Gun.val.link.is(player[2])).to.be.ok();
-					expect(Gun.val.link.is(player[3])).to.be.ok();
-				});
-
-			const players = [];
-			gun.map(function (player, number) {
-				players[number] = player;
-				players[number].history = [];
-				if (!player.taken && !playerChain) {
-					this.put(
-						{
-							taken: true,
-							history: {
-								0: { x: 1, y: 2 }
-							}
-						},
-						(err, ok) => {}
-					);
-					playerChain = number;
-				}
-			});
-
-			Gun.list.map([0, 1, 2, 3], (player, number) => {
-				number = number - 1;
-				gun.path(number + '.history').map((entry, logNum) => {
-					done.c++;
-					players[number].history[logNum] = entry;
-					expect(entry.x).to.be(1);
-					expect(entry.y).to.be(2);
-					setTimeout(() => {
-						expect(done.c).to.be(2);
-						done();
-					}, 100);
-				});
-			});
-		});
-
-		it('gun get path empty val', (done) => {
+		it('gun get get empty val', (done) => {
 			// flip flop bug
 			done.c = 0;
 
-			const gun = Gun(gunOptions);
+			const gun = Gun();
 			const game = gun.get('game1/players');
-			const playerChain = game.path('player1').once((value) => {
+			const playerChain = game.get('player1').once((value) => {
 				if (!done.c) {
 					done.fail = true;
 				}
@@ -9231,12 +4942,12 @@ describe('Gun', function () {
 			}, 10);
 		});
 
-		it('gun get path empty on', (done) => {
+		it('gun get get empty on', (done) => {
 			done.c = 0;
 
-			const gun = Gun(gunOptions);
+			const gun = Gun();
 			const game = gun.get('game2/players');
-			const playerChain = game.path('player2').on((value) => {
+			const playerChain = game.get('player2').on((value) => {
 				if (!done.c) {
 					done.fail = true;
 				}
@@ -9246,7 +4957,6 @@ describe('Gun', function () {
 				if (done.done || !value.x || !value.y) {
 					return;
 				}
-				// TODO: although it would be nice if we could minimize the amount of duplications. (may not happen to after 1.0.0)
 				expect(value.x).to.be(1);
 				expect(value.y).to.be(1);
 				done.done = true;
@@ -9259,266 +4969,23 @@ describe('Gun', function () {
 			}, 10);
 		});
 
-		it('gun get path empty not', (done) => {
-			let undef;
-			const gun = Gun(gunOptions).opt({ init: true });
-			const game = gun.get('game3/players').init();
-			const playerChain = game.path('player3').not((field) => {
-				expect(field).to.be('player3');
-				done();
-			});
-		});
-
-		it('gun get path empty init', (done) => {
-			let undef;
-			const gun = Gun(gunOptions).opt({ init: true });
-			const game = gun.get('game4/players').init();
-			const playerChain = game
-				.path('player4')
-				.init()
-				.path('alias')
-				.init()
-				.put({ oh: 'awesome' })
-				.once((value, field) => {
-					expect(value.oh).to.be('awesome');
-					expect(field).to.be('alias');
-					done();
-				});
-		});
-
-		it('no invalid graph', (done) => {
-			const gun = Gun({
-				wire: {
-					put: function (graph) {
-						expect(Gun.is.graph(graph)).to.be.ok();
-						if (done.c) {
-							return;
-						}
-						if (done.on) {
-							done();
-							done.c = 1;
-						}
-					}
-				}
-			}).get('example/todo/data/graph');
-			gun.on((value) => {
-				done.on = true;
-			});
-			setTimeout(() => {
-				gun.path(Gun.text.random()).put('hoorah');
-			}, 100);
-		});
-
-		it('no undefined field', (done) => {
-			const gun = Gun();
-			const chat = gun.get('example/chat/data/graph/field').not((key) => {
-				gun.put({ 1: { who: 'Welcome', what: 'to the chat app!', when: 1 } }).key(key);
-			});
-			chat.map().once((value, field) => {
-				expect(field).to.be.ok();
-				expect(value.who).to.be.ok();
-				expect(value.when).to.be.ok();
-				expect(value.what).to.be.ok();
-				if (done.c >= 2) {
-					return;
-				}
-				if (done.c === 1) {
-					done();
-				}
-				done.c = done.c || 0;
-				done.c += 1;
-			});
-			setTimeout(() => {
-				const msg = {};
-				msg.when = Gun.time.is();
-				msg.what = 'lol!';
-				msg.who = 'Alice';
-				chat.path(msg.when + '_' + Gun.text.random(4)).put(msg);
-			}, 100);
-		});
-		it('simulate chat app', (done) => {
-			const server = Gun();
-			const gunOptions = {
-				wire: {
-					put: function (graph, callback) {
-						Gun.union(server, graph);
-						callback(null);
-					},
-					get: function (lex, callback) {
-						setTimeout(() => {
-							const soul = lex['#'];
-							const graph = server.__.graph;
-							if (!graph[soul]) {
-								callback(null);
-								callback(null, {});
-								return;
-							}
-							const node = graph[soul];
-							callback(null, node);
-							callback(null, Gun.is.node.ify({}, soul));
-							callback(null, {});
-						}, 5);
-					}
-				}
-			};
-			const gun = Gun(gunOptions);
-			const chat = gun.get('example/chat/data/graph/field').not((key) => {
-				gun.put({ 1: { who: 'Welcome', what: 'to the chat app!', when: 1 } }).key(key);
-			});
-			chat.map().once((value, field) => {
-				expect(field).to.be.ok();
-				expect(value.who).to.be.ok();
-				expect(value.when).to.be.ok();
-				expect(value.what).to.be.ok();
-			});
-			setTimeout(() => {
-				const gun2 = Gun(gunOptions);
-				const chat2 = gun2.get('example/chat/data/graph/field').not((key) => {
-					gun2.put({ 1: { who: 'Welcome', what: 'to the chat app!', when: 1 } }).key(key);
-				});
-				chat2.map().once((value, field) => {
-					expect(field).to.be.ok();
-					expect(value.who).to.be.ok();
-					expect(value.when).to.be.ok();
-					expect(value.what).to.be.ok();
-					done();
-				});
-			}, 100);
-		});
-
-		it.skip('gun path via gun path', (done) => {
-			// TODO: Future feature?
-			const gun = Gun();
-			const book = gun.put({ name: 'Potato Cooking' });
-			const author = gun.put({ name: 'Bob Bobson' });
-			author.path(book.path('name')).put(book);
-		});
-
-		it('gun set', (done) => {
-			const gun = Gun();
-			const users = gun.get('users/s');
-			const alice = gun.put({ name: 'alice', birth: Math.random() }).key('person/alice');
-			const bob = gun.put({ name: 'bob', birth: Math.random() }).key('person/bob');
-			const carl = gun.put({ name: 'carl', birth: Math.random() }).key('person/carl');
-			const dave = gun.put({ name: 'dave', birth: Math.random() }).key('person/dave');
-
-			// Test set with new object
-			const alan = users.set({ name: 'alan', birth: Math.random() }).key('person/alan');
-			alan.once((alan) => {
-				// Test set with node
-				dave.path('friends').set(alan);
-			});
-
-			users.set(alice);
-			users.set(bob);
-			users.set(carl);
-			users.set(dave);
-
-			alice.path('friends').set(bob).back().set(carl);
-			bob.path('friends').set(alice);
-			dave.path('friends').set(alice).back().set(carl);
-
-			const team = gun.get('team/lions').put({ name: 'Lions' });
-			team.path('members').set(alice);
-			team.path('members').set(bob);
-			team.path('members').set(alan); // Test set with set
-
-			alice.path('team').put(team);
-			bob.path('team').put(team);
-
-			dave
-				.path('friends')
-				.map()
-				.path('team.members')
-				.map()
-				.once((member) => {
-					if (member.name === 'alice') {
-						done.alice = true;
-					} else if (member.name === 'bob') {
-						done.bob = true;
-					} else if (member.name === 'alan') {
-						done.alan = true;
-					} else {
-						expect(member).to.not.be.ok();
-					}
-					if (done.alice && done.bob && done.alan) {
-						setTimeout(() => {
-							done();
-						}, 10);
-					}
-				});
-		});
-
-		it('get context', (done) => {
-			// TODO: this randomly caused errors, reason unknown.
-			const gun = Gun();
-			const ref = gun.get('ctx/lol').get('ctx/foo').put({ hello: 'world' });
-			gun.get('ctx/lol').once((implicit) => {
-				done.fail = true;
-				expect(implicit).to.not.be.ok();
-			});
-			gun.get('ctx/lol').not(() => {
-				done.please = true;
-			});
-			gun.get('ctx/foo').once((data) => {
-				expect(data.hello).to.be('world');
-				expect(done.fail).to.not.be.ok();
-				expect(done.please).to.be.ok();
-				done();
-			});
-		});
-
-		it.skip('chaining val', (done) => {
-			// Not implemented yet!
-			const gun = Gun();
-			gun.get('users/cv').set(gun.put({ name: 'alice' }));
-			gun.get('users/cv').set(gun.put({ name: 'bob' }));
-			gun
-				.get('users/cv')
-				.once()
-				.map((person) => {
-					if (person.name === 'alice') {
-						done.alice = true;
-					}
-					if (person.name === 'bob') {
-						done.bob = true;
-					}
-					if (person.name === 'carl') {
-						done.carl = true;
-					}
-				});
-			gun.get('users/cv').set(gun.put({ name: 'carl' }));
-			setTimeout(() => {
-				console.log('wha?', done.alice, done.bob, done.carl);
-				expect(done.alice).to.be.ok();
-				expect(done.bob).to.be.ok();
-				expect(done.carl).to.not.be.ok();
-				done();
-			}, 10);
-		});
-
-		it.skip('Deep async change not updating', (done) => {
-			// Issue #167 TODO: NEEDS TO BE ADDED TO 0.5 BRANCH!
-			// object nested three layers deep
-			// must be at least three layers
+		it('Deep async change should update', (done) => {
+			// Issue #167: the listener once missed updates to objects nested three or more layers deep.
 			const obj = { 1: { 2: { data: false } } };
 
-			// define gun and place the deep object
-			gun = Gun().get('deep change').put(obj);
+			const gun = Gun().get('deep change').put(obj);
 
-			// listen for changes
-			Gun.log.debug = 1;
-			console.log('------------------');
-			gun.path('1.2.data').on((data) => {
-				console.log('??????', data);
-				if (data) {
-					// gun will never receive the "true" update
-					done();
-				}
-			});
+			gun
+				.get('1')
+				.get('2')
+				.get('data')
+				.on((data) => {
+					if (data) {
+						done();
+					}
+				});
 
-			// asynchronously set data
-			// synchronous deviations will succeed
+			// Synchronous changes always worked, so change the data later.
 			setTimeout(() => {
 				obj[1][2].data = true;
 				gun.put(obj);
@@ -9528,7 +4995,7 @@ describe('Gun', function () {
 		it('should allow more than 2 items depthwise', (done) => {
 			// Issue #186
 			const gun = Gun();
-			const list = gun.get('list');
+			const list = gun.get('linked/list');
 			// create a list two layers deep
 			list.put({
 				depth: 1,
@@ -9538,138 +5005,243 @@ describe('Gun', function () {
 			});
 
 			// append a third item
-			list.path('next').put({
-				to: {
+			list.get('next').put({
+				next: {
 					depth: 3
 				}
 			});
 			setTimeout(() => {
 				// try to read the third item
-				list.path('next.to').once(() => {
-					// TODO: BUG! If this is 'next.next' as with the data, then it fails.
-					done();
-				});
+				list
+					.get('next')
+					.get('next')
+					.once((data) => {
+						expect(data.depth).to.be(3);
+						done();
+					});
 			}, 100);
 		});
 
-		it('Batch put status update not save', (done) => {
-			// TODO: ADD TO 0.5 BRANCH. Stefdv's bug.
-			const obj = {
-				a: 1,
-				b: 2,
-				c: 3,
-				d: 4,
-				e: 5,
-				f: 6,
-				g: 7,
-				h: 8,
-				i: 9,
-				j: 10,
-				k: 11,
-				l: 12,
-				m: 13,
-				n: 14,
-				o: 15,
-				p: 16,
-				q: 17,
-				r: 18,
-				s: 19,
-				t: 20
-			};
-
-			const bsmi = {
-				group1: {
-					item1: {
-						10: Gun.obj.copy(obj)
+		it('refuses values that are not plain data', (done) => {
+			const invalid = { number: NaN, date: new Date(), regex: /regex/i };
+			const names = Object.keys(invalid);
+			let refused = 0;
+			names.forEach((name) => {
+				gun.get('put/invalid/' + name).put({ value: invalid[name] }, (ack) => {
+					expect(ack.err).to.be.ok();
+					if (++refused === names.length) {
+						doneIfIdle(done, gun);
 					}
-				}
-			};
-
-			const gun = Gun();
-			const BSMI = gun.get('bsmi').put(bsmi);
-
-			// path is <group><itemId><powerRail>
-			//BSMI  is a set  holding all items
-			const allPaths = ['group1.item1.10'];
-			allPaths.forEach((path) => {
-				BSMI.path(path).put({ status: false });
-			});
-			setTimeout(() => {
-				BSMI.path(allPaths[0]).once((item, key, msg) => {
-					expect(item.a).to.be(1);
-					expect(item.b).to.be(2);
-					expect(item.c).to.be(3);
-					expect(item.d).to.be(4);
-					expect(item.e).to.be(5);
-					expect(item.f).to.be(6);
-					expect(item.g).to.be(7);
-					expect(item.h).to.be(8);
-					expect(item.i).to.be(9);
-					expect(item.j).to.be(10);
-					expect(item.k).to.be(11);
-					expect(item.l).to.be(12);
-					expect(item.m).to.be(13);
-					expect(item.n).to.be(14);
-					expect(item.o).to.be(15);
-					expect(item.p).to.be(16);
-					expect(item.q).to.be(17);
-					expect(item.r).to.be(18);
-					expect(item.s).to.be(19);
-					expect(item.t).to.be(20);
-					expect(item.status).to.be(false);
-					done();
 				});
-			}, 100);
+			});
 		});
 
-		it("Don't put on parents", (done) => {
-			// TODO: ADD TO 0.5 BRANCH! // Another Stefdv find.
-			const test = gun.get('test');
-			test.path('try.this.at.lvl4').put({ msg: 'hoi' });
-			test.once((node, key) => {
-				delete node._;
-				expect(Gun.obj.empty(node, 'try')).to.be.ok();
-				node = Gun.obj.copy(gun.__.graph[Gun.val.link.is(node.try)]);
-
-				delete node._;
-				expect(Gun.obj.empty(node, 'this')).to.be.ok();
-				node = Gun.obj.copy(gun.__.graph[Gun.val.link.is(node.this)]);
-
-				delete node._;
-				expect(Gun.obj.empty(node, 'at')).to.be.ok();
-				node = Gun.obj.copy(gun.__.graph[Gun.val.link.is(node.at)]);
-
-				delete node._;
-				expect(Gun.obj.empty(node, 'lvl4')).to.be.ok();
-				node = Gun.obj.copy(gun.__.graph[Gun.val.link.is(node.lvl4)]);
-
-				delete node._;
-				expect(Gun.obj.empty(node, 'msg')).to.be.ok();
-				expect(node.msg).to.be('hoi');
+		it('refuses a primitive at the root', (done) => {
+			gun.put('hello', (ack) => {
+				expect(ack.err).to.be.ok();
 				done();
 			});
 		});
 
-		it('Deep not fails to fire', (done) => {
-			// @d3x0r's bug!
-			const gun = Gun().get('org.d3x0r.voxelarium.local.' + Gun.text.random());
-
-			const player = gun.path('player');
-
-			player
-				.path('id')
-				.not(() => {
-					done.not = true;
-					const id = 'fluffy';
-					const world = 0;
-					player.path('id').put(id);
-					player.path('world_id').put(world);
-				})
-				.once((data) => {
-					expect(done.not).to.be.ok();
-					expect(data).to.be('fluffy');
-					done();
+		it('put deep get primitive', (done) => {
+			gun
+				.get('put/deep/primitive')
+				.put({ foo: { bar: { lol: true } } })
+				.get('foo')
+				.get('bar')
+				.get('lol')
+				.once((value) => {
+					expect(value).to.be(true);
+					doneIfIdle(done, gun);
 				});
+		});
+
+		it('put deep get node', (done) => {
+			gun
+				.get('put/deep/node')
+				.put({ foo: { bar: { lol: { ok: true } } } })
+				.get('foo')
+				.get('bar')
+				.get('lol')
+				.once((value) => {
+					expect(value.ok).to.be(true);
+					doneIfIdle(done, gun);
+				});
+		});
+
+		it('replace a node with null', (done) => {
+			const last = gun
+				.get('put/node/null')
+				.put({ last: { some: 'object' } })
+				.get('last');
+			last.once((value, field) => {
+				expect(field).to.be('last');
+				expect(value.some).to.be('object');
+				last.put(null);
+				last.once((value) => {
+					expect(value).to.be(null);
+					doneIfIdle(done, gun);
+				});
+			});
+		});
+
+		it('listener sees a node change into a primitive', (done) => {
+			const ref = gun.get('put/node/primitive').put({ foo: { bar: 'lol' } });
+			ref.get('foo').on((value) => {
+				if (!done.replaced) {
+					expect(value.bar).to.be('lol');
+					done.replaced = true;
+					setTimeout(() => {
+						ref.put({ foo: 'hi' });
+					}, 10);
+					return;
+				}
+				expect(value).to.be('hi');
+				if (done.c) {
+					return;
+				}
+				done.c = 1;
+				doneIfIdle(done, gun);
+			});
+		});
+
+		it('put circular deep', (done) => {
+			const mark = { age: 23, name: 'Mark Nadal' };
+			const timber = { age: 24, name: 'Timber Nadal' };
+			const cat = { age: 3, name: 'Hobbes' };
+			mark.boss = timber;
+			timber.husband = mark;
+			mark.pet = cat;
+			timber.pet = cat;
+			cat.owner = mark;
+			cat.master = timber;
+
+			const person = gun.get('circular/mark').put(mark);
+			person
+				.get('boss')
+				.get('pet')
+				.get('name')
+				.once((name) => {
+					expect(name).to.be('Hobbes');
+					person
+						.get('pet')
+						.get('master')
+						.once((value) => {
+							expect(value.name).to.be('Timber Nadal');
+							expect(value.age).to.be(24);
+							expect(typeof Gun.valid(value.pet)).to.be('string');
+							doneIfIdle(done, gun);
+						});
+				});
+		});
+
+		it('partial update keeps the other fields', (done) => {
+			const item = gun
+				.get('partial/update')
+				.put({ group1: { item1: { a: 1, b: 2 } } })
+				.get('group1')
+				.get('item1');
+			item.put({ status: false });
+			setTimeout(() => {
+				item.once((data) => {
+					expect(data.a).to.be(1);
+					expect(data.b).to.be(2);
+					expect(data.status).to.be(false);
+					doneIfIdle(done, gun);
+				});
+			}, 100);
+		});
+
+		it('deep put writes only links on the parents', (done) => {
+			gun.get('parents').get('try').get('this').get('at').get('lvl4').put({ msg: 'hoi' });
+			gun.get('parents').once(() => {
+				const graph = gun._.graph;
+				['parents', 'parents/try', 'parents/try/this', 'parents/try/this/at'].forEach((soul, i) => {
+					const field = ['try', 'this', 'at', 'lvl4'][i];
+					expect(Object.keys(graph[soul]).sort()).to.eql(['_', field].sort());
+					expect(graph[soul][field]).to.eql({ '#': soul + '/' + field });
+				});
+				expect(graph['parents/try/this/at/lvl4'].msg).to.be('hoi');
+				doneIfIdle(done, gun);
+			});
+		});
+
+		it('todo list: add and remove an item', (done) => {
+			const todo = Gun().get('example/todo/data');
+			todo.on((value) => {
+				if (done.clear) {
+					if (done.c || value.random1 !== null) {
+						return;
+					}
+					done.c = 1;
+					doneIfIdle(done, todo);
+					return;
+				}
+				expect(value.random1).to.be('groceries');
+			});
+			setTimeout(() => {
+				todo.get('random1').put('groceries');
+				setTimeout(() => {
+					done.clear = true;
+					todo.get('random1').put(null);
+				}, 100);
+			}, 200);
+		});
+
+		it('gun set', (done) => {
+			const gun = Gun();
+			const person = function (name) {
+				return gun.get('person/' + name).put({ name });
+			};
+			const alice = person('alice');
+			const bob = person('bob');
+			const carl = person('carl');
+			const dave = person('dave');
+			const alan = gun.get('users/s').set({ name: 'alan' }); // set with a new object
+
+			dave.get('friends').set(alice);
+			dave.get('friends').set(carl);
+
+			const team = gun.get('team/lions').put({ name: 'Lions' });
+			team.get('members').set(alice);
+			team.get('members').set(bob);
+			team.get('members').set(alan); // set with the result of a set
+			alice.get('team').put(team);
+
+			const seen = {};
+			dave
+				.get('friends')
+				.map()
+				.get('team')
+				.get('members')
+				.map()
+				.once((member) => {
+					expect(['alice', 'bob', 'alan']).to.contain(member.name);
+					seen[member.name] = true;
+					if (seen.alice && seen.bob && seen.alan && !done.c) {
+						done.c = 1;
+						doneIfIdle(done, gun);
+					}
+				});
+		});
+
+		it('map once sees every message', (done) => {
+			const chat = Gun().get('example/chat/data');
+			const total = 5;
+			for (let i = 1; i <= total; i++) {
+				chat.put({ ['random' + i]: { who: 'mark', what: 'message ' + i, when: i } });
+			}
+			const seen = {};
+			setTimeout(() => {
+				chat.map().once((msg) => {
+					expect(msg.what).to.be('message ' + msg.when);
+					seen[msg.when] = true;
+					if (Object.keys(seen).length === total && !done.c) {
+						done.c = 1;
+						doneIfIdle(done, chat);
+					}
+				});
+			}, 100);
 		});
 	});
 
@@ -9741,268 +5313,34 @@ describe('Gun', function () {
 				}
 			})();
 		});
-		it('err', function (done) {
-			let localStorage;
+		it('acks a very large value', function (done) {
+			// The value does not fit into localStorage; the callback must still run, with or without an error.
 			this.timeout(9000);
-			localStorage = localStorage || { clear: function () {} };
-			localStorage.clear();
-			const gun = Gun();
-			const text = String.random(1024 * 1024 * 6);
-			gun.put({ i: text }, (ack) => {
-				const err = ack.err;
-				const ok = ack.ok;
-				if (done.c) {
-					return;
-				}
-				if (!err) {
-					return done();
-				}
-				const text =
-					'If you are seeing this message, it means the localStorage error was caught successfully rather than it crashing and stopping replication to peers. Also, the error is now reported back to you via the put callback. Here it is!';
-				localStorage.clear();
-				done();
-				done.c = 1;
-			});
+			Gun()
+				.get('lSerr')
+				.put({ i: String.random(1024 * 1024 * 6) }, () => {
+					if (done.c) {
+						return;
+					}
+					done.c = 1;
+					done();
+				});
 		});
-		it('ack', function (done) {
-			let localStorage;
+		it('acks many values', function (done) {
 			this.timeout(9000);
-			localStorage = localStorage || { clear: function () {} };
-			localStorage.clear();
-			const gun = Gun();
-			let i = 999;
 			const obj = {};
-			while (--i) {
+			for (let i = 1; i < 999; i++) {
 				obj[i] = String.random(99);
 			}
-			gun.get('lSack').put(obj, (ack) => {
-				done();
-				done.c = 1;
-			});
-		});
-	});
-
-	describe('Streams', () => {
-		let ctx;
-		console.log('TODO: BUG! Upgrade UNION tests to new internal API!');
-		return;
-		const gun = Gun();
-		const openGun = function () {
-			return Gun({ wire: { get: ctx.get } });
-		};
-		ctx = { gen: 9, extra: 100, network: 2 };
-
-		it('prep hook', function (done) {
-			let ref;
-			this.timeout(ctx.gen * ctx.extra);
-			const peer = Gun();
-			ctx.get = function (key, callback) {
-				let count = 0;
-				callback = callback || function () {};
-				key = key['#'];
-				if (key !== 'big') {
-					return callback(null);
-				}
-				setTimeout(function badNetwork() {
-					count += 1;
-					const soul = Gun.node.soul(ref);
-					const graph = {};
-					const data = { _: { '#': soul, '>': {} } };
-					if (!ref['f' + count]) {
-						callback(null, data);
-						return callback(null, {});
-					}
-					data._[Gun._.state]['f' + count] = ref._[Gun._.state]['f' + count];
-					data['f' + count] = ref['f' + count];
-					callback(null, data);
-					setTimeout(badNetwork, ctx.network);
-				}, ctx.network);
-			};
-			ctx.get.fake = {};
-			for (let i = 1; i < ctx.gen + 1; i++) {
-				ctx.get.fake['f' + i] = i;
-				ctx.length = i;
-			}
-			ctx.get.fake = Gun.is.node.ify(ctx.get.fake, 'big');
-			const big = peer.put(ctx.get.fake).once((value) => {
-				ref = value;
-				ctx.get({ '#': 'big' }, (err, graph) => {
-					if (Gun.obj.empty(graph)) {
-						done();
-					}
-				});
-				gun.opt({ wire: { get: ctx.get } });
-			});
-		});
-
-		it('map chain', (done) => {
-			const set = gun.put({ a: { here: 'you' }, b: { go: 'dear' }, c: { sir: '!' } });
-			set.map().once((value, field) => {
-				if (value.here) {
-					done.a = value.here;
-					expect(value.here).to.be('you');
-				}
-				if (value.go) {
-					done.b = value.go;
-					expect(value.go).to.be('dear');
-				}
-				if (value.sir) {
-					done.c = value.sir;
-					expect(value.sir).to.be('!');
-				}
-				if (done.a && done.b && done.c) {
-					done();
-				}
-			});
-		});
-
-		it('map chain path', (done) => {
-			const set = gun.put({
-				a: { name: 'Mark', pet: { coat: 'tabby', name: 'Hobbes' } },
-				b: { name: 'Alice', pet: { coat: 'calico', name: 'Cali' } },
-				c: { name: 'Bob', pet: { coat: 'tux', name: 'Casper' } }
-			});
-			set
-				.map()
-				.path('pet')
-				.once((value, field) => {
-					if (value.name === 'Hobbes') {
-						done.hobbes = value.name;
-						expect(value.name).to.be('Hobbes');
-						expect(value.coat).to.be('tabby');
-					}
-					if (value.name === 'Cali') {
-						done.cali = value.name;
-						expect(value.name).to.be('Cali');
-						expect(value.coat).to.be('calico');
-					}
-					if (value.name === 'Casper') {
-						done.casper = value.name;
-						expect(value.name).to.be('Casper');
-						expect(value.coat).to.be('tux');
-					}
-					if (done.hobbes && done.cali && done.casper) {
-						done();
-					}
-				});
-		});
-
-		it('get big on', function (done) {
-			this.timeout(ctx.gen * ctx.extra);
-			const test = { c: 0, last: 0 };
-			openGun()
-				.get('big')
-				.on((value) => {
-					if (test.done) {
-						return console.log('hey yo! you got duplication on your ons!');
-					}
-					delete value._;
-					if (value['f' + (test.last + 1)]) {
-						test.c += 1;
-						test.last += 1;
-					}
-					const obj = {};
-					for (let i = 1; i < test.c + 1; i++) {
-						obj['f' + i] = i;
-					}
-					expect(value).to.eql(obj);
-					if (test.c === ctx.length) {
-						test.done = true;
-						done();
-					}
-				});
-		});
-
-		it('get big on delta', function (done) {
-			this.timeout(ctx.gen * ctx.extra);
-			const test = { c: 0, seen: {} };
-			openGun()
-				.get('big')
-				.on((value) => {
-					delete value._;
-					if (test.seen['f' + test.c]) {
+			Gun()
+				.get('lSack')
+				.put(obj, () => {
+					if (done.c) {
 						return;
 					}
-					test.seen['f' + test.c] = true;
-					test.c += 1;
-					const obj = {};
-					obj['f' + test.c] = test.c;
-					expect(value).to.eql(obj);
-					if (test.c === ctx.length) {
-						done();
-					}
-				}, true);
-		});
-
-		it('get val', function (done) {
-			this.timeout(ctx.gen * ctx.extra);
-			openGun()
-				.get('big')
-				.once((value) => {
-					delete value._;
-					expect(value.f1).to.be(1);
-					expect(value['f' + ctx.length]).to.be(ctx.length);
-					const raw = Gun.obj.copy(ctx.get.fake);
-					delete raw._;
-					expect(value).to.be.eql(raw);
-					Gun.log.debug = 0;
+					done.c = 1;
 					done();
 				});
-		});
-
-		it('get big map val', function (done) {
-			this.timeout(ctx.gen * ctx.extra);
-			const test = { c: 0, seen: {} };
-			openGun()
-				.get('big')
-				.map()
-				.once((value, field) => {
-					if (test.seen[field]) {
-						return;
-					}
-					test.seen[field] = true;
-					delete value._;
-					expect(field).to.be('f' + (test.c += 1));
-					expect(value).to.be(test.c);
-					if (test.c === ctx.length) {
-						done();
-					}
-				});
-		});
-
-		it('val emits all data', (done) => {
-			// bug in chat app
-			const chat = Gun()
-				.get('example/chat/data')
-				.not(function () {
-					this.put({ 1: { who: 'Welcome', what: 'to the chat app!', when: 0 } }).key('example/chat/data');
-				});
-			chat.put({ random1: { who: 'mark', what: '1', when: 1 } });
-			chat.put({ random2: { who: 'mark', what: '2', when: 2 } });
-			chat.put({ random3: { who: 'mark', what: '3', when: 3 } });
-			chat.put({ random4: { who: 'mark', what: '4', when: 4 } });
-			chat.put({ random5: { who: 'mark', what: '5', when: 5 } });
-			const seen = { 1: false, 2: false, 3: false, 4: false, 5: false };
-			setTimeout(() => {
-				chat
-					.map((value) => {})
-					.once((msg, field) => {
-						msg = Gun.obj.copy(msg);
-						if (msg.what) {
-							expect(msg.what).to.be.ok();
-							seen[msg.when] = true;
-						}
-						if (
-							!Gun.obj.map(seen, (wasSeen) => {
-								if (!wasSeen) {
-									return true;
-								}
-							})
-						) {
-							done();
-						}
-					});
-			}, 100);
 		});
 	});
 });

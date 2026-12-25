@@ -8,41 +8,19 @@
 </head>
 
 <body>
-<h3 id="pid"></h3>
-  <script src="../gun.js"></script>
-  <script src="../axe.js"></script>
-  <script src="../lib/radix.js"></script>
-  <script src="../lib/webrtc.js"></script>
-  <!-- <script src="../sea.js"></script> -->
+  <h3 id="pid"></h3>
+  <script src="../../gun/gun.js"></script>
+  <script src="../../gun/axe.js"></script>
+  <script src="../../gun/lib/radix.js"></script>
+  <script src="../../gun/lib/webrtc.js"></script>
   <script>
-  	var pid = location.hash.slice(1);
-
-  	var opt = {
-  		peers: [`${location.origin}/gun`]
-  	};
-
-  	if (pid) {
-  		opt.pid = pid;
+  	// Shows the peer id of this page. The part after # in the address, if any, is used as the id.
+  	var opt = { peers: [location.origin + '/gun'] };
+  	if (location.hash.slice(1)) {
+  		opt.pid = location.hash.slice(1);
   	}
-
-  	Gun.on('opt', function (ctx) {
-  		this.to.next(ctx);
-  		ctx.on('hi', (opt) => {
-  			//       console.log('HI!! PEER', new Date(), opt.pid);
-  			setTimeout(() => {
-  				document.getElementById('pid').innerHTML = gun._.opt.pid;
-  			});
-  		});
-  		//     if (pid) {
-  		//     ctx.on('out', function(msg) {
-  		//       msg.pid = pid;
-  		//       this.to.next(msg);
-  		//     });
-  		//     }
-  	});
-
   	var gun = Gun(opt);
-  	//var user = gun.user();
+  	document.getElementById('pid').innerText = gun._.opt.pid;
   </script>
 </body>
 </html>

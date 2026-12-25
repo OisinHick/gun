@@ -151,7 +151,7 @@
 		// https://github.com/feross/safe-buffer#update
 		const SeaArray = USE('./array');
 		function SafeBuffer(...props) {
-			console.warn('new SafeBuffer() is depreciated, please use SafeBuffer.from()');
+			console.warn('new SafeBuffer() is deprecated, please use SafeBuffer.from()');
 			return SafeBuffer.from(...props);
 		}
 		SafeBuffer.prototype = Object.create(Array.prototype);
@@ -169,8 +169,8 @@
 				if (typeof input === 'string') {
 					const encoding = arguments[1] || 'utf8';
 					if (encoding === 'hex') {
-						const bytes = input.match(/([\da-fA-F]{2})/g).map((byte) => parseInt(byte, 16));
-						if (!bytes || !bytes.length) {
+						const bytes = (input.match(/[\da-fA-F]{2}/g) || []).map((byte) => parseInt(byte, 16));
+						if (!bytes.length) {
 							throw new TypeError("Invalid first argument for type 'hex'.");
 						}
 						buffer = SeaArray.from(bytes);
@@ -187,10 +187,6 @@
 						const bytes = new Uint8Array(length);
 						Array.from({ length }, (_, i) => (bytes[i] = decoded.charCodeAt(i)));
 						buffer = SeaArray.from(bytes);
-					} else if (encoding === 'binary') {
-						// Never reached: 'binary' is handled above. Kept from the old version,
-						// which mishandled some btoa calls.
-						buffer = SeaArray.from(input);
 					} else {
 						console.info('SafeBuffer.from unknown encoding: ' + encoding);
 					}
@@ -371,15 +367,8 @@
 		// Wraps raw AES-256 key bytes as a JWK (base64url without padding).
 		settings.keyToJwk = function (keyBytes) {
 			const keyB64 = keyBytes.toString('base64');
-			const keyB64Url = keyB64.replace(/\+/g, '-').replace(/\//g, '_').replace(/\=/g, '');
+			const keyB64Url = keyB64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 			return { kty: 'oct', k: keyB64Url, ext: false, alg: 'A256GCM' };
-		};
-
-		settings.recall = {
-			validity: 12 * 60 * 60, // internally in seconds : 12 hours
-			hook: function (props) {
-				return props;
-			} // props: { iat, exp, alias, remember }; may also return a promise
 		};
 
 		// True if `text` is SEA's serialized form: 'SEA' followed by a JSON object.
@@ -421,7 +410,7 @@
 		const shim = USE('./shim');
 		const subtle = shim.subtle;
 		const ossl = shim.ossl ? shim.ossl : subtle;
-		const sha1hash = (bytes) => ossl.digest({ name: 'SHA-1' }, bytes);
+		const sha1hash = (bytes) => ossl.digest({ name: 'SHA-1' }, new Uint8Array(bytes));
 		module.exports = sha1hash;
 	})(USE, './sha1');
 
@@ -513,24 +502,9 @@
 		// when it gets no credentials; an extension may define SEA.name first.
 		SEA.name =
 			SEA.name ||
-			(async (callback, opt) => {
-				try {
-					if (callback) {
-						try {
-							callback();
-						} catch (error) {
-							console.log(error);
-						}
-					}
-				} catch (error) {
-					console.log(error);
-					SEA.err = error;
-					if (SEA.throw) {
-						throw error;
-					}
-					if (callback) {
-						callback();
-					}
+			(async (callback) => {
+				if (callback) {
+					callback();
 				}
 			});
 
@@ -843,7 +817,7 @@
 					if (!key) {
 						throw 'Invalid public key.';
 					}
-					let isValid;
+					let isValid = false;
 					try {
 						const hash = await sha256(json.m);
 						const buffer = shim.Buffer.from(json.s, opt.encode || 'base64');
@@ -919,16 +893,15 @@
 		};
 
 		const seaOpt = SEA.opt;
-		// Verifies data written by old SEA versions. `attempt` is compared with SEA.opt.fallback:
-		// up to that number the hash is taken over the parsed message, as old versions did.
-		// The signature is tried as base64 (or opt.encode), then as utf8. Throws if nothing matches.
+		// The `auth` record of an old account: {ek: encrypted keys, s: salt}.
+		function isOldAuth(value) {
+			return Object.keys(value).sort().join() === 'ek,s';
+		}
+		// Verifies data written by old SEA versions. The signature is tried as base64 (or opt.encode),
+		// then as utf8. Throws if nothing matches.
 		// Also leaves soul, key, value and state of the last message in SEA.opt.fall_*, which
 		// SEA.opt.unpack reads when it is called without a node.
-		SEA.opt.fall_verify = async function (data, pair, callback, opt, attempt) {
-			if (attempt === SEA.opt.fallback) {
-				throw 'Signature did not match';
-			}
-			attempt = attempt || 1;
+		SEA.opt.fall_verify = async function (data, pair, callback, opt) {
 			const original = data || '';
 			data = SEA.opt.unpack(data) || data;
 			const json = await settings.parse(data);
@@ -947,16 +920,16 @@
 			if (!key) {
 				throw 'Invalid public key.';
 			}
-			// The first branch is a bug of old versions, kept to accept their signatures.
-			const hash =
-				attempt <= SEA.opt.fallback
-					? shim.Buffer.from(
-							await shim.subtle.digest(
-								{ name: 'SHA-256' },
-								new shim.TextEncoder().encode(await settings.parse(json.m))
-							)
-						)
-					: await sha256(json.m);
+			const parsed = await settings.parse(json.m);
+			// Old versions hashed the parsed message, converted to text. That text is "[object Object]"
+			// for every object, and old accounts published a signature of it with their `auth` record.
+			// So it proves nothing: only accept it for such a record, never for other objects.
+			if (parsed + '' === '[object Object]' && !(typeof json.m === 'string' && isOldAuth(parsed))) {
+				throw 'Signature did not match.';
+			}
+			const hash = shim.Buffer.from(
+				await shim.subtle.digest({ name: 'SHA-256' }, new shim.TextEncoder().encode(parsed))
+			);
 			let isValid;
 			try {
 				const buffer = shim.Buffer.from(json.s, opt.encode || 'base64');
@@ -1009,8 +982,7 @@
 		const sha256 = USE('./sha256');
 
 		// Derives the AES-GCM key for one message: SHA-256 of the key text followed by the salt.
-		const importAesKey = async (key, salt, opt) => {
-			opt = opt || {};
+		const importAesKey = async (key, salt) => {
 			const combo = key + (salt || shim.random(8)).toString('utf8');
 			const hash = shim.Buffer.from(await sha256(combo), 'binary');
 
@@ -1025,6 +997,12 @@
 		const shim = USE('./shim');
 		USE('./settings');
 		const aeskey = USE('./aeskey');
+
+		// The key is used as text. A pair without epriv would become "[object Object]", which is a key
+		// that everybody knows.
+		function isKey(key) {
+			return !!key && key + '' !== '[object Object]';
+		}
 
 		// SEA.encrypt(data, pair | passphrase, callback, opt): AES-GCM encryption with pair.epriv
 		// or the given text as the key, and a fresh salt and iv per message.
@@ -1050,17 +1028,20 @@
 					) {
 						return await SEA.encrypt.pq(data, pair, callback, opt);
 					}
-					if (!key) {
+					if (!isKey(key)) {
 						if (!SEA.I) {
 							throw 'No encryption key.';
 						}
 						pair = await SEA.I(null, { what: data, how: 'encrypt', why: opt.why });
 						key = pair.epriv || pair;
+						if (!isKey(key)) {
+							throw 'No encryption key.';
+						}
 					}
 					const text = typeof data === 'string' ? data : await shim.stringify(data);
 					// Lengths divisible by 3 need no base64 padding.
 					const random = { s: shim.random(9), iv: shim.random(15) };
-					const cipherBytes = await aeskey(key, random.s, opt).then((aesKey) =>
+					const cipherBytes = await aeskey(key, random.s).then((aesKey) =>
 						shim.subtle.encrypt(
 							{
 								name: opt.name || 'AES-GCM',
@@ -1139,7 +1120,7 @@
 						const saltBytes = shim.Buffer.from(json.s, opt.encode || 'base64');
 						const ivBytes = shim.Buffer.from(json.iv, opt.encode || 'base64');
 						const cipherBytes = shim.Buffer.from(json.ct, opt.encode || 'base64');
-						plainBytes = await aeskey(key, saltBytes, opt).then((aesKey) =>
+						plainBytes = await aeskey(key, saltBytes).then((aesKey) =>
 							shim.subtle.decrypt(
 								{
 									name: opt.name || 'AES-GCM',
@@ -1186,10 +1167,24 @@
 	})(USE, './decrypt');
 
 	USE((module) => {
-		let keysToEcdhJwk;
 		const SEA = USE('./root');
 		const shim = USE('./shim');
 		USE('./settings');
+		// Arguments for subtle.importKey for an ECDH key; spread them, then add the
+		// `extractable` flag and usages. Similar to settings.jwk, which is for ECDSA.
+		const keysToEcdhJwk = (pub, priv) => {
+			if (typeof pub !== 'string') {
+				throw 'Invalid public key.';
+			}
+			const [x, y] = pub.split('.');
+			const jwk = priv ? { d: priv } : {};
+			return [
+				'jwk',
+				Object.assign(jwk, { x, y, kty: 'EC', crv: 'P-256', ext: true }),
+				{ name: 'ECDH', namedCurve: 'P-256' }
+			];
+		};
+
 		// SEA.secret(key, pair, callback, opt): ECDH. Combines the other party's epub (`key` is
 		// that text or their pair) with my pair into a secret that only the two of us can derive.
 		// Returns it as base64url text, to be used as a key for SEA.encrypt / SEA.decrypt.
@@ -1225,7 +1220,7 @@
 						{ name: 'ECDH', namedCurve: 'P-256' }
 					);
 					const privKeyData = keysToEcdhJwk(epub, epriv);
-					const derived = await ecdhSubtle
+					const secret = await ecdhSubtle
 						.importKey(...privKeyData, false, ['deriveBits'])
 						.then(async (privKey) => {
 							const derivedBits = await ecdhSubtle.deriveBits(props, privKey, 256);
@@ -1239,7 +1234,6 @@
 							);
 							return ecdhSubtle.exportKey('jwk', derivedKey).then(({ k: aesKey }) => aesKey);
 						});
-					const secret = derived;
 					if (callback) {
 						try {
 							callback(secret);
@@ -1260,26 +1254,23 @@
 				}
 			});
 
-		// Arguments for subtle.importKey for an ECDH key; spread them, then add the
-		// `extractable` flag and usages. Similar to settings.jwk, which is for ECDSA.
-		keysToEcdhJwk = (pub, priv) => {
-			if (typeof pub !== 'string') {
-				throw 'Invalid public key.';
-			}
-			var [x, y] = pub.split('.');
-			const jwk = priv ? { d: priv } : {};
-			return [
-				'jwk',
-				Object.assign(jwk, { x, y, kty: 'EC', crv: 'P-256', ext: true }),
-				{ name: 'ECDH', namedCurve: 'P-256' }
-			];
-		};
-
 		module.exports = SEA.secret;
 	})(USE, './secret');
 
 	USE((module) => {
 		const SEA = USE('./root');
+		// '*', one pub, an array of pubs, or null if none is usable.
+		function normalizeCertificants(certificants) {
+			const list = Array.isArray(certificants) ? certificants : [certificants];
+			if (list.indexOf('*') > -1) {
+				return '*';
+			}
+			const pubs = list
+				.map((certificant) => (typeof certificant === 'string' ? certificant : (certificant || '').pub))
+				.filter((pub) => pub);
+			return pubs.length > 1 ? pubs : pubs[0] || null;
+		}
+
 		// SEA.certify(certificants, policy, authority, callback, opt): signs a certificate that
 		// lets other people write to paths in the authority's own graph. (Community contribution.)
 		// - certificants: '*' (everyone), a pub, an object with `pub`, or an array of those.
@@ -1300,55 +1291,22 @@
 						'SEA.certify() is an early experimental community supported method that may change API behavior without warning in any future version.'
 					);
 
-					// Normalize to '*', one pub, an array of pubs, or null/undefined if none is usable.
-					certificants = (() => {
-						const data = [];
-						if (certificants) {
-							if (
-								(typeof certificants === 'string' || Array.isArray(certificants)) &&
-								certificants.indexOf('*') > -1
-							) {
-								return '*';
-							}
-							if (typeof certificants === 'string') {
-								return certificants;
-							}
-							if (Array.isArray(certificants)) {
-								if (certificants.length === 1 && certificants[0]) {
-									return typeof certificants[0] === 'object'
-										? certificants[0].pub
-										: typeof certificants[0] === 'string'
-											? certificants[0]
-											: null;
-								}
-								certificants.map((certificant) => {
-									if (typeof certificant === 'string') {
-										data.push(certificant);
-									} else if (typeof certificant === 'object' && certificant.pub) {
-										data.push(certificant.pub);
-									}
-								});
-							}
-
-							if (typeof certificants === 'object' && certificants.pub) {
-								return certificants.pub;
-							}
-							return data.length > 0 ? data : null;
-						}
-					})();
-
+					opt = opt || {};
+					certificants = normalizeCertificants(certificants);
 					if (!certificants) {
-						return console.log('No certificant found.');
+						throw 'No certificant found.';
 					}
 
-					const expiry =
-						opt.expiry && (typeof opt.expiry === 'number' || typeof opt.expiry === 'string')
-							? parseFloat(opt.expiry)
-							: null;
+					// Never ignore an expiry that cannot be used: the certificate would be valid forever.
+					const expiry = opt.expiry ? parseFloat(opt.expiry) : null;
+					if (expiry !== null && (!isFinite(expiry) || typeof opt.expiry === 'object')) {
+						throw 'Invalid expiry, use a timestamp in milliseconds.';
+					}
 					const readPolicy = (policy || {}).read || null;
 					const writePolicy =
 						(policy || {}).write ||
-						(typeof policy === 'string' ||
+						(!policy ||
+						typeof policy === 'string' ||
 						Array.isArray(policy) ||
 						policy['+'] ||
 						policy['#'] ||
@@ -1360,7 +1318,7 @@
 							? policy
 							: null);
 					// `block` was formerly named `blacklist`; all three names are accepted.
-					const block = (opt || {}).block || (opt || {}).blacklist || (opt || {}).ban || {};
+					const block = opt.block || opt.blacklist || opt.ban || {};
 					const readBlock =
 						block.read && (typeof block.read === 'string' || (block.read || {})['#']) ? block.read : null;
 					const writeBlock =
@@ -1371,7 +1329,7 @@
 								: null;
 
 					if (!readPolicy && !writePolicy) {
-						return console.log('No policy found.');
+						throw 'No policy found.';
 					}
 
 					// The firewall rejects certificates with any other key (see isCertShape).
@@ -1386,10 +1344,10 @@
 
 					const certificate = await SEA.sign(data, authority, null, { raw: 1 });
 
-					let result = certificate;
-					if (!opt.raw) {
-						result = 'SEA' + JSON.stringify(result);
+					if (!certificate) {
+						throw SEA.err || 'Certificate could not be signed.';
 					}
+					const result = opt.raw ? certificate : 'SEA' + JSON.stringify(certificate);
 					if (callback) {
 						try {
 							callback(result);
@@ -1399,6 +1357,7 @@
 					}
 					return result;
 				} catch (error) {
+					console.log(error);
 					SEA.err = error;
 					if (SEA.throw) {
 						throw error;
@@ -1475,15 +1434,11 @@
 		SEA.GUN = Gun;
 
 		// The object returned by gun.user(): a chain with create, auth, leave, recall, etc.
-		function User(root) {
+		function User() {
 			this._ = { $: this };
 		}
-		// Inherit every chain method (same as Object.create(Gun.chain)).
-		User.prototype = (function () {
-			function Surrogate() {}
-			Surrogate.prototype = Gun.chain;
-			return new Surrogate();
-		})();
+		// Inherit every chain method.
+		User.prototype = Object.create(Gun.chain);
 		User.prototype.constructor = User;
 
 		// gun.user() returns the user of this instance (only one can be logged in at a time);
@@ -1539,8 +1494,8 @@
 				: USE(('undefined' === typeof MODULE ? '.' : '') + './gun', 1);
 		Gun.chain.then = function (callback, opt) {
 			const gun = this;
-			const promise = new Promise((resolve, reject) => {
-				gun.once(resolve, opt);
+			const promise = new Promise((resolve) => {
+				gun.once((data) => resolve(data), opt);
 			});
 			return callback ? promise.then(callback) : promise;
 		};
@@ -1566,19 +1521,16 @@
 					: args[1] && typeof args[1] === 'object' && (args[1].pub || args[1].epub)
 						? args[1]
 						: null;
-			const alias = pair && (pair.pub || pair.epub) ? pair.pub : typeof args[0] === 'string' ? args[0] : null;
-			const pass =
-				pair && (pair.pub || pair.epub) ? pair : alias && typeof args[1] === 'string' ? args[1] : null;
+			const alias = pair ? pair.pub : typeof args[0] === 'string' ? args[0] : null;
+			const pass = pair || (alias && typeof args[1] === 'string' ? args[1] : null);
 			// The callback may stand anywhere after the credentials.
-			let callback = args.filter((arg) => typeof arg === 'function')[0] || null;
+			const callback = args.find((arg) => typeof arg === 'function') || noop;
 			// Options are the last argument, if that is an object.
-			let opt =
-				args && args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
+			let opt = args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
 
 			const gun = this;
 			const context = gun._;
 			const root = gun.back(-1);
-			callback = callback || noop;
 			opt = opt || {};
 			if (opt.check !== false) {
 				let err;
@@ -1594,22 +1546,18 @@
 				}
 			}
 			if (context.ing) {
-				(callback || noop)({ err: Gun.log('User is already being created or authenticated!'), wait: true });
+				callback({ err: Gun.log('User is already being created or authenticated!'), wait: true });
 				return gun;
 			}
 			context.ing = true; // one create/auth at a time
-			// The steps below run in order: a -> b -> ... -> i. `act` also holds their shared state.
+			// The steps below run in order: a -> b -> c -> f -> g -> h and i. `act` also holds their shared state.
 			const act = {};
 			// a: we know if the alias is taken; stretch the password.
 			act.a = function (pubs) {
 				act.pubs = pubs;
 				if (pubs && !opt.already) {
 					// Best effort only: peers cannot guarantee that an alias is unique.
-					const ack = { err: Gun.log('User already created!') };
-					context.ing = false;
-					(callback || noop)(ack);
-					gun.leave();
-					return;
+					return act.err('User already created!');
 				}
 				act.salt = String.random(64);
 				// PBKDF2 is slow on purpose, against brute force.
@@ -1624,31 +1572,25 @@
 					SEA.pair(act.c);
 				}
 			};
-			// c: log the user in, in memory, and start the public account data.
+			// c: log the user in, in memory, and encrypt the private keys.
 			act.c = function (pair) {
-				act.pair = pair || {};
+				if (!pair || !act.proof) {
+					return act.err('User could not be created!');
+				}
+				act.pair = pair;
 				const user = context.root.user;
 				if (user) {
 					user._.sea = pair;
 					user.is = { pub: pair.pub, epub: pair.epub, alias };
 				}
 				// Everything except `pub` gets signed, automatically, by the firewall (./index).
-				// TODO: the extra steps d and e are no longer needed.
-				act.data = { pub: pair.pub };
-				act.d();
-			};
-			act.d = function () {
-				act.data.alias = alias;
-				act.e();
-			};
-			act.e = function () {
-				act.data.epub = act.pair.epub;
-				const kpub = get(act.pair, 'kpub');
-				const kpriv = get(act.pair, 'kpriv');
+				act.data = { pub: pair.pub, alias, epub: pair.epub };
+				const kpub = get(pair, 'kpub');
+				const kpriv = get(pair, 'kpriv');
 				if (kpub) {
 					act.data.kpub = kpub;
 				}
-				const secretKeys = { priv: act.pair.priv, epriv: act.pair.epriv };
+				const secretKeys = { priv: pair.priv, epriv: pair.epriv };
 				if (kpriv) {
 					secretKeys.kpriv = kpriv;
 				}
@@ -1657,22 +1599,19 @@
 			};
 			// f: pack the encrypted keys and the salt into the `auth` property.
 			act.f = function (auth) {
+				if (!auth) {
+					return act.err('User could not be created!');
+				}
 				act.data.auth = JSON.stringify({ ek: auth, s: act.salt });
-				act.g(act.data.auth);
+				act.g();
 			};
 			// g: save the account and add it to the alias list.
-			act.g = function (auth) {
-				let soul;
-				act.data.auth = act.data.auth || auth;
-				root
-					.get((soul = '~' + act.pair.pub))
-					.put(act.data)
-					.on(act.h);
-				const link = {};
-				link[soul] = { '#': soul };
+			act.g = function () {
+				const soul = '~' + act.pair.pub;
+				root.get(soul).put(act.data).on(act.h);
 				root
 					.get('~@' + alias)
-					.put(link)
+					.put({ [soul]: { '#': soul } })
 					.get(soul)
 					.on(act.i);
 			};
@@ -1702,6 +1641,11 @@
 					}
 				}
 			};
+			act.err = function (reason) {
+				context.ing = false;
+				callback({ err: Gun.log(reason) });
+				gun.leave();
+			};
 			root.get('~@' + alias).once(act.a);
 			return gun;
 		};
@@ -1717,8 +1661,7 @@
 			}
 			if (SEA.window) {
 				try {
-					let session = {};
-					session = SEA.window.sessionStorage;
+					const session = SEA.window.sessionStorage;
 					delete session.recall;
 					delete session.pair;
 				} catch (error) {}
@@ -1742,9 +1685,7 @@
 		// too. Calls back the user's context, or {err}. Also emits 'auth' on the root.
 		// opt.change: new password. opt.retries: how often to look up the alias again (default 9).
 		// Returns the chain.
-		// TODO: the argument handling needs a cleanup.
 		User.prototype.auth = function (...args) {
-			let retries;
 			let pair =
 				get(args[0], 'pub') || get(args[0], 'epub')
 					? args[0]
@@ -1757,12 +1698,11 @@
 					? args[1]
 					: null;
 			// The callback may stand anywhere after the credentials.
-			const callback = args.filter((arg) => typeof arg === 'function')[0] || null;
+			const callback = args.find((arg) => typeof arg === 'function') || noop;
 			// Options are the last argument, if that is an object.
-			let opt =
-				args && args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
+			let opt = args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
 			opt = opt && typeof opt === 'object' ? opt : {};
-			retries = 9;
+			let retries = 9;
 			if (typeof opt.retries === 'number' && isFinite(opt.retries)) {
 				retries = Math.max(0, Math.floor(opt.retries));
 			}
@@ -1772,7 +1712,7 @@
 			const root = gun.back(-1);
 
 			if (context.ing) {
-				(callback || noop)({ err: Gun.log('User is already being created or authenticated!'), wait: true });
+				callback({ err: Gun.log('User is already being created or authenticated!'), wait: true });
 				return gun;
 			}
 			context.ing = true;
@@ -1865,7 +1805,7 @@
 				if (kpriv) {
 					fullPair.kpriv = kpriv;
 				}
-				act.g((act.lol = fullPair));
+				act.g(fullPair);
 			};
 			// g: logged in; point the user chain at the account and tell everyone.
 			act.g = function (pair) {
@@ -1894,20 +1834,17 @@
 				if (get(opt, 'change')) {
 					act.z();
 				} else {
-					(callback || noop)(userContext);
+					callback(userContext);
 				}
 				if (SEA.window && (gun.back('user')._.opt || opt).remember) {
-					// TODO: this needs to be modular.
 					try {
-						let session = {};
-						session = SEA.window.sessionStorage; // TODO: FIX BUG putting on `.is`!
+						const session = SEA.window.sessionStorage;
 						session.recall = true;
 						session.pair = JSON.stringify(pair); // auth using pair is more reliable than alias/pass
 					} catch (error) {}
 				}
 				try {
 					if (root._.tag.auth) {
-						// TODO: deprecate this and emit on the user instead (update the docs then).
 						root._.on('auth', userContext);
 					} else {
 						// No listener yet: give the app a moment to register one.
@@ -1943,6 +1880,10 @@
 				SEA.encrypt(secretKeys, proof, act.x, { raw: 1 });
 			};
 			act.x = function (auth) {
+				// Without this check the keys on the account would be overwritten with nothing.
+				if (!auth) {
+					return act.err('Password could not be changed!');
+				}
 				act.w(JSON.stringify({ ek: auth, s: act.salt }));
 			};
 			act.w = function (auth) {
@@ -1960,12 +1901,11 @@
 				root
 					.get('~' + act.pair.pub)
 					.get('auth')
-					.put(auth, callback || noop);
+					.put(auth, callback);
 			};
 			act.err = function (reason) {
-				const ack = { err: Gun.log(reason || 'User cannot be found!') };
 				context.ing = false;
-				(callback || noop)(ack);
+				callback({ err: Gun.log(reason || 'User cannot be found!') });
 			};
 			// Login by name or soul only, with the name coming from SEA.name.
 			act.plugin = function (name) {
@@ -1987,7 +1927,7 @@
 				}
 			} else if (alias) {
 				root.get('~@' + alias).once(act.a);
-			} else if (!alias && !pass) {
+			} else {
 				SEA.name(act.plugin);
 			}
 			return gun;
@@ -2011,28 +1951,25 @@
 		const SEA = User.SEA;
 		// user.recall({sessionStorage: true}, callback): browser only. Keeps the login in
 		// sessionStorage from now on and, if one is stored there, logs in with it.
-		// The key pair is stored unencrypted.
-		// TODO: bring back mhelander's expiry code; decide if expiry is core or a plugin.
+		// The key pair is stored unencrypted, and does not expire. The callback is the one of
+		// user.auth(): it does not run when no login is stored.
 		User.prototype.recall = function (opt, callback) {
 			const gun = this;
 			const root = gun.back(-1);
 			opt = opt || {};
-			if (opt && opt.sessionStorage) {
-				if (SEA.window) {
-					try {
-						let session = {};
-						session = SEA.window.sessionStorage; // TODO: FIX BUG putting on `.is`!
-						if (session) {
-							root._.opt.remember = true;
-							(gun.back('user')._.opt || opt).remember = true;
-							if (session.recall || session.pair) {
-								root.user().auth(JSON.parse(session.pair), callback);
-							}
-						}
-					} catch (error) {}
-				}
+			if (!opt.sessionStorage || !SEA.window) {
 				return gun;
 			}
+			try {
+				const session = SEA.window.sessionStorage;
+				if (session) {
+					root._.opt.remember = true;
+					(gun.back('user')._.opt || opt).remember = true;
+					if (session.pair) {
+						root.user().auth(JSON.parse(session.pair), callback);
+					}
+				}
+			} catch (error) {}
 			return gun;
 		};
 	})(USE, './recall');
@@ -2052,34 +1989,48 @@
 				proxy = new Proxy(
 					{ DANGER: '\u2620' },
 					{
-						get: function (target, property, receiver) {
-							let sea;
-							if (!get(user, 'is') || !(sea = get(get(user, '_'), 'sea'))) {
-								return;
-							}
-							return get(sea, property);
+						get: function (target, property) {
+							return get(user, 'is') && get(get(get(user, '_'), 'sea'), property);
 						}
 					}
 				);
 			} catch (error) {}
 			return proxy;
 		};
-		// Deprecated: logs in, writes null to every property of the account, then logs out.
+		// Deprecated: logs in, writes null to every property of the account, then logs out. Calls back
+		// {ok: 0} or {err}. The public key and the link in the alias list cannot be removed.
 		User.prototype.delete = async function (alias, pass, callback) {
 			console.log('user.delete() IS DEPRECATED AND WILL BE MOVED TO A MODULE!!!');
 			const gun = this;
 			const user = gun.back('user');
-			try {
-				user.auth(alias, pass, (ack) => {
-					user.map().once(function () {
-						this.put(null);
+			callback = callback || noop;
+			user.auth(alias, pass, (ack) => {
+				if (ack.err) {
+					return callback(ack);
+				}
+				user.once((data) => {
+					const keys = Object.keys(data || {}).filter((key) => key !== '_' && key !== 'pub');
+					let waiting = keys.length;
+					let err;
+					// The writes are signed, so stay logged in until all of them are done.
+					const done = function () {
+						user.leave();
+						callback(err ? { err } : { ok: 0 });
+					};
+					if (!waiting) {
+						return done();
+					}
+					keys.forEach((key) => {
+						user.get(key).put(null, (ack) => {
+							// `lack` means that no peer or storage answered, not that it failed.
+							err = err || (!ack.lack && ack.err);
+							if (!--waiting) {
+								done();
+							}
+						});
 					});
-					user.leave();
-					(callback || noop)({ ok: 0 });
 				});
-			} catch (error) {
-				Gun.log('User.delete failed! Error:', error);
-			}
+			});
 			return gun;
 		};
 		// Deprecated: check `user.is` instead. Resolves to the user's context if someone is logged in,
@@ -2111,7 +2062,6 @@
 		// for every trusted key, then mix the results.
 		User.prototype.trust = async function (otherUser) {
 			console.log('`.trust` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
-			// TODO: BUG: the SEA read listener needs to be async, so core needs to be async too.
 			const user = this.back(-1).user();
 			const path = pathInUser(this);
 			const theirPub = await otherUser.get('pub').then();
@@ -2120,8 +2070,28 @@
 			}
 			user.get('trust').get(path).put(theirPub);
 		};
-		// Experimental: lets `recipient` (a user chain) decrypt the value at this path. The path has
-		// one random secret, stored encrypted for us and, here, for the recipient.
+		// The random secret of a path, stored encrypted for ourselves in our `grant` table. Creates
+		// one when there is none.
+		async function secretOfPath(user, pair, path) {
+			// user.secret() used to keep it in the `trust` table, where user.grant() did not find it.
+			for (const table of ['grant', 'trust']) {
+				const stored = await user.get(table).get(pair.pub).get(path).then();
+				const secret = stored && (await SEA.decrypt(stored, pair));
+				if (secret) {
+					return secret;
+				}
+			}
+			const secret = SEA.random(16).toString('base64');
+			user
+				.get('grant')
+				.get(pair.pub)
+				.get(path)
+				.put(await SEA.encrypt(secret, pair));
+			return secret;
+		}
+		// Experimental: lets `recipient` (a user chain) decrypt what user.secret() saves at this path.
+		// Stores the secret of the path at our grant/<their pub>/<path>, encrypted with
+		// SEA.secret(their epub, our pair).
 		User.prototype.grant = function (recipient, callback) {
 			console.log('`.grant` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
 			const gun = this;
@@ -2129,22 +2099,14 @@
 			const pair = user._.sea;
 			const path = pathInUser(gun);
 			(async function () {
-				let encrypted;
-				let secret = await user.get('grant').get(pair.pub).get(path).then();
-				secret = await SEA.decrypt(secret, pair);
-				if (!secret) {
-					secret = SEA.random(16).toString();
-					encrypted = await SEA.encrypt(secret, pair);
-					user.get('grant').get(pair.pub).get(path).put(encrypted);
-				}
-				let pub = recipient.get('pub').then();
-				let epub = recipient.get('epub').then();
-				pub = await pub;
-				epub = await epub;
-				const sharedSecret = await SEA.secret(epub, pair);
-				encrypted = await SEA.encrypt(secret, sharedSecret);
+				const secret = await secretOfPath(user, pair, path);
+				const pub = await recipient.get('pub').then();
+				const epub = await recipient.get('epub').then();
+				const encrypted = await SEA.encrypt(secret, await SEA.secret(epub, pair));
 				user.get('grant').get(pub).get(path).put(encrypted, callback);
-			})();
+			})().catch((error) => {
+				(callback || noop)({ err: Gun.log('' + error) });
+			});
 			return gun;
 		};
 		// Experimental: saves `data` at this path, encrypted with the path's own secret.
@@ -2153,25 +2115,12 @@
 			const gun = this;
 			const user = gun.back(-1).user();
 			const pair = user.pair();
-			let path = '';
-			gun.back((context) => {
-				if (context.is) {
-					return;
-				}
-				path += context.get || '';
-			});
+			const path = pathInUser(gun);
 			(async function () {
-				let encrypted;
-				let secret = await user.get('trust').get(pair.pub).get(path).then();
-				secret = await SEA.decrypt(secret, pair);
-				if (!secret) {
-					secret = SEA.random(16).toString();
-					encrypted = await SEA.encrypt(secret, pair);
-					user.get('trust').get(pair.pub).get(path).put(encrypted);
-				}
-				encrypted = await SEA.encrypt(data, secret);
-				gun.put(encrypted, callback);
-			})();
+				gun.put(await SEA.encrypt(data, await secretOfPath(user, pair, path)), callback);
+			})().catch((error) => {
+				(callback || noop)({ err: Gun.log('' + error) });
+			});
 			return gun;
 		};
 
@@ -2186,13 +2135,6 @@
 		//   '~pub', '~pub/…' user graph; values must be signed by pub or come with its certificate
 		//   'a#…'           content addressed; the key must be the hash of the value
 		// Everything else is open, unless opt.secure is set.
-		let objectToString;
-		let subLexKeys;
-		let lexKeys;
-		let certKeys;
-		let floor;
-		let pendingBlockLookups;
-		let linkOf;
 		const SEA = USE('./sea');
 		const shim = USE('./shim');
 		const settings = USE('./settings');
@@ -2240,9 +2182,7 @@
 		// Accepted signed values reach the graph as their plain value in put['='], while put[':']
 		// keeps the signature for storage and other peers.
 		// Several public keys can link to the same node, so a link alone is no proof of ownership.
-		// TODO: only trust keys of friends (a key ring); not implemented yet.
 		function check(msg) {
-			// TODO: improve, no need to pass msg/eve to each check.
 			const eve = this;
 			const context = eve.as;
 			const put = msg.put;
@@ -2324,21 +2264,11 @@
 				value,
 				null,
 				(data) => {
-					// Appends a byte at every odd index, i.e. once per pair of hex digits. Index 0 adds
-					// nothing.
-					function hexToBase64(hexStr) {
-						let binary = '';
-						for (let i = 0; i < hexStr.length; i++) {
-							binary += !((i - 1) & 1)
-								? String.fromCharCode(parseInt(hexStr.substring(i - 1, i + 1), 16))
-								: '';
-						}
-						return btoa(binary);
-					}
 					if (
 						data &&
 						(data === target ||
-							(target.length === 64 && /^[0-9a-fA-F]{64}$/.test(target) && data === hexToBase64(target)))
+							(/^[0-9a-fA-F]{64}$/.test(target) &&
+								data === shim.Buffer.from(target, 'hex').toString('base64')))
 					) {
 						const pub = SEA.opt.pub(soul);
 						if (pub) {
@@ -2403,8 +2333,6 @@
 						let graph;
 						let writeBlockSoul;
 						let writeBlock;
-						let enteredSubtree;
-						let matched;
 						// No data: the graph's owner did not issue this certificate.
 						if (!data || typeof data !== 'object') {
 							return reject('Certificate verification fail.');
@@ -2429,7 +2357,6 @@
 							// The path below the user's own soul, without and with the key.
 							const path = soul.length > pub.length + 2 ? soul.slice(pub.length + 2) : '';
 							const fullPath = path ? path + '/' + key : key;
-							String.match = String.match || Gun.text.match;
 							const writePolicies = Array.isArray(rawWritePolicy)
 								? rawWritePolicy
 								: typeof rawWritePolicy === 'object' || typeof rawWritePolicy === 'string'
@@ -2440,8 +2367,8 @@
 							for (const lex of writePolicies) {
 								const soulPattern = get(lex, '#');
 								const keyPattern = get(lex, '.');
-								matched = false;
-								enteredSubtree = false;
+								let matched;
+								let enteredSubtree;
 								if (soulPattern !== undefined && keyPattern !== undefined) {
 									matched = matchPath(path, soulPattern) && matchPath(key, keyPattern);
 									enteredSubtree = true;
@@ -2612,10 +2539,10 @@
 
 							// Someone else's graph: attach the certificate and our pub, so that every peer
 							// can check the write.
-							if (pub !== myPub && certOption) {
+							if (certOption) {
 								const cert = await settings.parse(certOption);
 								if (cert && get(cert, 'm') !== undefined && get(cert, 's')) {
-									verify(cert, myPub, unpacked, (_) => {
+									verify(cert, myPub, unpacked, () => {
 										msg.put[':']['+'] = cert; // '+' is a certificate
 										msg.put[':']['*'] = myPub; // '*' is pub of the user who puts
 										JSON.stringifyAsync(msg.put[':'], (err, text) => {
@@ -2668,7 +2595,7 @@
 			if (rawStar) {
 				// The certificate must be checked before the signature of its holder counts
 				// (thanks @MiniTurtle).
-				verify(rawPlus || '', rawStar, get(raw, ':'), (_) => {
+				verify(rawPlus || '', rawStar, get(raw, ':'), () => {
 					verifyMsg(rawStar);
 				});
 				return;
@@ -2676,11 +2603,11 @@
 			verifyMsg(pub);
 		};
 		// Data outside any user graph: allowed, unless opt.secure is set.
-		check.any = function (eve, msg, value, key, soul, context, reject, user) {
+		check.any = function (eve, msg, value, key, soul, context, reject) {
 			if (context.opt.secure) {
 				return reject("Soul missing public key at '" + key + "'.");
 			}
-			// TODO: ask the community if data outside user graphs should be signed too.
+			// Extensions can listen to 'secure' to refuse the data; this listener runs once.
 			context
 				.on('secure', function (msg) {
 					this.off();
@@ -2692,12 +2619,11 @@
 				.on.on('secure', msg);
 		};
 
-		const valid = Gun.valid;
-		// The soul a value links to, or false if it is not a link. `link` is only a local variable.
-		linkOf = function (value, link) {
-			link = valid(value);
+		// The soul a value links to, or false if it is not a link.
+		function linkOf(value) {
+			const link = Gun.valid(value);
 			return typeof link === 'string' && link;
-		};
+		}
 
 		const PUB_DELIMITER = /[^\w_-]/; // anything not alphanumeric or _ -
 		// The public key ('x.y') in a soul such as '~x.y/path' or 'a~x.y', or undefined.
@@ -2718,9 +2644,6 @@
 			}
 			soul = soul.slice(0, 2).join('.');
 			return soul;
-		};
-		SEA.opt.stringy = function (text) {
-			// TODO: encrypt etc. need to check for string primitives; a breaking change.
 		};
 		// Turns a stored value back into the {m, s} form that SEA.sign and SEA.verify use. The
 		// signed message holds soul, key, value and state, so a signature cannot be moved to
@@ -2856,13 +2779,20 @@
 			}
 		};
 		SEA.opt.shuffle_attack = 1546329600000; // Jan 1, 2019
-		floor = Math.floor; // TODO: states are inconsistent, so only their whole part is compared.
-		// TODO: check what happens if a key starts with '-'.
+		const floor = Math.floor; // states can lose their decimals, so only their whole part is compared
 
-		certKeys = Object.assign(Object.create(null), { c: 1, e: 1, r: 1, w: 1, rb: 1, wb: 1 });
-		lexKeys = Object.assign(Object.create(null), { '+': 1, '#': 1, '.': 1, '=': 1, '*': 1, '>': 1, '<': 1 });
-		subLexKeys = Object.assign(Object.create(null), { '=': 1, '*': 1, '>': 1, '<': 1 });
-		objectToString = Object.prototype.toString;
+		const certKeys = Object.assign(Object.create(null), { c: 1, e: 1, r: 1, w: 1, rb: 1, wb: 1 });
+		const lexKeys = Object.assign(Object.create(null), {
+			'+': 1,
+			'#': 1,
+			'.': 1,
+			'=': 1,
+			'*': 1,
+			'>': 1,
+			'<': 1
+		});
+		const subLexKeys = Object.assign(Object.create(null), { '=': 1, '*': 1, '>': 1, '<': 1 });
+		const objectToString = Object.prototype.toString;
 		// True if `object` is a plain object with no other keys than those in `allowed`.
 		function onlyKeys(object, allowed) {
 			if (!object || typeof object !== 'object' || objectToString.call(object) !== '[object Object]') {
@@ -2900,7 +2830,7 @@
 			}
 			return true;
 		}
-		pendingBlockLookups = 0;
+		let pendingBlockLookups = 0;
 		// The plain value of a signed value ('{":":value,"~":signature}') from the graph.
 		function unpackGraphVal(value) {
 			if (typeof value === 'string' && value[0] === '{') {

@@ -1,26 +1,36 @@
-// Integration test for SEA user accounts between a Node client and a relay, both in this process on port 8765.
-// Run on its own with `mocha test/sea/nodeauth.js`: it exits the process when finished.
+// Integration test for SEA user accounts between Node clients and a relay, all in this process on port 8765.
+// Run on its own with `mocha --exit test/sea/nodeauth.js`: the open peer connections keep the process alive.
 const Gun = require('../../index.js');
-const SEA = require('../../sea.js');
-const expect = require('../expect');
-const http = require('http');
+require('../../sea.js');
 require('../../lib/promise');
+const expect = require('../expect');
+const fsrm = require('../../lib/fsrm');
+const http = require('http');
 
-let gunClient;
-let server;
+const RELAY_FILE = 'radatanodeauth';
+const CLIENT_FILES = ['radataclient', 'radataclient2'];
 
 describe('SEA node client auth', () => {
-	it('should  start server', (done) => {
-		server = http.createServer().listen(8765, done);
+	let gunClient;
+	let server;
 
-		const gunConfig = {
-			web: server
-		};
+	function removeData() {
+		[RELAY_FILE].concat(CLIENT_FILES).forEach((file) => {
+			fsrm('', file);
+		});
+	}
+	function createClient(file) {
+		return Gun({ file, peers: ['http://localhost:8765/gun'], multicast: false });
+	}
 
-		Gun(gunConfig);
-		gunClient = Gun({
-			file: 'radataclient',
-			peers: ['http://localhost:8765/gun']
+	// The user must not exist yet, so remove what an earlier run left behind.
+	before(removeData);
+
+	it('should start server', (done) => {
+		server = http.createServer().listen(8765, () => {
+			Gun({ web: server, file: RELAY_FILE, multicast: false });
+			gunClient = createClient(CLIENT_FILES[0]);
+			done();
 		});
 	});
 
@@ -32,14 +42,12 @@ describe('SEA node client auth', () => {
 	});
 
 	it('should not create new user when exists', (done) => {
-		gunClient2 = Gun({
-			file: 'radataclient2',
-			peers: ['http://localhost:8765/gun']
-		});
-		gunClient2.user().create('gun', 'password', (ack) => {
-			expect(ack.err).to.equal('User already created!');
-			done();
-		});
+		createClient(CLIENT_FILES[1])
+			.user()
+			.create('gun', 'password', (ack) => {
+				expect(ack.err).to.equal('User already created!');
+				done();
+			});
 	});
 
 	it('should auth user', (done) => {
@@ -49,16 +57,16 @@ describe('SEA node client auth', () => {
 		});
 	});
 
-	// Passes if reading a missing key under a nulled node resolves instead of hanging.
-	it('should not stuck on null node', async () => {
-		const firstAck = await gunClient.user().get('test').promPut({ z: 1 });
-
-		const nullAck = await gunClient.user().get('test').promPut(null);
-		const missingValue = await gunClient.user().get('test').get('w');
+	// Reading a missing key under a nulled node must resolve instead of hanging.
+	it('should not get stuck on a null node', async () => {
+		await gunClient.user().get('test').promPut({ z: 1 });
+		await gunClient.user().get('test').promPut(null);
+		const missing = await gunClient.user().get('test').get('w');
+		expect(missing).to.be(undefined);
 	});
 
 	after(() => {
-		server.close(() => {});
-		process.exit(-1);
+		server.close();
+		removeData();
 	});
 });

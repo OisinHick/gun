@@ -15,8 +15,8 @@ const SEA = Gun.SEA;
   // now let's share private data with someone:
   const alice = await SEA.pair();
   const bob = await SEA.pair();
-  enc = await SEA.encrypt('shared data', await SEA.secret(bob.epub, alice));
-  await SEA.decrypt(enc, await SEA.secret(alice.epub, bob));
+  enc = await SEA.encrypt('shared data', (await SEA.secret(bob.epub, alice))!);
+  await SEA.decrypt(enc, (await SEA.secret(alice.epub, bob))!);
   // `.secret` is Elliptic-curve Diffie–Hellman
   // Bob allows Alice to write to part of his graph, he creates a certificate for Alice
   const certificate = await SEA.certify(alice.pub, ['^AliceOnly.*'], bob);

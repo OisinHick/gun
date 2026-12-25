@@ -28,7 +28,7 @@ export interface IGunInstanceRoot<
    */
   put<V extends Partial<TNode> & Record<string, GunSchema>>(
     value: V,
-    callback?: GunCallbackPut,
+    callback?: GunCallbackPut | null,
     options?: GunOptionsPut
   ): TGunInstance;
 
@@ -38,8 +38,8 @@ export interface IGunInstanceRoot<
    * @param soul The soul of an object that you saved from earlier
    * @param callback The callback is a listener for read errors, not found, and updates.
    *  It may be called multiple times for a single request, since gun uses a reactive
-   *  streaming architecture. Generally, you'll find `.not`, `.on`, and `.once` as more
-   *  convenient for every day use
+   *  streaming architecture. Generally, you'll find `.on` and `.once` more convenient
+   *  for every day use
    */
   get<
     V extends GunSoul2TNode<S>,
@@ -57,8 +57,8 @@ export interface IGunInstanceRoot<
    *  earlier (or that will be saved later)
    * @param callback The callback is a listener for read errors, not found, and updates.
    *  It may be called multiple times for a single request, since gun uses a reactive
-   *  streaming architecture. Generally, you'll find `.not`, `.on`, and `.once` as more
-   *  convenient for every day use
+   *  streaming architecture. Generally, you'll find `.on` and `.once` more convenient
+   *  for every day use
    */
   get<
     V extends N[K],
@@ -75,8 +75,8 @@ export interface IGunInstanceRoot<
    * @param query LEX query
    * @param callback The callback is a listener for read errors, not found, and updates.
    *  It may be called multiple times for a single request, since gun uses a reactive
-   *  streaming architecture. Generally, you'll find `.not`, `.on`, and `.once` as more
-   *  convenient for every day use
+   *  streaming architecture. Generally, you'll find `.on` and `.once` more convenient
+   *  for every day use
    */
   get<V extends N[K], K extends keyof N & string, N extends TNode = TNode>(
     query: LEXQuery<K>,

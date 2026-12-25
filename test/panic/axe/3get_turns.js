@@ -56,14 +56,11 @@ manager.start({
 });
 
 var relays = clients.filter('Node.js');
-var relay1 = relays.pluck(1);
 
 var browsers = clients.excluding(relays);
 var browser1 = browsers.pluck(1);
-var browser2 = relays.excluding(browser1).pluck(1);
-var browser3 = relays.excluding([browser1, browser2]).pluck(1);
-var browser4 = relays.excluding([browser1, browser2]).pluck(1);
-var browser5 = relays.excluding([browser1, browser2]).pluck(1);
+var browser2 = browsers.excluding(browser1).pluck(1);
+var browser3 = browsers.excluding([browser1, browser2]).pluck(1);
 
 describe('Dedup load balancing GETs', function () {
 	this.timeout(10 * 60 * 1000);
@@ -82,10 +79,7 @@ describe('Dedup load balancing GETs', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -124,7 +118,7 @@ describe('Dedup load balancing GETs', function () {
 							return;
 						}
 
-						const gun = Gun({ file: env.i + 'data', peers, web: server });
+						Gun({ file: env.i + 'data', peers, web: server });
 						server.listen(port, function () {
 							test.done();
 						});
@@ -144,7 +138,7 @@ describe('Dedup load balancing GETs', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (browser, id) {
+		browsers.each(function (browser) {
 			tests.push(
 				browser.run(
 					function (test) {
@@ -169,7 +163,7 @@ describe('Dedup load balancing GETs', function () {
 						}
 						test.async();
 
-						gun.get('test').on(function (data) {
+						gun.get('test').on(function () {
 							if (window.C) {
 								return;
 							}
@@ -206,10 +200,9 @@ describe('Dedup load balancing GETs', function () {
 	it('Carl already has the data.', function () {
 		return browser3.run(
 			function (test) {
-				test.async();
-				if (gun._.graph.test.hello === 'world') {
-					// TODO: BAD! Tests should probably not use non-API ways to check things. But whatever, hacky for now.
-					test.done();
+				// Look in the graph itself: reading through the API would ask for the data.
+				if ((gun._.graph.test || '').hello !== 'world') {
+					test.fail('Carl does not have the data.');
 				}
 			},
 			{ acks: config.relays }
@@ -220,15 +213,14 @@ describe('Dedup load balancing GETs', function () {
 		return browser1.run(
 			function (test) {
 				if (window.ID !== 1) {
-					console.log('FAIL: Alice not match ID');
-					alice_mismatch;
+					test.fail('This browser is not Alice.');
+					return;
 				}
 				if (gun._.graph.test) {
-					// TODO: BAD! Tests should probably not use non-API ways to check things. But whatever, hacky for now.
-					console.log(
-						'FAIL: Alice got synced data she was not subscribed to. This may mean a more basic feature (pub/sub) of AXE is broken.'
+					test.fail(
+						'Alice got synced data she was not subscribed to. This may mean a more basic feature (pub/sub) of AXE is broken.'
 					);
-					alice_already_had_the_data;
+					return;
 				}
 				test.async();
 

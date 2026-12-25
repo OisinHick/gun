@@ -77,10 +77,8 @@ var carl = browsers.excluding(alice).pluck(1);
 describe(
 	'Load test ' + config.browsers + ' browser(s) across ' + config.servers + ' server(s)!',
 	function () {
-		this.timeout(50 * 60 * 1000);
-
-		console.log('start', config.pair);
 		// Long timeout: the browsers may have to be opened by hand.
+		this.timeout(50 * 60 * 1000);
 
 		it('Generate keypair', async function () {
 			return (config.pair = await require('gun/sea').pair());
@@ -103,7 +101,7 @@ describe(
 							test.async();
 							// Remove the data of an earlier run.
 							try {
-								require('fs').unlinkSync(env.i + 'data.json');
+								require('gun/lib/fsrm')('', env.i + 'data');
 							} catch (e) {}
 							const server = require('http').createServer(function (req, res) {
 								res.end('I am ' + env.i + '!');
@@ -116,7 +114,7 @@ describe(
 									'GUN not found! You need to link GUN to PANIC. Nesting the `gun` repo inside a `node_modules` parent folder often fixes this.'
 								);
 							}
-							const gun = Gun({
+							Gun({
 								file: env.i + 'data',
 								web: server,
 								axe: false,
@@ -136,19 +134,19 @@ describe(
 		});
 
 		it(config.browsers + ' browser(s) have joined!', function () {
-			require('./util/open').web(config.browsers, 'http://' + ('localhost' || config.IP) + ':' + config.port);
+			// SEA needs WebCrypto, which browsers only offer on https or localhost.
+			require('./util/open').web(config.browsers, 'http://localhost:' + config.port);
 			return browsers.atLeast(config.browsers);
 		});
 
 		it('Browsers load SEA!', function () {
 			const tests = [];
 			let i = 0;
-			browsers.each(function (client, id) {
+			browsers.each(function (client) {
 				tests.push(
 					client.run(
 						function (test) {
 							test.async();
-							console.log('load?');
 							function load(src, callback) {
 								const script = document.createElement('script');
 								script.onload = callback;
@@ -169,7 +167,7 @@ describe(
 		it('Browsers initialized gun!', function () {
 			const tests = [];
 			let i = 0;
-			browsers.each(function (client, id) {
+			browsers.each(function (client) {
 				tests.push(
 					client.run(
 						function (test) {
@@ -210,10 +208,8 @@ describe(
 				mesh = gun.back('opt.mesh');
 				mesh.old = mesh.say;
 				mesh.say = function () {};
-				randomText = String.random || Gun.text.random;
+				randomText = String.random;
 				i = test.props.each;
-				const chat = {};
-				const state = Gun.state();
 				const status = 'generating ' + i + ' records...';
 				console.log(status);
 				$('b').text(status);
@@ -226,11 +222,13 @@ describe(
 					while (--j && i) {
 						--i;
 						ref.get(i).put(randomText(100) + data + padding, function (ack) {
-							console.log('err?', ack);
+							if (ack.err) {
+								test.fail(ack.err);
+							}
 						});
 					}
 					if (i === 0) {
-						ref.get('1').once(function (value) {
+						ref.get('1').once(function () {
 							mesh.say = mesh.old;
 							test.done();
 							$('b').text('');
@@ -239,7 +237,7 @@ describe(
 					}
 					setTimeout.turn(generateBatch);
 				}
-				gun.on('auth', function (ack) {
+				gun.on('auth', function () {
 					setTimeout(generateBatch, 9);
 				});
 				window.ref = gun.user().auth(env.pair);
@@ -267,15 +265,16 @@ describe(
 				const $count = $('i');
 				let startedAt = Date.now();
 				const firstStartedAt = startedAt;
-				ref.map().once(function (value, key) {
-					if (!(
-						startedAt &&
-						console.log('first:', $('span').text((summary = (Date.now() - startedAt) / 1000)) && summary)
-					)) {
+				ref.map().once(function (value) {
+					if (startedAt) {
+						summary = (Date.now() - startedAt) / 1000;
+						console.log('first:', summary);
+						$('span').text(summary);
 						startedAt = null;
 					}
 					if (!value) {
-						no_data;
+						test.fail('Alice got an empty message.');
+						return;
 					}
 					latestValue = value;
 					latestCount = ++i;

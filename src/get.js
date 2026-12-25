@@ -229,8 +229,6 @@ function soul(gun, callback, options, context) {
 	chainContext.jam = [[callback, context]];
 	gun.get(
 		(msg, listener) => {
-			let resolvedSoul;
-
 			if (
 				msg.put === undefined &&
 				!chainContext.root.opt.super &&
@@ -252,8 +250,7 @@ function soul(gun, callback, options, context) {
 				waiting = waiting[1];
 				if (waitingCallback) {
 					waitingCallback(
-						(resolvedSoul =
-							source.link || source.soul || Gun.valid(msg.put) || ((msg.put || {})._ || {})['#']),
+						source.link || source.soul || Gun.valid(msg.put) || ((msg.put || {})._ || {})['#'],
 						waiting,
 						msg,
 						listener

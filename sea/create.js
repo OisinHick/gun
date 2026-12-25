@@ -19,19 +19,16 @@ User.prototype.create = function (...args) {
 			: args[1] && typeof args[1] === 'object' && (args[1].pub || args[1].epub)
 				? args[1]
 				: null;
-	const alias = pair && (pair.pub || pair.epub) ? pair.pub : typeof args[0] === 'string' ? args[0] : null;
-	const pass =
-		pair && (pair.pub || pair.epub) ? pair : alias && typeof args[1] === 'string' ? args[1] : null;
+	const alias = pair ? pair.pub : typeof args[0] === 'string' ? args[0] : null;
+	const pass = pair || (alias && typeof args[1] === 'string' ? args[1] : null);
 	// The callback may stand anywhere after the credentials.
-	let callback = args.filter((arg) => typeof arg === 'function')[0] || null;
+	const callback = args.find((arg) => typeof arg === 'function') || noop;
 	// Options are the last argument, if that is an object.
-	let opt =
-		args && args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
+	let opt = args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
 
 	const gun = this;
 	const context = gun._;
 	const root = gun.back(-1);
-	callback = callback || noop;
 	opt = opt || {};
 	if (opt.check !== false) {
 		let err;
@@ -47,22 +44,18 @@ User.prototype.create = function (...args) {
 		}
 	}
 	if (context.ing) {
-		(callback || noop)({ err: Gun.log('User is already being created or authenticated!'), wait: true });
+		callback({ err: Gun.log('User is already being created or authenticated!'), wait: true });
 		return gun;
 	}
 	context.ing = true; // one create/auth at a time
-	// The steps below run in order: a -> b -> ... -> i. `act` also holds their shared state.
+	// The steps below run in order: a -> b -> c -> f -> g -> h and i. `act` also holds their shared state.
 	const act = {};
 	// a: we know if the alias is taken; stretch the password.
 	act.a = function (pubs) {
 		act.pubs = pubs;
 		if (pubs && !opt.already) {
 			// Best effort only: peers cannot guarantee that an alias is unique.
-			const ack = { err: Gun.log('User already created!') };
-			context.ing = false;
-			(callback || noop)(ack);
-			gun.leave();
-			return;
+			return act.err('User already created!');
 		}
 		act.salt = String.random(64);
 		// PBKDF2 is slow on purpose, against brute force.
@@ -77,31 +70,25 @@ User.prototype.create = function (...args) {
 			SEA.pair(act.c);
 		}
 	};
-	// c: log the user in, in memory, and start the public account data.
+	// c: log the user in, in memory, and encrypt the private keys.
 	act.c = function (pair) {
-		act.pair = pair || {};
+		if (!pair || !act.proof) {
+			return act.err('User could not be created!');
+		}
+		act.pair = pair;
 		const user = context.root.user;
 		if (user) {
 			user._.sea = pair;
 			user.is = { pub: pair.pub, epub: pair.epub, alias };
 		}
 		// Everything except `pub` gets signed, automatically, by the firewall (./index).
-		// TODO: the extra steps d and e are no longer needed.
-		act.data = { pub: pair.pub };
-		act.d();
-	};
-	act.d = function () {
-		act.data.alias = alias;
-		act.e();
-	};
-	act.e = function () {
-		act.data.epub = act.pair.epub;
-		const kpub = get(act.pair, 'kpub');
-		const kpriv = get(act.pair, 'kpriv');
+		act.data = { pub: pair.pub, alias, epub: pair.epub };
+		const kpub = get(pair, 'kpub');
+		const kpriv = get(pair, 'kpriv');
 		if (kpub) {
 			act.data.kpub = kpub;
 		}
-		const secretKeys = { priv: act.pair.priv, epriv: act.pair.epriv };
+		const secretKeys = { priv: pair.priv, epriv: pair.epriv };
 		if (kpriv) {
 			secretKeys.kpriv = kpriv;
 		}
@@ -110,22 +97,19 @@ User.prototype.create = function (...args) {
 	};
 	// f: pack the encrypted keys and the salt into the `auth` property.
 	act.f = function (auth) {
+		if (!auth) {
+			return act.err('User could not be created!');
+		}
 		act.data.auth = JSON.stringify({ ek: auth, s: act.salt });
-		act.g(act.data.auth);
+		act.g();
 	};
 	// g: save the account and add it to the alias list.
-	act.g = function (auth) {
-		let soul;
-		act.data.auth = act.data.auth || auth;
-		root
-			.get((soul = '~' + act.pair.pub))
-			.put(act.data)
-			.on(act.h);
-		const link = {};
-		link[soul] = { '#': soul };
+	act.g = function () {
+		const soul = '~' + act.pair.pub;
+		root.get(soul).put(act.data).on(act.h);
 		root
 			.get('~@' + alias)
-			.put(link)
+			.put({ [soul]: { '#': soul } })
 			.get(soul)
 			.on(act.i);
 	};
@@ -155,6 +139,11 @@ User.prototype.create = function (...args) {
 			}
 		}
 	};
+	act.err = function (reason) {
+		context.ing = false;
+		callback({ err: Gun.log(reason) });
+		gun.leave();
+	};
 	root.get('~@' + alias).once(act.a);
 	return gun;
 };
@@ -170,8 +159,7 @@ User.prototype.leave = function (opt, callback) {
 	}
 	if (SEA.window) {
 		try {
-			let session = {};
-			session = SEA.window.sessionStorage;
+			const session = SEA.window.sessionStorage;
 			delete session.recall;
 			delete session.pair;
 		} catch (error) {}

@@ -9,20 +9,23 @@
 <script src="../../../gun/axe.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/emojione@4.0.0/lib/js/emojione.min.js"></script>
 <script>
-	gun = GUN();
-	chat = gun.get('note' + location.hash.replace('#', '/'));
-	view = document;
-	form.onsubmit = (eve) => {
+	// Chat room: each message is added to a set. The part after # in the address names the room.
+	var gun = GUN();
+	var chat = gun.get('note' + location.hash.replace('#', '/'));
+	form.onsubmit = (event) => {
+		event.preventDefault();
 		chat.set(who.value + ': ' + what.value);
-		eve.preventDefault((what.value = ''));
+		what.value = '';
 	};
 	chat.map().on((data, id) => {
-		(view.line = view.getElementById(id) || view.createElement('li')).id = id;
-		list.appendChild(view.line).innerText = emojione.shortnameToUnicode(data);
+		const line = document.getElementById(id) || document.createElement('li');
+		line.id = id;
+		line.innerText = emojione.shortnameToUnicode(data);
+		list.appendChild(line);
 		window.scroll(0, list.offsetHeight);
-		(list.beep = new SpeechSynthesisUtterance()).text = 'new';
-		list.beep.rate = 10;
-		list.beep.pitch = 2;
-		window.speechSynthesis.speak(list.beep);
+		const beep = new SpeechSynthesisUtterance('new');
+		beep.rate = 10;
+		beep.pitch = 2;
+		window.speechSynthesis.speak(beep);
 	});
 </script>

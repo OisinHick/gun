@@ -1,5 +1,5 @@
-// Tests for lib/book.js and the Book based lib/radisk.js: text encoding, page lookups, splits and re-reads.
-// Run with `mocha test/rad/book.js`, or in a browser page that already loaded Gun, book.js and radisk.js.
+// Tests for src/book.js and the Book based rad.js: text encoding, page lookups, splits and re-reads.
+// Run with `mocha test/rad/book.js`, or in a browser page that already loaded gun.js and rad.js (rad/mocha.html).
 var root;
 var Gun;
 // Wipe storage left by earlier runs, then load Gun (an already loaded browser build is reused).
@@ -19,23 +19,35 @@ var Gun;
 		}
 	} catch (e) {}
 	if (root.Gun) {
-		root.Gun = root.Gun;
 		root.Gun.TESTING = true;
 	} else {
 		try {
 			require('fs').unlinkSync('data.json');
 		} catch (e) {}
 		try {
-			require('../../lib/fsrm')('radatatest');
+			require('../../lib/fsrm')('', 'radatatest');
 		} catch (e) {}
 		root.Gun = require('../../gun');
 		root.Gun.TESTING = true;
-		require('../../lib/store');
-		require('../../lib/rfs');
+		require('../../rad'); // brings Book along
+		// rad.js writes its pages into a folder, but does not create it.
+		const fs = require('fs');
+		const fsrm = require('../../lib/fsrm');
+		const folders = ['radatatest', 'zadata', 'azadata', 'azadatab', 'badata', 'pu-data', 'gen'];
+		const removeFolders = () => {
+			folders.forEach((folder) => {
+				fsrm('', folder);
+			});
+		};
+		removeFolders();
+		folders.forEach((folder) => {
+			fs.mkdirSync(folder);
+		});
+		after(removeFolders);
 	}
 
 	try {
-		const expect = (global.expect = require('../expect'));
+		global.expect = require('../expect');
 	} catch (e) {}
 })(this);
 
@@ -271,7 +283,6 @@ var Gun;
 		const Book = setTimeout.Book || require('../../lib/book');
 		opt.chunk = 1000;
 		const rad = RAD(opt);
-		const ESCAPE = String.fromCharCode(27);
 
 		describe('Book', function () {
 			this.timeout(1000 * 9);
@@ -288,12 +299,12 @@ var Gun;
 				if (root.localStorage) {
 					root.localStorage.clear();
 				}
-				indexedDB.deleteDatabase('radatatest').onsuccess = function (e) {
+				indexedDB.deleteDatabase('radatatest').onsuccess = function () {
 					done();
 				};
 			});
 
-			describe('Book Format', (done) => {
+			describe('Book Format', () => {
 				const B = Book;
 				it('encode decode', () => {
 					expect(B.decode(B.encode(null))).to.be(null);
@@ -311,14 +322,14 @@ var Gun;
 					expect(B.decode(B.encode('he||o'))).to.be('he||o');
 					expect(B.decode(B.encode('ho|y ha|o'))).to.be('ho|y ha|o');
 					expect(B.decode(B.encode('he||||y'))).to.be('he||||y');
-					expect(B.decode(B.encode('ho|\|ow'))).to.be('ho|\|ow');
+					expect(B.decode(B.encode('ho||ow'))).to.be('ho||ow');
 					expect(B.decode(B.encode('so\\rrow'))).to.be('so\\rrow');
-					expect(B.decode(B.encode('bo\\|\|row'))).to.be('bo\\|\|row');
+					expect(B.decode(B.encode('bo\\||row'))).to.be('bo\\||row');
 					expect(
 						B.decode(
-							B.encode('||\áãbbçcddéẽffǵghhíĩj́jḱkĺlḿmńñóõṕpqqŕrśsttẃwúǘũxxýỹźzàbcdèfghìjklm̀ǹòpqrstùǜẁxỳz|')
+							B.encode('||áãbbçcddéẽffǵghhíĩj́jḱkĺlḿmńñóõṕpqqŕrśsttẃwúǘũxxýỹźzàbcdèfghìjklm̀ǹòpqrstùǜẁxỳz|')
 						)
-					).to.be('||\áãbbçcddéẽffǵghhíĩj́jḱkĺlḿmńñóõṕpqqŕrśsttẃwúǘũxxýỹźzàbcdèfghìjklm̀ǹòpqrstùǜẁxỳz|');
+					).to.be('||áãbbçcddéẽffǵghhíĩj́jḱkĺlḿmńñóõṕpqqŕrśsttẃwúǘũxxýỹźzàbcdèfghìjklm̀ǹòpqrstùǜẁxỳz|');
 				});
 				it('heal', () => {
 					const page = '| |-|+|' + B.encode('he||o!') + '|+0|+42.69|' + B.encode('he|p') + '|+Infinity|';
@@ -333,23 +344,24 @@ var Gun;
 						'+Infinity'
 					]);
 				});
+				// Skipped: encode() writes objects, but decode() returns their text instead of rebuilding them.
 				it.skip('encode decode object', () => {
 					expect(B.decode(B.encode({ foo: 'bar', a: 1 }))).to.be.eql({ foo: 'bar', a: 1 });
 				});
 			});
 
-			describe('BASIC API', (done) => {
+			describe('BASIC API', () => {
 				// TODO: slot("") and slot("ab") loop forever in the heal step; it must first detect that the page is not corrupted.
 
 				it('write', (done) => {
-					rad('hello', 'world', (err, ok) => {
+					rad('hello', 'world', (err) => {
 						expect(err).to.not.be.ok();
 						done();
 					});
 				});
 
 				it('read', (done) => {
-					rad('hello', (page, err) => {
+					rad('hello', (page) => {
 						const value = page.get('hello');
 						expect(value).to.be('world');
 						done();
@@ -370,7 +382,7 @@ var Gun;
 			];
 			root.rad = rad;
 
-			describe('can in-memory write & read all primitives', (done) => {
+			describe('can in-memory write & read all primitives', () => {
 				prim.forEach((type) => {
 					const book = setTimeout.Book();
 					it('save ' + type, (done) => {
@@ -384,13 +396,13 @@ var Gun;
 				});
 			});
 
-			describe('can disk write & read all primitives', (done) => {
+			describe('can disk write & read all primitives', () => {
 				prim.forEach((type) => {
 					it('save ' + type, (done) => {
 						setTimeout(() => {
-							rad('type-' + type, type, (err, ok) => {
+							rad('type-' + type, type, (err) => {
 								expect(err).to.not.be.ok();
-								rad('type-' + type, (page, err) => {
+								rad('type-' + type, (page) => {
 									const value = page.get('type-' + type);
 									expect(value).to.be(type);
 									done();
@@ -402,11 +414,9 @@ var Gun;
 			});
 
 			describe('error on invalid primitives', () => {
-				console.log(
-					'TODO: TESTS! Add invalid data type tests, error checking. HINT: Maybe also add invisible ASCII character tests here too.'
-				);
+				// Skipped: the experimental RAD does not check values, so NaN is stored without an error.
 				it.skip('test invalid', (done) => {
-					rad('type-NaN', NaN, (err, ok) => {
+					rad('type-NaN', NaN, (err) => {
 						expect(err).to.be.ok();
 						done();
 					});
@@ -422,9 +432,9 @@ var Gun;
 					const opt = { file: 'zadata' };
 					const prev = RAD(opt);
 
-					prev('helloz', 'world', (err, ok) => {
-						prev('helloz', (page, err) => {
-							prev('zalice', 'yay', (err) => {
+					prev('helloz', 'world', () => {
+						prev('helloz', (page) => {
+							prev('zalice', 'yay', () => {
 								expect(page.text.split('helloz').length).to.be(2);
 								done();
 							});
@@ -436,9 +446,9 @@ var Gun;
 					const opt = { file: 'azadata' };
 					const prev = RAD(opt);
 
-					prev('helloz', 'world', (err, ok) => {
-						prev('helloz', (page, err) => {
-							prev('azalice', 'yay', (err) => {
+					prev('helloz', 'world', () => {
+						prev('helloz', (page) => {
+							prev('azalice', 'yay', () => {
 								expect(page.text.split('helloz').length).to.be(2);
 								done();
 							});
@@ -449,12 +459,12 @@ var Gun;
 				it('test if adding an in-memory word merges with previously written disk data', (done) => {
 					const prev = RAD(opt);
 
-					prev('pa-alice', 'hello', (err, ok) => {
+					prev('pa-alice', 'hello', (err) => {
 						expect(err).to.not.be.ok();
 
 						setTimeout(() => {
 							const rad = RAD(opt);
-							rad('pa-bob', 'banana', (err, ok) => {
+							rad('pa-bob', 'banana', (err) => {
 								expect(err).to.not.be.ok();
 								const text = rad.book.list[0].text;
 								const keyIndex = text.indexOf('pa-alice');
@@ -471,12 +481,12 @@ var Gun;
 					const opt = { file: 'azadatab' };
 					const prev = RAD(opt);
 
-					prev('pa-alice', 'hello', (err, ok) => {
+					prev('pa-alice', 'hello', (err) => {
 						expect(err).to.not.be.ok();
 
 						setTimeout(() => {
 							const rad = RAD(opt);
-							rad('pa-alex', 'banana', (err, ok) => {
+							rad('pa-alex', 'banana', (err) => {
 								expect(err).to.not.be.ok();
 								const text = rad.book.list[0].text;
 								const keyIndex = text.indexOf('pa-alice');
@@ -493,23 +503,25 @@ var Gun;
 					const opt = { file: 'badata' };
 					const prev = RAD(opt);
 
-					prev('ba-bob', 'hello', (err, ok) => {
+					prev('ba-bob', 'hello', (err) => {
 						expect(err).to.not.be.ok();
 
 						setTimeout(() => {
 							const rad = RAD(opt);
-							rad('ba-a|ice', 'banana', (err, ok) => {
+							rad('ba-a|ice', 'banana', (err) => {
 								expect(err).to.not.be.ok();
 								const text = rad.book.list[0].text;
-								const keyIndex = text.indexOf('ba-a|ice');
+								const keyIndex = text.indexOf('ba-a%7Cice'); // '|' separates entries, so it is escaped
 								expect(keyIndex).to.not.be(-1);
 								const valueIndex = text.indexOf('banana');
-								expect(valueIndex - keyIndex < 'ba-a|ice'.length + 3).to.be.ok();
+								expect(valueIndex - keyIndex < 'ba-a%7Cice'.length + 3).to.be.ok();
 								const nextKeyIndex = text.indexOf('ba-bob');
 								if (nextKeyIndex < keyIndex) {
 									console.log('ERROR! Escaped word not sorted correctly!!!');
 								}
 								expect(nextKeyIndex > keyIndex).to.be.ok();
+								expect(rad.book('ba-a|ice')).to.be('banana');
+								expect(rad.book('ba-bob')).to.be('hello');
 								done();
 							});
 						}, 99);
@@ -521,14 +533,14 @@ var Gun;
 					const prev = RAD(opt);
 					prev('pu-zach', 'zap');
 					prev('pu-alex', 'yay');
-					prev('pu-alice', 'hello', (err, ok) => {
+					prev('pu-alice', 'hello', (err) => {
 						expect(err).to.not.be.ok();
 
 						const rad = RAD(opt);
-						rad('pu-alice', 'cool', (err, ok) => {
+						rad('pu-alice', 'cool', (err) => {
 							expect(err).to.not.be.ok();
 							const next = RAD(opt);
-							next('pu-alice', (page, err) => {
+							next('pu-alice', (page) => {
 								expect('cool').to.be(page.get('pu-alice'));
 								done();
 							});
@@ -545,7 +557,6 @@ var Gun;
 				const opt = { file: 'gen' };
 				let rad = RAD(opt);
 				it('Generate more than 1 page', (done) => {
-					const unusedIndex = 0;
 					names.forEach((name) => {
 						name = name.toLowerCase();
 						rad(name, makeValue(name));
@@ -557,11 +568,11 @@ var Gun;
 
 				it('Make sure parseless lookup works with incrementally parsed values', (done) => {
 					rad = RAD(opt);
-					rad('adora', (page, err) => {
+					rad('adora', (page) => {
 						const value = page.get('adora');
 						expect(makeValue('adora')).to.be(value);
 
-						rad('aia', (page, err) => {
+						rad('aia', (page) => {
 							const value = page.get('aia');
 							expect(makeValue('aia')).to.be(value);
 							done();
@@ -573,7 +584,7 @@ var Gun;
 					rad = RAD(opt);
 					names.forEach((name) => {
 						name = name.toLowerCase();
-						rad(name + 'a', (page, err) => {
+						rad(name, (page) => {
 							const value = page.get(name);
 							expect(makeValue(name)).to.be(value);
 
@@ -582,33 +593,11 @@ var Gun;
 						});
 					});
 				});
-
-				it.skip('index metadata', (done) => {
-					localStorage.clear();
-					const Book = setTimeout.Book;
-					const rad = setTimeout.RAD();
-					let i = 200;
-					while (--i) {
-						rad('store' + i, Math.random() + 'r' + Math.random());
-					}
-					console.log('switch test to a test of replication, maybe with panic');
-					rad('store150', (page, err) => {
-						console.log('<<<<<<<<<');
-						page.meta = 'https://localhost:9876,https://localhost:9877';
-						let i = 200;
-						while (--i) {
-							rad('store' + i + 'b', Math.random() + 'r' + Math.random());
-						}
-						console.log('>>>>>>>>>');
-					});
-				});
 			});
 
 			describe('API usage checks', () => {
-				const opt = { file: 'search' };
-				const search = RAD(opt);
 				const book = Book();
-				it('read results from in-memory data', async (done) => {
+				it('read results from in-memory data', (done) => {
 					book('hello', '1data');
 					let results = book.page('wat').read();
 					expect(results).to.be.eql(['1data']);
@@ -619,46 +608,6 @@ var Gun;
 					results = book.page('wat').read();
 					expect(results).to.be.eql(['1dataZ', '2data']);
 					done();
-				});
-			});
-
-			console.log('Performance Tests: 2023 Nov 12, 60M put/sec, 120M get/sec, 1M get/sec with splits.');
-		});
-
-		const allNames = names;
-		// Disabled by the `return;` below; the GUN level tests that do run are in rad.js.
-		describe.skip('RAD + GUN', function () {
-			return;
-			this.timeout(1000 * 9);
-			const chunkSize = 1000;
-			Gun.on('opt', function (root) {
-				root.opt.localStorage = false;
-				if (Gun.window) {
-					console.log('RAD disabling localStorage during tests.');
-				}
-				this.to.next(root);
-			});
-			const gun = Gun({ chunk: chunkSize });
-
-			it('write contacts', (done) => {
-				let key;
-				const all = {};
-				let timer;
-				let start;
-				names.forEach((name, index) => {
-					all[++index] = true;
-					key = name.toLowerCase();
-					gun
-						.get('names')
-						.get(key)
-						.put({ name: name, age: index }, (ack) => {
-							expect(ack.err).to.not.be.ok();
-							delete all[index];
-							if (!Object.empty(all)) {
-								return;
-							}
-							done();
-						});
 				});
 			});
 		});

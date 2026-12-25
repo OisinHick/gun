@@ -1,6 +1,5 @@
 // PANIC demo: Alice streams her camera through GUN with QVDev's GunStreamer (loaded from a CDN),
-// and the other browsers show it. It has to be watched and stopped by hand: the viewer step never
-// reports that it is done.
+// and the other browsers show it. Alice needs a camera.
 // Run with: mocha test/panic/livestream.js
 
 var config = {
@@ -11,8 +10,7 @@ var config = {
 	route: {
 		'/': __dirname + '/index.html',
 		'/gun.js': __dirname + '/../../gun.js',
-		'/jquery.js': __dirname + '/../../examples/jquery.js',
-		'/livestream.html': __dirname + '/livestream.html'
+		'/jquery.js': __dirname + '/../../examples/jquery.js'
 	}
 };
 
@@ -42,7 +40,6 @@ manager.start({
 });
 
 var servers = clients.filter('Node.js');
-var bob = servers.pluck(1);
 var browsers = clients.excluding(servers);
 var alice = browsers.pluck(1);
 var others = browsers.excluding(alice);
@@ -64,10 +61,7 @@ describe('Broadcast Video', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -84,7 +78,7 @@ describe('Broadcast Video', function () {
 							}
 						}
 						console.log(port, ' connect to ', peers);
-						const gun = Gun({ file: env.i + 'data', peers, web: server });
+						Gun({ file: env.i + 'data', peers, web: server });
 						server.listen(port, function () {
 							test.done();
 						});
@@ -104,15 +98,17 @@ describe('Broadcast Video', function () {
 	it("Browsers load QVDev's streaming!", function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
 						test.async();
-						console.log('load?');
 						function load(src, callback) {
 							const script = document.createElement('script');
 							script.onload = callback;
+							script.onerror = function () {
+								test.fail('Could not load ' + src);
+							};
 							script.src = src;
 							document.head.appendChild(script);
 						}
@@ -137,7 +133,7 @@ describe('Broadcast Video', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -177,7 +173,7 @@ describe('Broadcast Video', function () {
 					},
 					video_id: 'video',
 					recordInterval: 1000, // how long each chunk?
-					onRecordStateChange: function (state) {
+					onRecordStateChange: function () {
 						// a real page would update its play/pause buttons here
 					},
 					onDataAvailable: function (data) {
@@ -185,7 +181,7 @@ describe('Broadcast Video', function () {
 					} // pass recorded data to streamer
 				}));
 				record.startCamera();
-				$('#video').on('playing', function (event) {
+				$('#video').on('playing', function () {
 					record.record();
 					test.done();
 				});
@@ -206,8 +202,10 @@ describe('Broadcast Video', function () {
 					streamerId: 'video',
 					debug: true //For debug logs
 				});
+				$('#video').one('playing', function () {
+					test.done();
+				});
 				gun.get('livestream').on(function (data) {
-					window.data = data;
 					view.onStreamerData(data);
 				});
 			},

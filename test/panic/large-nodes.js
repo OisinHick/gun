@@ -1,12 +1,13 @@
 // PANIC test: Alice saves one node with thousands of fields and waits for the acknowledgement.
-// The steps after 'Put' are disabled by a `return`.
-// Run with: mocha test/panic/large-nodes.js (open the browser pages by hand)
+// Then Dave must read the whole node from the server.
+// Run with: mocha test/panic/large-nodes.js
 
 var config = {
 	IP: require('ip').address(),
 	port: 8765,
 	servers: 1,
 	browsers: 2,
+	each: 25000,
 	route: {
 		'/': __dirname + '/index.html',
 		'/gun.js': __dirname + '/../../gun.js',
@@ -40,12 +41,11 @@ manager.start({
 });
 
 var servers = clients.filter('Node.js');
-var bob = servers.pluck(1);
 var browsers = clients.excluding(servers);
 var alice = browsers.pluck(1);
 var dave = browsers.excluding(alice).pluck(1);
 
-describe('Put ACK', function () {
+describe('Large nodes', function () {
 	this.timeout(10 * 60 * 1000);
 
 	it('Servers have joined!', function () {
@@ -62,10 +62,7 @@ describe('Put ACK', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -82,7 +79,7 @@ describe('Put ACK', function () {
 							}
 						}
 						console.log(port, ' connect to ', peers);
-						const gun = Gun({ file: env.i + 'data', peers, web: server, chunk: 1024 * 10 });
+						Gun({ file: env.i + 'data', peers, web: server, chunk: 1024 * 10 });
 						server.listen(port, function () {
 							test.done();
 						});
@@ -95,16 +92,14 @@ describe('Put ACK', function () {
 	});
 
 	it(config.browsers + ' browser(s) have joined!', function () {
-		console.log(
-			'PLEASE OPEN http://' + config.IP + ':' + config.port + ' IN ' + config.browsers + ' BROWSER(S)!'
-		);
+		require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
 		return browsers.atLeast(config.browsers);
 	});
 
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -130,81 +125,55 @@ describe('Put ACK', function () {
 			function (test) {
 				console.log('I AM ALICE');
 				test.async();
-				let i = test.props.each || 25000;
+				let i = test.props.each;
 				const node = {};
-				while (--i) {
-					node[Gun.text.random(9)] = i;
+				while (i--) {
+					node['field' + i] = i;
 				}
 				const startedAt = Date.now();
 				ref.put(node, function (ack) {
-					console.log('acks:', Date.now() - startedAt, ack);
+					if (ack.err) {
+						test.fail(ack.err);
+						return;
+					}
+					console.log('saved in', Date.now() - startedAt, 'ms');
 					test.done();
 				});
 			},
-			{ acks: config.servers }
+			{ each: config.each }
 		);
 	});
-	return;
 
 	it('Get', function () {
-		/*
-			Here is the recursive rule for GET, keep replying while hashes mismatch.
-			1. Receive a GET message.
-			2. If it has a hash, and if you have a thing matching the GET, then see if the hashes are the same, if they are then don't ACK, don't relay, end.
-			3. If you would have the thing but do not, then ACK that YOU have nothing.
-			4. If you have a thing matching the GET or an ACK for the GET's message, add the hash to the GET message, and ACK with the thing or ideally the remaining difference.
-			5. Pick ?3? OTHER peers preferably by priority that they have got the thing, send them the GET, plus all "up" peers.
-			6. If no ACKs you are done, end.
-			7. If you get ACKs back to the GET with things and different hashes, optionally merge into the thing you have GOT and update the hash.
-			8. Go to 4.
-		*/
 		return dave.run(
 			function (test) {
-				let timer;
 				console.log('I AM DAVE');
 				test.async();
-				let putCount = 0;
-				ref.hear = ref.hear || [];
-				const originalHear = ref._.root.opt.mesh.hear;
-				ref._.root.opt.mesh.hear = function (raw, peer) {
-					const msg = Gun.obj.ify(raw);
-					console.log('hear:', msg);
-					originalHear(raw, peer);
-					ref.hear.push(msg);
-
-					if (msg.put) {
-						++putCount;
+				const total = test.props.each;
+				let timer;
+				let found = 0;
+				const giveUp = setTimeout(function () {
+					clearInterval(timer);
+					test.fail('Dave got only ' + found + ' of ' + total + ' fields.');
+				}, 60 * 1000);
+				ref.on(function () {});
+				// A large node arrives in pieces, so look until it is complete.
+				timer = setInterval(function () {
+					const node = ref._.put || {};
+					found = 0;
+					for (let i = 0; i < total; i++) {
+						if (node['field' + i] === i) {
+							found++;
+						}
 					}
-				};
-				ref.get(function (ack) {
-					if (!ack.put || ack.put.hello !== 'world') {
-						return;
+					if (found === total) {
+						clearTimeout(giveUp);
+						clearInterval(timer);
+						test.done();
 					}
-					if (putCount > 1) {
-						too_many_acks;
-					}
-
-					clearTimeout(timer);
-					timer = setTimeout(test.done, 1000);
-				});
+				}, 500);
 			},
-			{ acks: config.servers }
-		);
-	});
-
-	it('DAM', function () {
-		return alice.run(
-			function (test) {
-				test.async();
-				if (ref.say) {
-					said_too_much;
-				}
-				if (ref.hear.length > 1) {
-					heard_to_much;
-				}
-				test.done();
-			},
-			{ acks: config.servers }
+			{ each: config.each }
 		);
 	});
 
@@ -216,7 +185,7 @@ describe('Put ACK', function () {
 	});
 
 	after('Everything shut down.', function () {
-		browsers.run(function () {});
+		require('./util/open').cleanup();
 		return servers.run(function () {
 			process.exit();
 		});

@@ -42,10 +42,6 @@ EDGE_COUNT = 3;
 const DIRTY_COUNT_DEFAULT = 35;
 const DIRTY_COUNT_1241 = 40;
 
-function padToTwoDigits(number) {
-	return (number < 10 ? '0' : '') + number;
-}
-
 function ensureDir(dir) {
 	try {
 		fs.mkdirSync(dir, { recursive: true });
@@ -240,7 +236,9 @@ function sleepSync(milliseconds) {
 		return;
 	} catch (e) {}
 	const endTime = Date.now() + milliseconds;
-	while (Date.now() < endTime) {}
+	while (Date.now() < endTime) {
+		// Busy waiting is the fallback without Atomics.wait.
+	}
 }
 
 // Parses the pre-JSON RAD text format into a radix tree. Returns null if the text is malformed.

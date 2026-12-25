@@ -22,14 +22,15 @@
 <script src="../../../gun/axe.js"></script>
 
 <script>
-	gun = GUN();
-	user = gun.user().recall({ sessionStorage: true });
+	// Public posts of one user, stored under user.get('said').
+	var gun = GUN();
+	var user = gun.user().recall({ sessionStorage: true });
 
 	$('#sign').on('submit', login);
 	$('#up').on('click', () => {
 		user.create($('#alias').val(), $('#pass').val(), login);
 	});
-	function login(eve) {
+	function login() {
 		user.auth($('#alias').val(), $('#pass').val());
 	}
 
@@ -38,10 +39,11 @@
 		user.get('said').map().on(show);
 	});
 	function show(data, id) {
-		return ($('#' + id).get(0) || $('<li>').attr('id', id).prependTo('ul')).text(data);
+		const item = document.getElementById(id) || $('<li>').attr('id', id).prependTo('ul');
+		$(item).text(data);
 	}
 
-	$('#said').on('submit', (eve) => {
+	$('#said').on('submit', () => {
 		if (!user.is) {
 			return;
 		}
@@ -49,5 +51,5 @@
 		$('#say').val('');
 	});
 
-	$(window).on('submit', (eve) => eve.preventDefault());
+	$(window).on('submit', (event) => event.preventDefault());
 </script>

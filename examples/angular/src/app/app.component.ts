@@ -1,7 +1,6 @@
-import { Component, OnInit } from '@angular/core';
+import { Component } from '@angular/core';
 import { Observable } from 'rxjs/Observable';
 import { Subscription } from 'rxjs/Subscription';
-import Gun from 'gun/gun';
 
 import { GunDb } from 'app/gun.service';
 import { on$ } from 'app/gun.helper';
@@ -11,21 +10,20 @@ import { on$ } from 'app/gun.helper';
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.css']
 })
-export class AppComponent implements OnInit {
+export class AppComponent {
   newTodo = '';
 
   todos = this.db.gun.get('todos');
   todos$: Observable<string[]> = on$(this.todos);
 
+  // Set while the todos are logged in the console.
   todosSub: Subscription;
 
   constructor(private db: GunDb) { }
 
-  ngOnInit() { }
-
   add() {
     if (this.newTodo) {
-      this.todos.get(Gun.text.random()).put(this.newTodo);
+      this.todos.get((String as any).random()).put(this.newTodo);
       this.newTodo = '';
     }
   }
@@ -40,5 +38,6 @@ export class AppComponent implements OnInit {
 
   unsub() {
     this.todosSub.unsubscribe();
+    this.todosSub = null;
   }
 }

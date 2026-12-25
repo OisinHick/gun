@@ -25,17 +25,23 @@ Gun.chain.set = function (item, callback, options) {
 		}
 		return gun.get(soul || root.back('opt.uuid')(7)).put(item, callback, options);
 	}
-	gun.put((putLink) => {
-		item.get((itemSoul, unusedContext, msg) => {
-			// TODO: BUG! Is this case still possible? The error is not passed on to the put.
-			if (!itemSoul) {
-				return callback.call(gun, { err: Gun.log('Only a node can be linked! Not "' + msg.put + '"!') });
-			}
-			link = {};
-			link[itemSoul] = { '#': itemSoul };
-			putLink(link);
-		}, true);
-	});
+	gun.put(
+		(putLink) => {
+			item.get((itemSoul, unusedContext, msg) => {
+				// A chain that holds a plain value has no soul.
+				if (typeof itemSoul !== 'string') {
+					const found = msg.put && msg.put[':'] !== undefined ? msg.put[':'] : msg.put;
+					callback.call(gun, { err: Gun.log('Only a node can be linked! Not "' + found + '"!') });
+					return;
+				}
+				link = {};
+				link[itemSoul] = { '#': itemSoul };
+				putLink(link);
+			}, true);
+		},
+		callback,
+		options
+	);
 	return item;
 };
 	

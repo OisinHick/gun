@@ -108,14 +108,14 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 								});
 								test.done();
 							} catch (e) {
-								console.log(e);
+								test.fail(e.message);
 							}
 							return;
 						}
 
 						// Remove the data of an earlier run.
 						try {
-							require('fs').unlinkSync(env.i + 'data.json');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -128,7 +128,7 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 								'GUN not found! You need to link GUN to PANIC. Nesting the `gun` repo inside a `node_modules` parent folder often fixes this.'
 							);
 						}
-						const gun = Gun({ file: env.i + 'data', web: server, localStorage: false, radisk: false });
+						Gun({ file: env.i + 'data', web: server, localStorage: false, radisk: false });
 						server.listen(env.config.port + env.i, function () {
 							test.done();
 						});
@@ -149,7 +149,7 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -187,7 +187,7 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 				"<div>CPU turns stacked: <u></u> <button onclick='this.innerText = Math.random();'>Can you click me?</button><input id='msg' style='width:100%;'><b></b></div>"
 			);
 			test.async();
-			randomText = String.random || Gun.text.random;
+			randomText = String.random;
 			i = test.props.each;
 			chat = {};
 			state = Gun.state();
@@ -237,15 +237,16 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 			const $count = $('i');
 			let startedAt = Date.now();
 			const firstStartedAt = startedAt;
-			ref.map().once(function (value, key) {
-				if (!(
-					startedAt &&
-					console.log('first:', $('span').text((summary = (Date.now() - startedAt) / 1000)) && summary)
-				)) {
+			ref.map().once(function (value) {
+				if (startedAt) {
+					summary = (Date.now() - startedAt) / 1000;
+					console.log('first:', summary);
+					$('span').text(summary);
 					startedAt = null;
 				}
 				if (!value) {
-					no_data;
+					test.fail('Alice got an empty message.');
+					return;
 				}
 				latestValue = value;
 				latestCount = ++i;

@@ -125,7 +125,7 @@ class ScrollWindow {
 					add();
 				}
 			} else if (key > keys[0]) {
-				delete this.elements.delete(keys[0]);
+				this.elements.delete(keys[0]);
 				add();
 			}
 		}

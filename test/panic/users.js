@@ -12,7 +12,6 @@ var config = {
 		'/': __dirname + '/index.html',
 		'/gun.js': __dirname + '/../../gun.js',
 		'/jquery.js': __dirname + '/../../examples/jquery.js',
-		'/cryptomodules.js': __dirname + '/../../lib/cryptomodules.js',
 		'/sea.js': __dirname + '/../../sea.js'
 	}
 };
@@ -44,11 +43,9 @@ manager.start({
 
 var servers = clients.filter('Node.js');
 var server = servers.pluck(1);
-var spawn = servers.excluding(server).pluck(1);
 var browsers = clients.excluding(servers);
 var alice = browsers.pluck(1);
 var bob = browsers.excluding(alice).pluck(1);
-var again = {};
 
 describe('End-to-End Encryption on User Accounts', function () {
 	this.timeout(10 * 60 * 1000);
@@ -63,17 +60,17 @@ describe('End-to-End Encryption on User Accounts', function () {
 				const env = test.props;
 				test.async();
 				try {
-					require('fs').unlinkSync(env.i + 'data');
+					require('gun/lib/fsrm')('', env.i + 'data');
 				} catch (e) {}
 				try {
-					require('fs').unlinkSync(env.i + 1 + 'data');
+					require('gun/lib/fsrm')('', env.i + 1 + 'data');
 				} catch (e) {}
 				const port = env.config.port + env.i;
 				const server = require('http').createServer(function (req, res) {
 					res.end('I am ' + env.i + '!');
 				});
 				const Gun = require('gun');
-				const gun = Gun({ file: env.i + 'data', web: server });
+				Gun({ file: env.i + 'data', web: server });
 				server.listen(port, function () {
 					test.done();
 				});
@@ -83,29 +80,27 @@ describe('End-to-End Encryption on User Accounts', function () {
 	});
 
 	it(config.browsers + ' browser(s) have joined!', function () {
-		require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
+		// SEA needs WebCrypto, which browsers only offer on https or localhost.
+		require('./util/open').web(config.browsers, 'http://localhost:' + config.port);
 		return browsers.atLeast(config.browsers);
 	});
 
 	it('Browsers load SEA!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
 						test.async();
-						console.log('load?');
 						function load(src, callback) {
 							const script = document.createElement('script');
 							script.onload = callback;
 							script.src = src;
 							document.head.appendChild(script);
 						}
-						load('cryptomodules.js', function () {
-							load('sea.js', function () {
-								test.done();
-							});
+						load('sea.js', function () {
+							test.done();
 						});
 					},
 					{ i: (i += 1), config }
@@ -118,7 +113,7 @@ describe('End-to-End Encryption on User Accounts', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -140,7 +135,8 @@ describe('End-to-End Encryption on User Accounts', function () {
 			console.log('I AM ALICE');
 			test.async();
 			window.user.create('alice', 'xyzabcmnopq', function (ack) {
-				if (ack.err || !ack.pub) {
+				if (ack.err) {
+					test.fail(ack.err);
 					return;
 				}
 				test.done();
@@ -152,7 +148,8 @@ describe('End-to-End Encryption on User Accounts', function () {
 		return bob.run(function (test) {
 			test.async();
 			window.user.create('bob', 'zyxcbaqponm', function (ack) {
-				if (ack.err || !ack.pub) {
+				if (ack.err) {
+					test.fail(ack.err);
 					return;
 				}
 				test.done();
@@ -164,7 +161,8 @@ describe('End-to-End Encryption on User Accounts', function () {
 		return alice.run(function (test) {
 			test.async();
 			window.user.auth('alice', 'xyzabcmnopq', function (ack) {
-				if (ack.err || !ack.pub) {
+				if (ack.err) {
+					test.fail(ack.err);
 					return;
 				}
 				test.done();
@@ -176,10 +174,10 @@ describe('End-to-End Encryption on User Accounts', function () {
 		return bob.run(function (test) {
 			test.async();
 			window.user.auth('bob', 'zyxcbaqponm', function (ack) {
-				if (ack.err || !ack.pub) {
+				if (ack.err) {
+					test.fail(ack.err);
 					return;
 				}
-				console.log('AWESOME');
 				test.done();
 			});
 		});
@@ -200,10 +198,10 @@ describe('End-to-End Encryption on User Accounts', function () {
 			}, 100);
 
 			window.gun
-				.get('alias/bob')
+				.get('~@bob')
 				.map()
 				.on(function (data) {
-					console.log('WOOOHOOOOOO!!!', data);
+					console.log('Alice reads Bob:', data);
 					window.MARS = data.hello;
 					window.PUB = data.pub;
 				});
@@ -230,10 +228,12 @@ describe('End-to-End Encryption on User Accounts', function () {
 		return alice.run(function (test) {
 			test.async();
 			setTimeout(function () {
-				if (window.PUB && window.MARS === 'mars') {
-					test.done();
+				if (!window.PUB || window.MARS !== 'mars') {
+					test.fail("Alice does not have Bob's data.");
+					return;
 				}
-			}, 100);
+				test.done();
+			}, 1000);
 		});
 	});
 
@@ -241,7 +241,7 @@ describe('End-to-End Encryption on User Accounts', function () {
 		return alice.run(function (test) {
 			test.async();
 			gun
-				.get('pub/' + window.PUB)
+				.get('~' + window.PUB)
 				.get('crackers')
 				.put('gonna crack');
 			setTimeout(function () {
@@ -253,16 +253,17 @@ describe('End-to-End Encryption on User Accounts', function () {
 	it('Alice has no cracked Bob', function () {
 		return alice.run(function (test) {
 			test.async();
-			gun.get('pub/' + window.PUB).once(function (data) {
+			gun.get('~' + window.PUB).once(function (data) {
 				if (
-					data.pub === window.PUB &&
-					data.hello === 'mars' &&
-					data.alias === 'bob' &&
-					data.crackers !== 'gonna crack' &&
-					data.crackers === undefined
+					data.pub !== window.PUB ||
+					data.hello !== 'mars' ||
+					data.alias !== 'bob' ||
+					data.crackers !== undefined
 				) {
-					test.done();
+					test.fail("Bob's data is wrong: " + JSON.stringify(data));
+					return;
 				}
+				test.done();
 			});
 		});
 	});
@@ -271,14 +272,11 @@ describe('End-to-End Encryption on User Accounts', function () {
 		return bob.run(function (test) {
 			test.async();
 			user.once(function (data) {
-				if (
-					data.hello === 'mars' &&
-					data.alias === 'bob' &&
-					data.crackers !== 'gonna crack' &&
-					data.crackers === undefined
-				) {
-					test.done();
+				if (data.hello !== 'mars' || data.alias !== 'bob' || data.crackers !== undefined) {
+					test.fail("Bob's data is wrong: " + JSON.stringify(data));
+					return;
 				}
+				test.done();
 			});
 		});
 	});

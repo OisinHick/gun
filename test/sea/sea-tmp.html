@@ -1,22 +1,21 @@
-<script src="../gun.js"></script>
-<script src="../lib/cryptomodules.js"></script>
-<script src="../sea.js"></script>
+<script src="../../gun.js"></script>
+<script src="../../lib/cryptomodules.js"></script>
+<script src="../../sea.js"></script>
 <script>
 	(function () {
-		let user;
 		localStorage.clear();
 
 		const gun = (window.gun = Gun());
-		user = gun.user();
+		const user = gun.user();
 
 		user.create('alice', 'unsafepassword', login);
 
-		function login(ack) {
+		function login() {
 			console.log('login...');
 			user.auth('alice', 'unsafepassword', write);
 		}
 
-		function write(data) {
+		function write() {
 			console.log('write...');
 			user.get('profile').get('said').set(
 				{

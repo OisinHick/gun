@@ -420,8 +420,7 @@ function unlink(msg, context) {
 	linkedSoul = isValid(change);
 	source = msg.$._ || '';
 	if (linkedSoul === source.link || (context.has && !source.link)) {
-		if ((root.pass || '')[context.id] && typeof linkedSoul !== 'string') {
-		} else {
+		if (!(root.pass || '')[context.id] || typeof linkedSoul === 'string') {
 			return;
 		}
 	}
@@ -436,7 +435,7 @@ Gun.on.unlink = unlink;
 // Reply handler for a GET sent from output(). A not-found is sent down the chain as
 // 'in' with put: undefined (only for soul/key chains with no cached data). Data is marked
 // 'miss' and merged through Gun.on.put (HAM).
-function ack(msg, event) {
+function ack(msg) {
 	const request = this.as;
 	const context = request.$._;
 	const query = request.get || '';

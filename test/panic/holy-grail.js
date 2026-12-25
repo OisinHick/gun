@@ -92,16 +92,10 @@ describe('The Holy Grail Test!', function () {
 				}
 
 				try {
-					require('fs').unlinkSync(env.i + 'data');
+					require('gun/lib/fsrm')('', env.i + 'data');
 				} catch (e) {}
 				try {
-					require('fs').unlinkSync(env.i + 1 + 'data');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')(env.i + 'data');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')(env.i + 1 + 'data');
+					require('gun/lib/fsrm')('', env.i + 1 + 'data');
 				} catch (e) {}
 				const server = require('http').createServer(function (req, res) {
 					res.end('I am ' + env.i + '!');
@@ -114,7 +108,7 @@ describe('The Holy Grail Test!', function () {
 						'GUN not found! You need to link GUN to PANIC. Nesting the `gun` repo inside a `node_modules` parent folder often fixes this.'
 					);
 				}
-				const gun = Gun({ file: env.i + 'data', web: server });
+				Gun({ file: env.i + 'data', web: server });
 				server.listen(port, function () {
 					test.done();
 				});
@@ -131,7 +125,7 @@ describe('The Holy Grail Test!', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -180,13 +174,9 @@ describe('The Holy Grail Test!', function () {
 	it('Relay has crashed and been wiped!', function () {
 		return relay.run(
 			function (test) {
-				console.log(3);
 				const env = test.props;
 				try {
-					require('fs').unlinkSync(env.i + 'data');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')(env.i + 'data');
+					require('gun/lib/fsrm')('', env.i + 'data');
 				} catch (e) {}
 				process.exit(0);
 			},
@@ -195,7 +185,6 @@ describe('The Holy Grail Test!', function () {
 	});
 
 	it('Wait...', function (done) {
-		console.log(4);
 		setTimeout(done, 2000);
 	});
 
@@ -203,19 +192,16 @@ describe('The Holy Grail Test!', function () {
 		return alice.run(
 			function (test) {
 				const env = test.props;
-				if (window.WebSocket) {
-					let err;
-					try {
-						new WebSocket('http://' + env.config.IP + ':' + (env.config.port + 2) + '/gun');
-					} catch (e) {
-						err = e;
-					}
-					if (!err) {
-						test.fail('Relay did not crash.');
-					}
-				}
-				ref.put('Alice');
-				setTimeout(test.async(), 100);
+				test.async();
+				// Nobody may answer on the port of the crashed relay.
+				const socket = new WebSocket('ws://' + env.config.IP + ':' + (env.config.port + 1) + '/gun');
+				socket.onopen = function () {
+					test.fail('Relay did not crash.');
+				};
+				socket.onerror = function () {
+					ref.put('Alice');
+					setTimeout(test.done, 100);
+				};
 			},
 			{ config }
 		);
@@ -225,27 +211,23 @@ describe('The Holy Grail Test!', function () {
 		return bob.run(
 			function (test) {
 				const env = test.props;
-				if (window.WebSocket) {
-					let err;
-					try {
-						new WebSocket('http://' + env.config.IP + ':' + (env.config.port + 2) + '/gun');
-					} catch (e) {
-						err = e;
-					}
-					if (!err) {
-						test.fail('Relay did not crash.');
-					}
-				}
-				ref.put('Bob');
-				setTimeout(test.async(), 2000);
+				test.async();
+				// Nobody may answer on the port of the crashed relay.
+				const socket = new WebSocket('ws://' + env.config.IP + ':' + (env.config.port + 1) + '/gun');
+				socket.onopen = function () {
+					test.fail('Relay did not crash.');
+				};
+				socket.onerror = function () {
+					ref.put('Bob');
+					setTimeout(test.done, 2000);
+				};
 			},
 			{ config }
 		);
 	});
 
 	it('Alice reloading.', function () {
-		return alice.run(function (test) {
-			console.log(localStorage);
+		return alice.run(function () {
 			location.reload();
 		});
 	});
@@ -260,7 +242,7 @@ describe('The Holy Grail Test!', function () {
 	});
 
 	it('Bob reloading.', function () {
-		return bob.run(function (test) {
+		return bob.run(function () {
 			location.reload();
 		});
 	});
@@ -296,16 +278,13 @@ describe('The Holy Grail Test!', function () {
 				}
 
 				try {
-					require('fs').unlinkSync(env.i + 'data');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')(env.i + 'data');
+					require('gun/lib/fsrm')('', env.i + 'data');
 				} catch (e) {}
 				const server = require('http').createServer(function (req, res) {
 					res.end('I am ' + env.i + '!');
 				});
 				const Gun = require('gun');
-				const gun = Gun({ file: env.i + 'data', web: server });
+				Gun({ file: env.i + 'data', web: server });
 				server.listen(port, function () {
 					test.done();
 				});
@@ -317,7 +296,7 @@ describe('The Holy Grail Test!', function () {
 	it('Browsers ready!', function () {
 		const tests = [];
 		let i = 0;
-		new panic.ClientList([again.alice, again.bob]).each(function (client, id) {
+		new panic.ClientList([again.alice, again.bob]).each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -332,7 +311,7 @@ describe('The Holy Grail Test!', function () {
 	});
 
 	it('Alice re-initialized gun!', function () {
-		return again.alice.run(function (test) {
+		return again.alice.run(function () {
 			const env = window.ENV;
 			const gun = Gun({
 				peers: ['http://' + env.config.IP + ':' + (env.config.port + 2) + '/gun'],
@@ -343,7 +322,7 @@ describe('The Holy Grail Test!', function () {
 	});
 
 	it('Bob re-initialized gun!', function () {
-		return again.bob.run(function (test) {
+		return again.bob.run(function () {
 			const env = window.ENV;
 			const gun = Gun({
 				peers: ['http://' + env.config.IP + ':' + (env.config.port + 2) + '/gun'],
@@ -357,7 +336,6 @@ describe('The Holy Grail Test!', function () {
 		return again.alice.run(function (test) {
 			test.async();
 			ref.on(function (data) {
-				console.log('======', data);
 				window.stay = data;
 				if (data == 'Bob') {
 					setTimeout(function () {
@@ -376,7 +354,6 @@ describe('The Holy Grail Test!', function () {
 		return again.bob.run(function (test) {
 			test.async();
 			ref.on(function (data) {
-				console.log('======', data);
 				window.stay = data;
 				if (data != 'Bob') {
 					test.fail('wrong local value!');
@@ -395,7 +372,7 @@ describe('The Holy Grail Test!', function () {
 
 	it('Alice converged.', function () {
 		return again.alice.run(function (test) {
-			if (stay != 'Bob') {
+			if (window.stay !== 'Bob') {
 				test.fail('wrong local value!');
 			}
 		});

@@ -24,10 +24,10 @@ Gun.chain.get.next = function (gun, lex) {
 	});
 	return target.$;
 };
-// map(): child chain (cached as context.each) that links to every child node of this node, optionally
+// map(): child chain (cached in context.each) that links to every child node of this node, optionally
 // filtered by a LEX. map(fn): experimental transform: fn's return value replaces each item
 // (undefined skips it).
-Gun.chain.map = function (callbackOrLex, options, unusedArg) {
+Gun.chain.map = function (callbackOrLex) {
 	let chain;
 	const gun = this;
 	const context = gun._;
@@ -37,11 +37,15 @@ Gun.chain.map = function (callbackOrLex, options, unusedArg) {
 		callbackOrLex = undefined;
 	}
 	if (!callbackOrLex) {
-		chain = context.each;
+		// One cached chain per filter.
+		const chains = context.each || (context.each = Object.create(null));
+		const filterId = lex ? JSON.stringify(lex) : '';
+		chain = chains[filterId];
 		if (chain) {
 			return chain;
 		}
-		(context.each = chain = gun.chain())._.lex = lex || chain._.lex || context.lex;
+		chains[filterId] = chain = gun.chain();
+		chain._.lex = lex || chain._.lex || context.lex;
 		chain._.nix = gun.back('nix');
 		gun.on('in', linkMatchingChild, chain._);
 		return chain;

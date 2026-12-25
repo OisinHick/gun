@@ -64,8 +64,6 @@ manager.start({
 });
 
 var relays = clients.filter('Node.js');
-var bob = relays.pluck(1);
-var carl = relays.excluding(bob).pluck(1);
 var browsers = clients.excluding(relays);
 var alice = browsers.pluck(1);
 var dave = browsers.excluding(alice).pluck(1);
@@ -87,10 +85,7 @@ describe('Put ACK', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -137,7 +132,7 @@ describe('Put ACK', function () {
 
 						console.log(port, ' connect to ', peers);
 						// Note: test with AXE on & off.
-						const gun = Gun({ file: env.i + 'data', peers, web: server, axe: false });
+						Gun({ file: env.i + 'data', peers, web: server, axe: false });
 						server.listen(port, function () {
 							test.done();
 						});
@@ -157,7 +152,7 @@ describe('Put ACK', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -182,7 +177,7 @@ describe('Put ACK', function () {
 	it('Put', function () {
 		return alice.run(
 			function (test) {
-				let ackCount;
+				let enough;
 				console.log('I AM ALICE');
 				test.async();
 				let wantedAcks = test.props.acks;
@@ -192,9 +187,8 @@ describe('Put ACK', function () {
 					{ hello: 'world' },
 					function (ack) {
 						acks[ack['#']] = 1; // uniquely list all the ack IDs.
-						ackCount = Object.keys(acks).length;
-						if (ackCount >= wantedAcks) {
-							// when there are enough
+						if (!enough && Object.keys(acks).length >= wantedAcks) {
+							enough = true; // only once, or every message would be counted twice
 							setTimeout(function () {
 								test.done(); // confirm test passes
 								countWireMessages(); // start sniffing for future tests
@@ -202,7 +196,7 @@ describe('Put ACK', function () {
 						}
 					},
 					{ acks: wantedAcks, ok: wantedAcks * 10 }
-				); // TODO: Upon breaking change (> 2020) update this test with the deprecated `acks` behavior.
+				);
 
 				function countWireMessages() {
 					// for the future tests, track how many wire messages are heard/sent.
@@ -270,7 +264,8 @@ describe('Put ACK', function () {
 					// because the data is the same on all peers,
 					// we should only get 1 ack because the others dedup off the 1st ACK's hash.
 					if (replyCount > 1) {
-						return too_many_acks;
+						test.fail('Dave got too many acks.');
+						return;
 					}
 
 					clearTimeout(timer);
@@ -287,11 +282,13 @@ describe('Put ACK', function () {
 				test.async();
 				// Alice should hear the GET
 				if (ref.hear.length > 1) {
-					return heard_to_much;
+					test.fail('Alice heard too much: ' + ref.hear.length + ' messages.');
+					return;
 				}
 				// But should not reply because their reply hash dedups with an earlier reply that was added to the GET.
 				if (ref.say) {
-					return said_too_much;
+					test.fail('Alice said too much.');
+					return;
 				}
 				test.done();
 			},

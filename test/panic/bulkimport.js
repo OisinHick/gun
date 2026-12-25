@@ -40,10 +40,8 @@ manager.start({
 });
 
 var servers = clients.filter('Node.js');
-var bob = servers.pluck(1);
 var browsers = clients.excluding(servers);
 var alice = browsers.pluck(1);
-var carl = browsers.excluding(alice).pluck(1);
 
 describe('Put ACK', function () {
 	this.timeout(10 * 60 * 1000);
@@ -62,10 +60,7 @@ describe('Put ACK', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -82,7 +77,7 @@ describe('Put ACK', function () {
 							}
 						}
 						console.log(port, ' connect to ', peers);
-						const gun = Gun({ file: env.i + 'data', peers, web: server });
+						Gun({ file: env.i + 'data', peers, web: server });
 						server.listen(port, function () {
 							test.done();
 						});
@@ -102,7 +97,7 @@ describe('Put ACK', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -137,7 +132,8 @@ describe('Put ACK', function () {
 				function save(i) {
 					ref.get(i).put({ hello: 'world' }, function (ack) {
 						if (ack.err) {
-							put_failed;
+							test.fail(ack.err);
+							return;
 						}
 						if (++ackedCount !== test.props.puts) {
 							return;

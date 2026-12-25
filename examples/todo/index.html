@@ -114,49 +114,37 @@
   <script src="/jquery.js"></script>
   <script src="/gun.js"></script>
   <script>
-  	// Check out the interactive tutorial
-  	// for how to build a simplified version
-  	// of this example: https://scrimba.com/c/cW2Vsa
+  	// A shared list: every thought is a field of one node. The part after # in the address names the list.
   	var gun = Gun(location.origin + '/gun');
   	var think = gun.get('think1/' + location.hash.slice(1));
-  	var thoughtItemStr = function (id) {
-  		return (
-  			'<li class="thought__item"><label class="visually-hidden" for="' +
-  			id +
-  			'">Thought</label><input id="' +
-  			id +
-  			'" class="thought__input huet"><li/>'
-  		);
-  	};
+  	// Add an input to the top of the page, and return it.
+  	function addInput(id) {
+  		const input = $('<input class="thought__input huet" aria-label="Thought">').attr('id', id);
+  		$('<li class="thought__item">').append(input).prependTo('.thought__list');
+  		return input;
+  	}
   	var typing;
   	var throttle;
   	$('.thought__add').on('click', () => {
-  		$(thoughtItemStr('')).prependTo('.thought__list').find('.thought__input').focus();
+  		addInput(String.random()).focus();
   	});
   	$(document).on('keyup', '.thought__input', function () {
-  		const input = $(this);
-  		let id = input.attr('id');
-  		if (!id) {
-  			input.attr('id', (id = String.random()));
-  		}
-  		typing = id;
+  		const id = (typing = this.id);
   		clearTimeout(throttle);
   		throttle = setTimeout(() => {
-  			think.get(id).put(input.val());
+  			think.get(id).put(this.value);
   			typing = false;
   		}, 10);
   	});
   	think.map().on((thought, id) => {
-  		const item = $('#' + id).parent()[0] || $(thoughtItemStr(id)).prependTo('.thought__list');
-  		if (thought) {
-  			if (id === typing) {
-  				return;
-  			}
-  			$(item).find('.thought__input').val(thought);
-  		} else {
-  			$(item).hide();
+  		if (id === typing) {
+  			return;
   		}
+  		const input = $(document.getElementById(id) || addInput(id));
+  		input.val(thought || '');
+  		// An emptied thought counts as deleted, but stays while its writer is still in it.
+  		input.parent().toggle(!!thought || input.is(':focus'));
   	});
   </script>
-  </div>
 </body>
+</html>

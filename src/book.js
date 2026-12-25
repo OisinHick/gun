@@ -39,7 +39,7 @@ const Book =
 		bookInstance.page = page;
 		bookInstance.set = set;
 		bookInstance.get = get;
-		bookInstance.all = {};
+		bookInstance.all = Object.create(null);
 		return bookInstance;
 	});
 const DEFAULT_PAGE_SIZE = 2 ** 12;
@@ -50,7 +50,7 @@ function page(word) {
 	const pages = currentBook.list;
 	const index = spot(word, pages, currentBook.parse);
 	let found = pages[index];
-	// TODO: Test this. It is unclear how a page can still be raw text here.
+	// A page list that rad.js loaded from storage is raw text until a page is used.
 	if (typeof found === 'string') {
 		pages[index] = found = {
 			size: -1,
@@ -63,7 +63,6 @@ function page(word) {
 		};
 	}
 	return found;
-	// TODO: BUG! If this page turns out to be too big and splits, the page must be looked up again.
 }
 function get(word) {
 	if (!word) {
@@ -86,48 +85,34 @@ function get(word) {
 	}
 	return got(word, page);
 }
-// Exact lookup inside one page. Leaves the index where it ended in `got.i`, for mix().
+// Exact lookup inside one page: the value, or undefined. Leaves the index of the entry in `got.i`,
+// for mix(). An entry that is still raw text is parsed and kept.
 function got(word, page) {
 	const currentBook = page.book;
-	let entry;
-	let fields;
-	let index;
-	// TODO: POSSIBLE BUG! Assumes every word on a page uses the same serializer. For inexact
-	// (closest word) lookups, page.limbo would also have to be checked and sorted first.
-	const entries = from(page);
-	if (entries) {
-		entry = entries[(got.i = index = spot(word, entries, Book.decode))];
+	const entries = from(page) || [];
+	const index = spot(word, entries, entryWord);
+	let entry = entries[index];
+	if (!entry || entryWord(entry) !== '' + word) {
+		return;
 	}
-	// spot() can land one entry before the match when entries are unparsed, so test both.
-	if (entry && word == entry.word) {
-		return (currentBook.all[word] = entry).is;
+	got.i = index;
+	if (typeof entry === 'string') {
+		// TODO: Convert to a JS value, maybe index it, and check for other types.
+		entry = entries[index] = {
+			word: '' + word,
+			is: Book.decode(slot(entry)[1]),
+			page,
+			substring: entrySubstring,
+			toString: entryToString
+		};
 	}
-	if (typeof entry !== 'string') {
-		entry = entries[(got.i = index += 1)];
-	}
-	if (entry && word == entry.word) {
-		return (currentBook.all[word] = entry).is;
-	}
-	fields = slot(entry); // Still raw text: split it into its escaped fields.
-	if (word != Book.decode(fields[0])) {
-		entry = entries[(got.i = index += 1)]; // Edge case: try the next entry too.
-		fields = slot(entry);
-		if (word != Book.decode(fields[0])) {
-			return;
-		}
-	}
-	// TODO: Convert to a JS value, maybe index it, and check for other types.
-	entry =
-		entries[index] =
-		currentBook.all[word] =
-			{
-				word: '' + word,
-				is: Book.decode(fields[1]),
-				page,
-				substring: entrySubstring,
-				toString: entryToString
-			};
+	currentBook.all[word] = entry;
 	return entry.is;
+}
+
+// The word of an entry: parsed entries are objects, the others are still raw text.
+function entryWord(entry) {
+	return typeof entry === 'string' ? Book.decode(slot(entry)[0]) : (entry || '').word;
 }
 
 // Binary search: index of the last entry that is <= word (0 if there is none).
@@ -175,10 +160,9 @@ function list(visit) {
 	const entries = sort(this);
 	let entry;
 	const results = [];
-	const parseKey = this.book.parse || function () {};
 	// TODO: PERF
 	while ((entry = entries[i++])) {
-		results.push(visit(this.get((entry = entry.word || parseKey(entry) || entry)), entry, this));
+		results.push(visit(this.get((entry = entryWord(entry))), entry, this));
 	}
 	return results;
 }
@@ -242,13 +226,16 @@ function split(fullPage, currentBook) {
 	const movedEntries = (newPage.from = []);
 	while ((entry = entries[i++])) {
 		movedEntries.push(entry);
-		newPage.size += (entry.is || '').length || 1;
+		if (typeof entry === 'string') {
+			newPage.size += entry.length;
+			continue;
+		}
+		newPage.size += size(entry.word) + size(entry.is);
 		entry.page = newPage;
 	}
 	fullPage.from = fullPage.from.slice(0, middle);
 	fullPage.size -= newPage.size;
-	// TODO: BUG! Make sure newPage.first is decoded text; spot() may need the parser too.
-	currentBook.list.splice(spot(newPage.first, currentBook.list) + 1, 0, newPage);
+	currentBook.list.splice(spot(newPage.first, currentBook.list, currentBook.parse) + 1, 0, newPage);
 	if (currentBook.split) {
 		currentBook.split(newPage, fullPage);
 	}
@@ -263,7 +250,6 @@ Book.slot = slot;
 // Rejoin fields that contained the separator. encode() marks them with a separator count, which
 // shows up here as an empty field followed by that count.
 function heal(parts, separator) {
-	let end;
 	// Fast path: nothing escaped (about 700M ops/sec on 4KB of random numbers).
 	const emptyIndex = parts.indexOf('');
 	if (emptyIndex < 0) {
@@ -273,11 +259,12 @@ function heal(parts, separator) {
 	if (parts[0] == '' && parts.length == 1) {
 		return [];
 	}
-	// NaN is the only value that is not equal to itself: no valid count.
-	end = emptyIndex + 2 + parseInt((end = parts[emptyIndex + 1]).substring(0, end.indexOf('"')) || end);
-	if (end != end) {
+	const count = parseInt(parts[emptyIndex + 1], 10);
+	// Not escaped by encode(), so the text is damaged.
+	if (!(count > 0)) {
 		return [];
 	}
+	const end = emptyIndex + 2 + count;
 	parts[emptyIndex] = parts.slice(emptyIndex, end).join(separator || '|'); // rejoin the escaped value
 	return parts.slice(0, emptyIndex + 1).concat(heal(parts.slice(end), separator)); // then repair whatever follows
 }
@@ -286,15 +273,14 @@ function heal(parts, separator) {
 function size(value) {
 	return (value || '').length || 1;
 }
-function entrySubstring(i, j) {
+function entrySubstring() {
 	return this.word;
 }
 function entryToString() {
-	// TODO: BUG! This caches text that Book cannot invalidate for RAD. Refactor, with tests.
-	return (this.text = this.text || ':' + Book.encode(this.word) + ':' + Book.encode(this.is) + ':');
+	return (this.text = this.text || ':' + Book.escape(this.word) + ':' + Book.escape(this.is) + ':');
 }
 function pageSubstring(start, end) {
-	return (this.first || this.word || Book.decode((from(this) || '')[0] || '')).substring(start, end);
+	return (this.first || this.word || entryWord((from(this) || '')[0]) || '').substring(start, end);
 }
 function pageToString() {
 	return (this.text = this.text || text(this));
@@ -317,7 +303,7 @@ function sort(itsPage, pending) {
 		return entries;
 	}
 	return mix(itsPage).sort((a, b) => {
-		return (a.word || Book.decode('' + a)) < (b.word || Book.decode('' + b)) ? -1 : 1;
+		return entryWord(a) < entryWord(b) ? -1 : 1;
 	});
 }
 // Merge pending inserts into the page's entries (unsorted).
@@ -329,8 +315,9 @@ function mix(itsPage, pending) {
 	let entry;
 	const entries = itsPage.from;
 	while ((entry = pending[position++])) {
-		if (got(entry.word, itsPage)) {
+		if (got(entry.word, itsPage) !== undefined) {
 			entries[got.i] = entry; // TODO: GUN's HAM (CRDT merge) could hook in here.
+			itsPage.book.all[entry.word] = entry; // got() put the old entry there
 		} else {
 			entries.push(entry);
 		}
@@ -364,11 +351,8 @@ Book.encode = function (value, separator, spacer) {
 				return ' ';
 			} // TODO: BUG! Nested objects do not split into fields correctly.
 			keys = Object.keys(value).sort();
-			index = 0;
 			text = separator;
-			var key;
-			var unusedValue;
-			while ((key = keys[index++])) {
+			for (const key of keys) {
 				text +=
 					spacer +
 					Book.encode(key, separator, spacer) +
@@ -380,9 +364,19 @@ Book.encode = function (value, separator, spacer) {
 			return text;
 	}
 };
-// The reverse of encode().
-Book.decode = function (text, separator) {
-	separator = separator || '|';
+// Like encode(), for a field inside an entry or a page list: a text with a separator in it is written
+// as '%"' followed by the text with those characters as %XX, so that slot() cannot split it.
+Book.escape = function (value) {
+	if (typeof value !== 'string' || !/[|:`]/.test(value)) {
+		return Book.encode(value);
+	}
+	return (
+		'%"' +
+		value.replace(/[%|:`]/g, (character) => '%' + character.charCodeAt(0).toString(16).toUpperCase())
+	);
+};
+// The reverse of encode() and escape().
+Book.decode = function (text) {
 	if (typeof text !== 'string') {
 		return;
 	}
@@ -400,6 +394,10 @@ Book.decode = function (text, separator) {
 			return parseFloat(text);
 		case '"':
 			return text.slice(1);
+		case '%':
+			return text.slice(2).replace(/%(25|7C|3A|60)/g, (escaped, code) => {
+				return String.fromCharCode(parseInt(code, 16));
+			});
 	}
 	return text.slice(text.indexOf('"') + 1);
 };

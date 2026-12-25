@@ -1,33 +1,25 @@
 // Memory stress script for lib/memdisk: keeps writing large random nodes, dropping each one from memory
 // shortly after with off(), and prints heap use every 5000 puts. Run with `node test/ptsd/memdisk.js`.
-let writeTimer;
-let filler;
-let putCount;
-let gun;
 const Gun = require('../../gun');
 require('../../lib/memdisk');
 
-gun = Gun();
+const gun = Gun();
 const TOTAL = 10000000;
-putCount = 1000;
-filler = 'big';
-while (--putCount) {
-	filler += 'big';
-}
-putCount = 0;
+const filler = 'big'.repeat(1000);
+let putCount = 0;
 
-writeTimer = setInterval(() => {
+const writeTimer = setInterval(() => {
 	if (TOTAL < putCount) {
-		return clearTimeout(writeTimer);
+		clearInterval(writeTimer);
+		return;
 	}
-	let i = 100;
-	while (--i) {
-		putRandomNode(i);
+	for (let i = 0; i < 100; i++) {
+		putRandomNode();
 	}
 }, 2);
 
-// Writes one random node and releases it 5 ms later. The timer index passed in is not used.
-function putRandomNode(i) {
+// Writes one random node and releases it 5 ms later.
+function putRandomNode() {
 	putCount++;
 	const key = String.random(5);
 	gun.get(key).put({ data: Math.random() + filler + Math.random() });
@@ -35,9 +27,6 @@ function putRandomNode(i) {
 		gun.get(key).off();
 	}, 5);
 	if (putCount % 5000) {
-		return;
-	}
-	if (typeof process === 'undefined') {
 		return;
 	}
 	const memory = process.memoryUsage();

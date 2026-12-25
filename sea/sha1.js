@@ -4,7 +4,7 @@
 const shim = require('./shim');
 const subtle = shim.subtle;
 const ossl = shim.ossl ? shim.ossl : subtle;
-const sha1hash = (bytes) => ossl.digest({ name: 'SHA-1' }, bytes);
+const sha1hash = (bytes) => ossl.digest({ name: 'SHA-1' }, new Uint8Array(bytes));
 module.exports = sha1hash;
 	
 }());

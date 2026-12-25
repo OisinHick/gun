@@ -23,13 +23,15 @@ export interface ISEA {
    */
   work(
     data: any,
-    pair?: ISEAPair | null,
+    pair?: Partial<ISEAPair> | string | null,
     callback?: ((data: string | undefined) => void) | null,
     options?: {
       name?: 'SHA-256' | 'PBKDF2';
       encode?: 'base64' | 'utf8' | 'hex';
       salt?: any;
       hash?: string;
+      /** rounds of PBKDF2 */
+      iterations?: number;
       length?: number;
     }
   ): Promise<string | undefined>;
@@ -51,7 +53,12 @@ export interface ISEA {
    * @param data the content that you want to prove is authorized
    * @param pair SEA pair
    */
-  sign(data: any, pair: { priv: string; pub: string }): Promise<string>;
+  sign(
+    data: any,
+    pair: { priv: string; pub: string },
+    callback?: ((signed: any) => void) | null,
+    options?: { raw?: boolean | 1; encode?: string }
+  ): Promise<string>;
 
   /**
    * Do you want to allow others to write to parts of your own
@@ -74,14 +81,14 @@ export interface ISEA {
    * @param policy The rules of the Certificate
    * @param authority Certificate Authority or Certificate Issuer.
    *  This is your priv, or your key pair
-   * @param callback A callback function that runs after a
-   *  Certificate is created
+   * @param callback A callback function that runs with the Certificate, or
+   *  with undefined if it could not be created (see `SEA.err`)
    */
   certify(
     who: '*' | string | string[] | { pub: string } | { pub: string }[],
     policy: Policy,
     authority: { priv: string; pub: string },
-    callback?: () => void,
+    callback?: ((certificate: string | undefined) => void) | null,
     options?: {
       /**
        * A timestamp (ie. `Date.now() + 10000` or `Gun.state() + 10000`)
@@ -90,7 +97,11 @@ export interface ISEA {
        * If `options.expiry` IS NOT SET, the Certificate is valid PERMANENTLY, and this is
        *  dangerous!
        */
-      expiry: number;
+      expiry?: number | string;
+      /** soul or path of a list of people that may not use the Certificate any more */
+      block?: any;
+      /** give the Certificate as an object instead of text */
+      raw?: boolean | 1;
     }
   ): Promise<string>;
 
@@ -100,12 +111,15 @@ export interface ISEA {
    *
    * @param message what comes from `.sign`
    * @param pair from `.pair` or its public key text (`pair.pub`)
+   *  `false` reads the data WITHOUT checking the signature
    * @returns the data if and only if the message can be
    *  verified as coming from the person you expect
    */
   verify<T extends unknown = any>(
     message: string,
-    pair: string | { pub: string } | string
+    pair: string | { pub: string } | false,
+    callback?: ((data: T | undefined) => void) | null,
+    options?: { raw?: boolean | 1; encode?: string }
   ): Promise<T>;
 
   /**
@@ -115,7 +129,12 @@ export interface ISEA {
    * @param data the content that you want to encrypt
    * @param pair from `.pair` to use as a cypher to encrypt with
    */
-  encrypt(data: any, pair: { epriv: string }): Promise<string>;
+  encrypt(
+    data: any,
+    pair: { epriv: string },
+    callback?: ((encrypted: any) => void) | null,
+    options?: { raw?: boolean | 1; encode?: string }
+  ): Promise<string>;
 
   /**
    * Takes some data that you want to keep secret and encrypts
@@ -124,7 +143,12 @@ export interface ISEA {
    * @param data the content that you want to encrypt
    * @param passphrase the passphrase you want to use as a cypher to encrypt with
    */
-  encrypt(data: any, passphrase: string): Promise<string>;
+  encrypt(
+    data: any,
+    passphrase: string,
+    callback?: ((encrypted: any) => void) | null,
+    options?: { raw?: boolean | 1; encode?: string }
+  ): Promise<string>;
 
   /**
    * Read the secret data, if and only if you are allowed to
@@ -162,6 +186,6 @@ export interface ISEA {
   secret(
     key: string | { epub: string },
     pair: { epriv: string; epub: string },
-    callback?: (secret: string | undefined) => void
+    callback?: ((secret: string | undefined) => void) | null
   ): Promise<string | undefined>;
 }

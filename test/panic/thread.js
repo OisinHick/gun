@@ -60,23 +60,17 @@ describe('Private Message Threading', function () {
 				const env = test.props;
 				test.async();
 				try {
-					require('fs').unlinkSync(env.i + 'data');
+					require('gun/lib/fsrm')('', env.i + 'data');
 				} catch (e) {}
 				try {
-					require('fs').unlinkSync(env.i + 1 + 'data');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')(env.i + 'data');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')(env.i + 1 + 'data');
+					require('gun/lib/fsrm')('', env.i + 1 + 'data');
 				} catch (e) {}
 				const port = env.config.port + env.i;
 				const server = require('http').createServer(function (req, res) {
 					res.end('I am ' + env.i + '!');
 				});
 				const Gun = require('gun');
-				const gun = Gun({ file: env.i + 'data', web: server });
+				Gun({ file: env.i + 'data', web: server });
 				server.listen(port, function () {
 					test.done();
 				});
@@ -86,14 +80,15 @@ describe('Private Message Threading', function () {
 	});
 
 	it(config.browsers + ' browser(s) have joined!', function () {
-		require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
+		// SEA needs WebCrypto, which browsers only offer on https or localhost.
+		require('./util/open').web(config.browsers, 'http://localhost:' + config.port);
 		return browsers.atLeast(config.browsers);
 	});
 
 	it('Browsers load SEA!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -118,7 +113,7 @@ describe('Private Message Threading', function () {
 	it('Browsers initiate user!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -150,7 +145,7 @@ describe('Private Message Threading', function () {
 						window.count = 0;
 						window.check = {};
 						// Show and record every message of one conversation node, each message once.
-						window.thread = function thread(node, my, their) {
+						window.thread = function thread(node) {
 							node.on((msgs) => {
 								for (const time in msgs) {
 									// don't load ones already loaded
@@ -180,28 +175,27 @@ describe('Private Message Threading', function () {
 						});
 						// Derive the shared secret, then listen to both sides: our messages to them and theirs to us.
 						async function start() {
-							secret = window.sec = await SEA.secret(me.epub, them);
-							toThem = window.to = gun.user().get('pchat').get(them.pub);
-							fromThem = window.fro = gun.user(them.pub).get('pchat').get(me.pub);
+							secret = await SEA.secret(me.epub, them);
+							toThem = gun.user().get('pchat').get(them.pub);
+							fromThem = gun.user(them.pub).get('pchat').get(me.pub);
 							// TODO: GUN should do this threading itself; for now it is done by hand.
-							thread(toThem, me.pub, them.pub);
-							thread(fromThem, me.pub, them.pub);
+							thread(toThem);
+							thread(fromThem);
 						}
-						// Encrypt `text` and save it in the conversation node `me`, keyed by time.
-						window.send = async function send(text, my, their, me, callback) {
+						// Encrypt `text` and save it in our conversation node, keyed by time.
+						window.send = async function send(text, callback) {
 							const time = Date.now();
 							const encrypted = await SEA.encrypt(text, secret);
 							const msg = {
 								msg: encrypted,
-								pub: my.pub,
+								pub: me.pub,
 								time,
 								count: ++window.count,
 								only_for_test: text
 							};
 							console.log('send', msg);
-							me.get(time).put(msg, callback);
+							toThem.get(time).put(msg, callback);
 						};
-						console.log('*****', gun._.opt.pid);
 					},
 					{ i: (i += 1), config }
 				)
@@ -214,8 +208,11 @@ describe('Private Message Threading', function () {
 		return alice.run(function (test) {
 			test.async();
 			console.log('I AM ALICE');
-			send('I am Alice!', window.alice, window.bob, window.to, function (ack) {
-				console.log('Alice saved!', ack);
+			send('I am Alice!', function (ack) {
+				if (ack.err) {
+					test.fail(ack.err);
+					return;
+				}
 				setTimeout(function () {
 					test.done();
 				}, 2000);
@@ -227,8 +224,11 @@ describe('Private Message Threading', function () {
 		return bob.run(function (test) {
 			test.async();
 			console.log('I AM BOB');
-			send('I am Bob!', window.bob, window.alice, window.to, function (ack) {
-				console.log('Bob saved!', ack);
+			send('I am Bob!', function (ack) {
+				if (ack.err) {
+					test.fail(ack.err);
+					return;
+				}
 				setTimeout(function () {
 					test.done();
 				}, 2000);
@@ -243,18 +243,21 @@ describe('Private Message Threading', function () {
 	it('Alice & Bob both got each other PM', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
 						if (Object.keys(window.check).length !== 2) {
-							more_messages;
+							test.fail('Expected 2 messages, got ' + Object.keys(window.check).length);
+							return;
 						}
 						if (!window.check[window.me.pub + 1]) {
-							no_me_message;
+							test.fail('My own message is missing.');
+							return;
 						}
 						if (!window.check[window.them.pub + 1]) {
-							no_me_message;
+							test.fail('Their message is missing.');
+							return;
 						}
 						test.done();
 					},

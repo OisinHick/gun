@@ -30,14 +30,13 @@ describe('Gun', function () {
 			require('fs').unlinkSync('data.json');
 		} catch (e) {}
 		try {
-			require('../../lib/fsrm')('radatatest');
+			require('../../lib/fsrm')('', 'radatatest');
 		} catch (e) {}
 		try {
-			const expect = (global.expect = require('../expect'));
+			global.expect = require('../expect');
 		} catch (e) {}
 
 		if (root.Gun) {
-			root.Gun = root.Gun;
 			root.Gun.TESTING = true;
 		} else {
 			root.Gun = require('../../gun');
@@ -49,16 +48,15 @@ describe('Gun', function () {
 		}
 	})(this);
 
-	describe('erro sea', () => {
-		it('verbose console.log debugging', (done) => {
+	describe('SEA', () => {
+		it('stores a string that looks like SEA data', (done) => {
 			const gun = Gun({ multicast: false, axe: false });
 			const ref = gun.get('test').get('1');
 			const writtenValue = 'SEA{}';
-			ref.put(writtenValue, (ack, yay) => {
-				console.log('ACK: ', ack);
-				ref.once((readValue, key) => {
-					console.log('SALVOU k:%s, v:', key, readValue);
-					expect(readValue === writtenValue).to.be(true);
+			ref.put(writtenValue, (ack) => {
+				expect(ack.err).to.not.be.ok();
+				ref.once((readValue) => {
+					expect(readValue).to.be(writtenValue);
 					done();
 				});
 			});

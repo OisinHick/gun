@@ -21,7 +21,7 @@ try {
 
 panic
 	.server()
-	.on('request', function (req, res) {})
+	.on('request', function () {})
 	.listen(config.port);
 
 var clients = panic.clients;
@@ -40,7 +40,6 @@ manager.start({
 });
 
 var relays = clients.filter('Node.js');
-var alice = relays.pluck(1);
 
 describe('Do not connect to self', function () {
 	this.timeout(10 * 60 * 1000);
@@ -59,10 +58,7 @@ describe('Do not connect to self', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -77,7 +73,6 @@ describe('Do not connect to self', function () {
 							);
 						}
 						const peers = [];
-						const i = env.config.relays;
 						global.self_url = 'http://' + env.config.IP + ':' + port + '/gun';
 						// make sure to connect to self/same.
 						peers.push(self_url);
@@ -120,17 +115,15 @@ describe('Do not connect to self', function () {
 			tests.push(
 				client.run(
 					function (test) {
-						const env = test.props;
 						test.async();
 						const peers = gun.back('opt.peers');
 						const peer = peers[self_url];
 
-						gun.get('test').on(function (data) {});
+						gun.get('test').on(function () {});
 
 						setTimeout(function () {
 							if (peers[self_url] || peer.wire) {
-								console.log('FAIL: should_not_have_self_anymore');
-								should_not_have_self_anymore;
+								test.fail('Still connected to itself.');
 								return;
 							}
 							test.done();

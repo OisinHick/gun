@@ -8,7 +8,7 @@ const gun = new Gun<{
   home: { lights: TOnlinable };
 }>();
 
-var listenerHandler = (_value, _key, _msg, _ev) => {};
+var listenerHandler = (_value: any, _key: any, _msg: any, _ev: any) => {};
 
 // add listener to foo
 gun.get('foo').on(listenerHandler, true);

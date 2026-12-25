@@ -18,7 +18,7 @@ Decentralized alternatives to [Zoom](https://www.zdnet.com/article/era-hatches-m
 <tr>
 <a href="https://youtu.be/s_m16-w6bBI"><img width="31%" src="https://gun.eco/see/3dvr.gif" title="3D VR"/></a>
 <a href="https://github.com/cstefanache/cstefanache.github.io/blob/06697003449e4fc531fd32ee068bab532976f47b/_posts/2016-08-02-gun-db-artificial-knowledge-sharing.md"><img width="31%" src="https://gun.eco/see/aiml.gif" title="AI/ML"/></a>
-<a href="http://gps.gunDB.io/"><img width="31%" src="https://gun.eco/see/gps.gif" title="GPS"/></a>
+<img width="31%" src="https://gun.eco/see/gps.gif" title="GPS"/>
 </tr>
 <tr>
 <a href="https://github.com/lmangani/gun-scape#gun-scape"><img width="31%" src="https://gun.eco/see/dataviz.gif" title="Data Viz"/></a>
@@ -28,7 +28,7 @@ Decentralized alternatives to [Zoom](https://www.zdnet.com/article/era-hatches-m
 <tr>
 <a href="http://chat.gun.eco"><img width="31%" src="https://gun.eco/see/vr-world.gif" title="VR World"/></a>
 <a href="https://youtu.be/1ASrmQ-CwX4"><img width="31%" src="https://gun.eco/see/ar.gif" title="AR"/></a>
-<a href="https://meething.space/"><img width="31%" src="https://gun.eco/see/video-conf.gif" title="Video Confernece"/></a>
+<a href="https://meething.space/"><img width="31%" src="https://gun.eco/see/video-conf.gif" title="Video Conference"/></a>
 </tr>
 </table>
 
@@ -156,7 +156,7 @@ Thanks to:
 <a href="https://github.com/JacobMillner">Jacob Millner</a>,
 <a href="https://github.com/b-lack">Gerrit Balindt</a>,
 <a href="https://github.com/gabriellemon">Gabriel Lemon</a>,
-<a href="https://github.com/murageyun">Murage Martin</a>,
+Murage Martin,
 <a href="https://github.com/octalmage">Jason Stallings</a>
 </p>
 
@@ -276,6 +276,8 @@ Environment variables may need to be set like `export HTTPS_CERT=~/cert.pem HTTP
 
 [![Deploy to Dome](https://trydome.io/button.svg)](https://app.trydome.io/signup?package=gun)
 
+ > Note: the Dome site did not respond when this was last checked (December 2026).
+
 ### [Heroku](https://www.heroku.com/)
 
 [![Deploy](https://www.herokucdn.com/deploy/button.svg)](https://heroku.com/deploy?template=https://github.com/amark/gun)
@@ -297,9 +299,9 @@ Then visit the URL in the output of the 'heroku create' step, in a browser. Make
 
  > Warning: Docker image is community contributed and may be old with missing security updates, please check version numbers to compare.
 
-[![Docker Automated build](https://img.shields.io/docker/automated/gundb/gun.svg)](https://hub.docker.com/r/gundb/gun/) [![](https://images.microbadger.com/badges/image/gundb/gun.svg)](https://microbadger.com/images/gundb/gun "Get your own image badge on microbadger.com") [![Docker Pulls](https://img.shields.io/docker/pulls/gundb/gun.svg)](https://hub.docker.com/r/gundb/gun/) [![Docker Stars](https://img.shields.io/docker/stars/gundb/gun.svg)](https://hub.docker.com/r/gundb/gun/)
+[![Docker Automated build](https://img.shields.io/docker/automated/gundb/gun.svg)](https://hub.docker.com/r/gundb/gun/) [![Docker Pulls](https://img.shields.io/docker/pulls/gundb/gun.svg)](https://hub.docker.com/r/gundb/gun/) [![Docker Stars](https://img.shields.io/docker/stars/gundb/gun.svg)](https://hub.docker.com/r/gundb/gun/)
 
-Pull from the [Docker Hub](https://hub.docker.com/r/gundb/gun/) [![](https://images.microbadger.com/badges/commit/gundb/gun.svg)](https://microbadger.com/images/gundb/gun). Or:
+Pull from the [Docker Hub](https://hub.docker.com/r/gundb/gun/). Or:
 
 ```bash
 docker run -p 8765:8765 gundb/gun

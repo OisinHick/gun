@@ -1,8 +1,7 @@
 // kit/web.js — "kit": browser helpers for apps made of one page plus <iframe>s of the same origin.
 //
 // Browser-only, loaded with a <script> tag (kit/web.css is its style sheet) in the top page and
-// in every framed page. Nothing else in this repository loads it. On iOS it also loads
-// belt.js from the same folder.
+// in every framed page. Nothing else in this repository loads it.
 //
 // Defines the global `kit`:
 //   kit.ear(type, listener, target)   listen for an event, also one from another frame
@@ -15,8 +14,6 @@
 //   kit.bind(top, body)               fill [name] elements from an object
 //   kit.path / location.path          the page (iframe) that is open
 //   kit.fs, kit.querystring           small stand-ins for the Node modules; most of kit.fs is empty
-//
-// Many functions list extra trailing parameters: those are local slots, not arguments to pass.
 
 (function () {
 	let nativeOnload;
@@ -58,7 +55,7 @@
 			setTimeout(() => {
 				doc.body.appendChild(console.view);
 			}, 99);
-			console.view.onclick = function (event) {
+			console.view.onclick = function () {
 				console.view.style.height = console.view.style.height == '4em' ? '50vh' : '0em';
 				console.view.select();
 				doc.execCommand('copy');
@@ -78,18 +75,12 @@
 				};
 		window.onerror = window.onunhandledrejection = console.log;
 	})();
-	kit = function () {};
-	kit.ears = kit.ears || {};
-	kit.q = kit.q || {};
-	if (
-		(kit.ios =
-			/iP(ad|hone|od)/.test(navigator.userAgent) ||
-			(navigator.platform == 'MacIntel' && navigator.maxTouchPoints > 1))
-	) {
-		const script = doc[CREATE_ELEMENT]('script');
-		script.src = ((doc.currentScript || '').src || '').replace('web.js', 'belt.js');
-		doc.head.appendChild(script);
-	}
+	const kit = (win.kit = function () {});
+	kit.ears = {};
+	kit.q = {};
+	kit.ios =
+		/iP(ad|hone|od)/.test(navigator.userAgent) ||
+		(navigator.platform == 'MacIntel' && navigator.maxTouchPoints > 1);
 	// Listen for `type` on `target` (default: window). Accepts (listener, type) or (type, listener).
 	// Adds listener.off(), tells the parent frame what this one listens to, and delivers messages
 	// that were queued because nobody was listening yet.
@@ -185,7 +176,7 @@
 		win.parent.postMessage({ detail: data, type, wrap: 1 }, IS_FILE ? '*' : location.origin);
 	};
 	// Receive messages from the parent and child frames; other origins are blocked.
-	win[ADD_LISTENER]('message', (event, data, frame) => {
+	win[ADD_LISTENER]('message', (event) => {
 		if (win === event.source) {
 			return;
 		}
@@ -195,11 +186,11 @@
 			event.stopPropagation();
 			return;
 		}
-		data = event.data || event.detail;
+		const data = event.data || event.detail;
 		if (data === undefined) {
 			return;
 		}
-		frame = kit.views.get(event.source);
+		let frame = kit.views.get(event.source);
 		// Unknown sender: find its iframe if it is ours, else accept it only from our parent.
 		if (!frame) {
 			try {
@@ -261,9 +252,9 @@
 	});
 	kit.views = new Map();
 	// Height of the body, from ResizeObserver entries or measured directly.
-	kit.size = function (entries, box, height) {
-		box = ((entries || [])[0] || '').borderBoxSize || '';
-		height = (box[0] || box).blockSize;
+	kit.size = function (entries) {
+		const box = ((entries || [])[0] || '').borderBoxSize || '';
+		let height = (box[0] || box).blockSize;
 		if (height === undefined) {
 			height = doc.body ? doc.body.getBoundingClientRect().height : 0;
 		}
@@ -271,8 +262,8 @@
 	};
 	kit.watch = {};
 	// Tell the parent our height, so that it can size our iframe (see kit.ear('style')).
-	kit.watch.resize = function (entries, size) {
-		size = kit.size(entries);
+	kit.watch.resize = function (entries) {
+		const size = kit.size(entries);
 		if (size.height === kit.watch.last) {
 			return;
 		}
@@ -297,7 +288,9 @@
 		}
 	};
 	// Dispatch 'join' and 'join>tagname' on a newly added node and all its descendants.
-	kit.watch.join = function (node, descendants, index) {
+	kit.watch.join = function (node) {
+		let descendants;
+		let index;
 		if (!node || !node.nodeName) {
 			return;
 		}
@@ -347,7 +340,10 @@
 			.trim();
 	};
 	// Copy the custom properties (--*) of a style declaration into `out`.
-	kit.vars.take = function (css, out, index, key, value) {
+	kit.vars.take = function (css, out) {
+		let index;
+		let key;
+		let value;
 		if (!css) {
 			return out;
 		}
@@ -368,7 +364,10 @@
 		return out;
 	};
 	// Collect custom properties from the rules that match `element`, including nested rules.
-	kit.vars.rule = function (element, out, rules, index, rule, css) {
+	kit.vars.rule = function (element, out, rules) {
+		let index;
+		let rule;
+		let css;
 		if (!rules) {
 			return out;
 		}
@@ -397,21 +396,21 @@
 		return out;
 	};
 	// All custom properties of an element: style sheets, then inline, then computed style.
-	kit.vars.get = function (element, out, css, index, unused) {
-		out = {};
-		for (index = 0; index < doc.styleSheets.length; index += 1) {
+	kit.vars.get = function (element) {
+		const out = {};
+		for (let index = 0; index < doc.styleSheets.length; index += 1) {
 			try {
 				kit.vars.rule(element, out, doc.styleSheets[index].cssRules);
 			} catch (e) {}
 		}
 		kit.vars.take(element.style, out);
-		css = win.getComputedStyle(element);
-		kit.vars.take(css, out);
+		kit.vars.take(win.getComputedStyle(element), out);
 		return out;
 	};
 	// The page's custom properties (root element, then body), with var() references resolved.
-	kit.vars.all = function (vars, key) {
-		vars = kit.vars.get(doc.documentElement);
+	kit.vars.all = function () {
+		let key;
+		const vars = kit.vars.get(doc.documentElement);
 		if (doc.body) {
 			const bodyVars = kit.vars.get(doc.body);
 			for (key in bodyVars) {
@@ -425,7 +424,11 @@
 	};
 	// Copy the inline custom properties of `source` (our iframe element) to `target`. A value that
 	// the page itself changed since the last copy is kept.
-	kit.vars.pull = function (source, target, written, key, value, current) {
+	kit.vars.pull = function (source, target) {
+		let written;
+		let key;
+		let value;
+		let current;
 		source = source && source.style;
 		if (!source) {
 			return;
@@ -450,7 +453,11 @@
 		}
 	};
 	// Give the framed document the font and text colour of the iframe element around it.
-	kit.vars.ink = function (frame, frameDoc, root, frameStyle, index, key, value) {
+	kit.vars.ink = function (frame, frameDoc, root) {
+		let frameStyle;
+		let index;
+		let key;
+		let value;
 		frameDoc = frameDoc || (frame && frame.contentDocument);
 		root = root || (frameDoc && frameDoc.documentElement);
 		if (!frame || !root) {
@@ -478,7 +485,15 @@
 	};
 	// Copy this page's custom properties to an iframe element and into its document. A value that
 	// the framed page changed itself is kept.
-	kit.vars.put = function (frame, frameDoc, root, rootStyle, vars, written, key, value, current) {
+	kit.vars.put = function (frame) {
+		let frameDoc;
+		let root;
+		let rootStyle;
+		let vars;
+		let written;
+		let key;
+		let value;
+		let current;
 		try {
 			if (!frame) {
 				return;
@@ -515,7 +530,7 @@
 	};
 	// Update every iframe now; kit.vars.sync does it once per animation frame.
 	kit.vars.push = function () {
-		doc.querySelectorAll('iframe').forEach(kit.vars.put);
+		doc.querySelectorAll('iframe').forEach((frame) => kit.vars.put(frame));
 	};
 	kit.vars.sync = function () {
 		if (kit.vars.wait) {
@@ -537,14 +552,16 @@
 	}
 	kit.frame = {};
 	// May this event type pass through the iframe? Its `flow` attribute, if any, lists the types.
-	kit.frame.pass = function (frame, type, allowed) {
+	kit.frame.pass = function (frame, type) {
 		if (!frame || !frame.hasAttribute('flow')) {
 			return 1;
 		}
-		allowed = (' ' + (frame.getAttribute('flow') || '').trim() + ' ').replace(/\s+/g, ' ');
+		const allowed = (' ' + (frame.getAttribute('flow') || '').trim() + ' ').replace(/\s+/g, ' ');
 		return allowed.indexOf(' ' + type + ' ') > -1;
 	};
-	kit.frame.visible = function (frame, rect, style) {
+	kit.frame.visible = function (frame) {
+		let rect;
+		let style;
 		if (!frame || !frame.isConnected) {
 			return 0;
 		}
@@ -560,7 +577,9 @@
 	};
 	// The main iframe: the one named in the URL hash, else .main / .page, else the visible one with
 	// the highest z-index, and among equals the one with the largest visible area.
-	kit.frame.active = function (viewWidth, viewHeight, best, bestZ, bestArea, rect, style, zIndex) {
+	kit.frame.active = function () {
+		let bestZ;
+		let bestArea;
 		const hash = (location.hash || '').replace(/^#/, '');
 		let frameByHash;
 		if (
@@ -571,55 +590,53 @@
 		) {
 			return frameByHash;
 		}
-		best =
+		let best =
 			doc.querySelector('iframe.main.page') ||
 			doc.querySelector('iframe.main') ||
 			doc.querySelector('iframe.page');
 		if (best && kit.frame.visible(best)) {
 			return best;
 		}
-		viewWidth = win.innerWidth || doc.documentElement.clientWidth || 0;
-		viewHeight = win.innerHeight || doc.documentElement.clientHeight || 0;
-		doc.querySelectorAll('iframe').forEach((frame, index) => {
+		best = null; // hidden, so compare all the others
+		const viewWidth = win.innerWidth || doc.documentElement.clientWidth || 0;
+		const viewHeight = win.innerHeight || doc.documentElement.clientHeight || 0;
+		doc.querySelectorAll('iframe').forEach((frame) => {
 			if (!kit.frame.visible(frame)) {
 				return;
 			}
-			rect = frame.getBoundingClientRect();
+			const rect = frame.getBoundingClientRect();
 			const visibleWidth = Math.max(0, Math.min(viewWidth, rect.right) - Math.max(0, rect.left));
 			const visibleHeight = Math.max(0, Math.min(viewHeight, rect.bottom) - Math.max(0, rect.top));
 			const area = visibleWidth * visibleHeight;
 			if (area <= 0) {
 				return;
 			}
-			style = win.getComputedStyle(frame);
-			zIndex = parseInt(style.zIndex, 10);
-			zIndex = isNaN(zIndex) ? 0 : zIndex;
+			const zIndex = parseInt(win.getComputedStyle(frame).zIndex, 10) || 0;
 			if (
 				!best ||
 				zIndex > bestZ ||
 				(zIndex === bestZ && area > bestArea) ||
-				(zIndex === bestZ && area === bestArea && index > ((best && best.__kitIdx) || -1))
+				(zIndex === bestZ && area === bestArea) // the last one lies on top
 			) {
 				best = frame;
 				bestZ = zIndex;
 				bestArea = area;
-				best.__kitIdx = index;
 			}
 		});
-		return best || null;
+		return best;
 	};
 	kit.frame.isMain = function (frame) {
 		return !!(frame && frame === kit.frame.active());
 	};
 	// Let the framed page scroll.
-	kit.frame.setMainScroll = function (frame, frameDoc, body) {
+	kit.frame.setMainScroll = function (frame) {
 		try {
-			frameDoc = frame && frame.contentDocument;
+			const frameDoc = frame && frame.contentDocument;
 			if (!frameDoc) {
 				return;
 			}
 			frame._kitSubLocked = 0;
-			body = frameDoc.body || frameDoc.documentElement;
+			const body = frameDoc.body || frameDoc.documentElement;
 			frameDoc.documentElement.style.overflow = '';
 			frameDoc.documentElement.style.overscrollBehavior = '';
 			if (body) {
@@ -632,14 +649,14 @@
 		} catch (e) {}
 	};
 	// Stop the framed page from scrolling itself: only the main frame scrolls.
-	kit.frame.setSubScroll = function (frame, frameDoc, body) {
+	kit.frame.setSubScroll = function (frame) {
 		try {
-			frameDoc = frame && frame.contentDocument;
+			const frameDoc = frame && frame.contentDocument;
 			if (!frameDoc) {
 				return;
 			}
 			frame._kitSubLocked = 1;
-			body = frameDoc.body || frameDoc.documentElement;
+			const body = frameDoc.body || frameDoc.documentElement;
 			frameDoc.documentElement.style.overflow = 'hidden';
 			frameDoc.documentElement.style.overscrollBehavior = '';
 			if (body) {
@@ -661,17 +678,12 @@
 		});
 	};
 	// Apply the right scroll mode now and again after each load of the iframe.
-	kit.frame.lockScroll = function (frame, frameDoc, unused, frameWindow, unused2) {
+	kit.frame.lockScroll = function (frame) {
 		if (!frame) {
 			return;
 		}
 		function apply() {
 			try {
-				frameDoc = frame.contentDocument;
-				frameWindow = frame.contentWindow;
-				if (!frameDoc || !frameWindow) {
-					return;
-				}
 				if (kit.frame.isMain(frame)) {
 					kit.frame.setMainScroll(frame);
 				} else {
@@ -704,7 +716,7 @@
 	kit.ear(
 		// An iframe reported its height (kit.watch.resize): size the iframe element to fit.
 		'style',
-		(event, style) => {
+		(event) => {
 			if (!event.target || !event.target.style) {
 				return;
 			}
@@ -715,7 +727,7 @@
 				if (isNaN(height)) {
 					value = height;
 				} else {
-					style = win.getComputedStyle(event.target);
+					const style = win.getComputedStyle(event.target);
 					height = +height;
 					if (style.boxSizing === 'border-box') {
 						height +=
@@ -746,30 +758,22 @@
 		let handledRequest;
 		let sending;
 		let server;
-		let busyWith;
-		let queues;
-		let readyUrls;
-		let earlyRequests;
-		let hiddenFrames;
-		let jobs;
-		let sequence;
-		let idPrefix;
-		idPrefix = Math.random().toString(36).slice(2);
-		sequence = 0;
-		jobs = {};
-		hiddenFrames = {};
-		earlyRequests = [];
-		readyUrls = new WeakMap();
-		queues = new WeakMap();
-		busyWith = new WeakMap();
+		let earlyRequests = [];
+		let sequence = 0;
+		const idPrefix = Math.random().toString(36).slice(2);
+		const jobs = {};
+		const hiddenFrames = {};
+		const readyUrls = new WeakMap();
+		const queues = new WeakMap();
+		const busyWith = new WeakMap();
 		function resolveRoot(node) {
 			return node === win ? doc : node || doc;
 		}
 		// The value for a node: follow the `name` of each ancestor below `top` down into `body`.
-		function readValue(node, top, body, key) {
+		function readValue(node, top, body) {
 			if (node !== top) {
 				body = readValue(node.parentNode, top, body);
-				key = node.getAttribute && node.getAttribute('name');
+				const key = node.getAttribute && node.getAttribute('name');
 				if (key && body != null) {
 					body = body[key];
 				}
@@ -777,7 +781,9 @@
 			return body;
 		}
 		// The name of the outermost [name] between `node` and `top`, i.e. the key in the body object.
-		function topName(node, top, key, name) {
+		function topName(node, top) {
+			let key;
+			let name;
 			while (node !== top) {
 				name = node.getAttribute && node.getAttribute('name');
 				if (name) {
@@ -789,7 +795,11 @@
 		}
 		// Fill the [name] elements inside `top` from `body`. Elements whose value is missing or false
 		// are hidden; names that are not in `body` are left alone. Returns `top`.
-		kit.bind = function (top, body, nodes, index, node, value) {
+		kit.bind = function (top, body) {
+			let nodes;
+			let index;
+			let node;
+			let value;
 			top = resolveRoot(top);
 			top.bound = body;
 			nodes = top.querySelectorAll('[name]');
@@ -812,8 +822,8 @@
 			return top;
 		};
 		// Absolute URL without its hash. Throws if it is not same-origin (or not file: on disk).
-		function localUrl(raw, parsed) {
-			parsed = new URL(raw || location.href, location.href);
+		function localUrl(raw) {
+			const parsed = new URL(raw || location.href, location.href);
 			if (IS_FILE ? parsed.protocol !== 'file:' : location.origin !== parsed.origin) {
 				throw new TypeError('Kit URL must be local');
 			}
@@ -832,8 +842,8 @@
 			sending = null;
 		}
 		// Get or create the job for a request id. It fails after kit.wait ms (default about 5 s).
-		function openJob(id, job) {
-			job = jobs[id];
+		function openJob(id) {
+			let job = jobs[id];
 			if (job) {
 				return job;
 			}
@@ -845,28 +855,25 @@
 			return job;
 		}
 		// Forget a job and free its iframe for the next request. `shouldReject` fails its promise.
-		function closeJob(id, shouldReject, job, list, index) {
-			job = jobs[id];
+		function closeJob(id, shouldReject) {
+			const job = jobs[id];
 			if (!job) {
 				return;
 			}
 			delete jobs[id];
 			clearTimeout(job.stop);
 			if (job.view) {
-				list = queues.get(job.view) || [];
-				for (index = 0; index < list.length; index += 1) {
-					if (list[index].ask === id) {
-						list.splice(index, 1);
-						break;
-					}
+				const list = queues.get(job.view) || [];
+				const index = list.findIndex((request) => request.ask === id);
+				if (index > -1) {
+					list.splice(index, 1);
 				}
 				if (busyWith.get(job.view) === id) {
 					busyWith.delete(job.view);
 				}
 				// next request after this reply's message is handled: said during it, kit's echo guard drops it
-				list = job.view;
 				Promise.resolve().then(() => {
-					pump(list);
+					pump(job.view);
 				});
 			}
 			if (shouldReject && job.no) {
@@ -875,13 +882,13 @@
 			return job;
 		}
 		// Hand a reply to whoever asked: a promise here, the iframe it came from, or our parent.
-		function deliverReply(message, job, error) {
-			job = closeJob(message.reply);
+		function deliverReply(message) {
+			const job = closeJob(message.reply);
 			if (job && job.ok) {
 				if (message.code < 300) {
 					job.ok(message.body);
 				} else {
-					error = new Error(message.body || message.code);
+					const error = new Error(message.body || message.code);
 					error.status = message.code;
 					error.body = message.body;
 					job.no(error);
@@ -906,17 +913,18 @@
 			});
 		}
 		// Send the next queued request to an iframe, first loading the right URL if needed.
-		function pump(view, list, request, frameUrl) {
+		function pump(view) {
 			if (busyWith.has(view)) {
 				return;
 			}
-			list = queues.get(view);
+			const list = queues.get(view);
 			if (!list || !list.length) {
 				queues.delete(view);
 				return;
 			}
-			request = list[0];
+			const request = list[0];
 			if (readyUrls.get(view) !== request.url) {
+				let frameUrl;
 				try {
 					frameUrl = localUrl(view.getAttribute('src'));
 				} catch (error) {
@@ -935,7 +943,7 @@
 			sendTo(view, request);
 		}
 		// Queue a request for an iframe.
-		function enqueue(view, request, queue) {
+		function enqueue(view, request) {
 			if (!view || !view.contentWindow) {
 				throw new TypeError();
 			}
@@ -948,15 +956,16 @@
 					readyUrls.set(view, request.url);
 				}
 			} catch (error) {}
-			queue = queues.get(view) || [];
+			const queue = queues.get(view) || [];
 			queue.push(request);
 			queues.set(view, queue);
 			openJob(request.ask).view = view;
 			pump(view);
 		}
 		// An iframe finished loading: if it shows the URL we expect, start sending requests to it.
-		function onFrameReady(event, view, readyUrl) {
-			view = event.target;
+		function onFrameReady(event) {
+			let readyUrl;
+			const view = event.target;
 			if (!view || view.tagName !== 'IFRAME') {
 				return;
 			}
@@ -973,8 +982,8 @@
 		}
 		// Send a request to the frame named request.to: one of ours, else ask our parent.
 		// 409 = the name is ambiguous, 410 = the iframe is gone, 404 = not found.
-		function routeByName(request, excluded, matches) {
-			matches = findFrames(request.to, excluded);
+		function routeByName(request, excluded) {
+			const matches = findFrames(request.to, excluded);
 			if (matches.length > 1) {
 				fail(request, 409);
 				return;
@@ -1043,8 +1052,8 @@
 		}
 		// Serve the requests that arrived early. `isFinal`: the page has loaded, so without a handler
 		// they now fail.
-		function serveEarly(isFinal, waiting) {
-			waiting = earlyRequests;
+		function serveEarly(isFinal) {
+			const waiting = earlyRequests;
 			earlyRequests = [];
 			waiting.forEach((request) => {
 				if (isFinal && !server) {
@@ -1056,9 +1065,9 @@
 		}
 		// Give a request an id and return a promise for its reply.
 		function sendRequest(request, send) {
-			return new Promise((resolve, reject, id, job) => {
-				request.ask = id = idPrefix + ++sequence;
-				job = openJob(id);
+			return new Promise((resolve, reject) => {
+				const id = (request.ask = idPrefix + ++sequence);
+				const job = openJob(id);
 				job.ok = resolve;
 				job.no = reject;
 				try {
@@ -1070,8 +1079,8 @@
 			});
 		}
 		// The hidden iframe for a URL, created on first use.
-		function hiddenFrame(frameUrl, view) {
-			view = hiddenFrames[frameUrl];
+		function hiddenFrame(frameUrl) {
+			let view = hiddenFrames[frameUrl];
 			if (view && view.isConnected) {
 				return view;
 			}
@@ -1083,7 +1092,9 @@
 		}
 		// Send `body` to a page and get a promise for its answer. `to` is a URL or an iframe; `target`
 		// is an iframe or a frame name, and by default a hidden iframe is used.
-		kit.fetch = function (to, body, target, view, frameUrl, request, targetName) {
+		kit.fetch = function (to, body, target) {
+			let view;
+			let frameUrl;
 			try {
 				if (to && to.tagName === 'IFRAME') {
 					view = to;
@@ -1095,7 +1106,7 @@
 					frameUrl = to;
 				}
 				frameUrl = localUrl(frameUrl);
-				request = { url: frameUrl, body, to: '' };
+				const request = { url: frameUrl, body, to: '' };
 				if (view) {
 					return sendRequest(request, (message) => {
 						enqueue(view, message);
@@ -1107,7 +1118,7 @@
 					});
 				}
 				if (target) {
-					targetName = frameName(target);
+					const targetName = frameName(target);
 					if (!targetName) {
 						return Promise.reject(Object.assign(new Error(400), { status: 400 }));
 					}
@@ -1143,8 +1154,8 @@
 		};
 		kit.ears.http = 1;
 		doc[ADD_LISTENER]('ready', onFrameReady);
-		win[ADD_LISTENER]('http', (event, message, sourceFrame, job) => {
-			message = event.detail;
+		win[ADD_LISTENER]('http', (event) => {
+			const message = event.detail;
 			if (!message || sending === message) {
 				return;
 			}
@@ -1155,14 +1166,13 @@
 			if (!message.ask) {
 				return;
 			}
-			sourceFrame = event.target && event.target.tagName === 'IFRAME' ? event.target : null;
+			const sourceFrame = event.target && event.target.tagName === 'IFRAME' ? event.target : null;
 			// a duplicate of a request already on its way: once
 			if (sourceFrame) {
 				if ((jobs[message.ask] || '').back === sourceFrame) {
 					return;
 				}
-				job = openJob(message.ask);
-				job.back = sourceFrame;
+				openJob(message.ask).back = sourceFrame;
 			}
 			if (message.to) {
 				routeByName(message, sourceFrame);
@@ -1175,17 +1185,17 @@
 		});
 
 		// Form fields as an object; repeated names become arrays.
-		function formData(form, data) {
-			data = {};
+		function formData(form) {
+			const data = {};
 			new FormData(form).forEach((value, key) => {
 				data[key] = data[key] === undefined ? value : [].concat(data[key], value);
 			});
 			return data;
 		}
 		// A POST form whose target is a frame name is sent with kit.fetch instead of a page load.
-		win[ADD_LISTENER]('submit', (event, form, targetName) => {
-			form = event.target;
-			targetName = form && frameName(form.target);
+		win[ADD_LISTENER]('submit', (event) => {
+			const form = event.target;
+			const targetName = form && frameName(form.target);
 			if (!targetName || form.tagName !== 'FORM' || form.method !== 'post' || event.defaultPrevented) {
 				return;
 			}
@@ -1200,7 +1210,7 @@
 		get: function () {
 			return kit.path;
 		},
-		set: function (path, view) {
+		set: function (path) {
 			if (!path) {
 				return;
 			}
@@ -1208,7 +1218,7 @@
 			if (kit.path === (kit.path = path)) {
 				return;
 			}
-			view = doc.getElementById(path);
+			let view = doc.getElementById(path);
 			if (!view) {
 				view = doc[CREATE_ELEMENT]('iframe');
 				view.id = path;
@@ -1232,13 +1242,10 @@
 		}
 	};
 	kit.fs = {
-		files: {},
 		// fs.createReadStream(url).pipe(res): "reads" a page by loading it in an iframe, and ends the
 		// response with that iframe element.
 		createReadStream(file) {
-			let handler;
 			file = (file || '').replace(location.__dirname + '/', '').split('#')[0];
-			let data = this.files[file];
 			let piped = 0;
 			return {
 				_: {},
@@ -1257,21 +1264,14 @@
 					}
 					piped = 1;
 					function onLoad() {
-						data = frame;
-						data.onload = 0;
-						if (!data) {
-							handler = stream._.error;
-							return handler && handler({ code: 'ENOENT' });
+						frame.onload = null;
+						if (stream._.data) {
+							stream._.data(frame);
 						}
-						handler = stream._.data;
-						if (handler) {
-							handler(data);
+						if (stream._.end) {
+							stream._.end();
 						}
-						handler = stream._.end;
-						if (handler) {
-							handler();
-						}
-						dest.end(data);
+						dest.end(frame);
 					}
 					frame = doc[GET_BY_ID](file);
 					if (frame) {
@@ -1286,16 +1286,17 @@
 				}
 			};
 		},
-		readFileSync: function (path) {},
-		readFile: function (path, options, callback) {},
-		writeFileSync: function (path, data) {},
-		writeFile: function (path, data, options, callback) {},
-		createWriteStream: function (path, options) {},
-		readdir: function (path, callback) {}
+		// Placeholders, so that code written for Node can be loaded.
+		readFileSync: function () {},
+		readFile: function () {},
+		writeFileSync: function () {},
+		writeFile: function () {},
+		createWriteStream: function () {},
+		readdir: function () {}
 	};
 
-	win[ADD_LISTENER]('DOMContentLoaded', (body) => {
-		body = doc.body;
+	win[ADD_LISTENER]('DOMContentLoaded', () => {
+		const body = doc.body;
 		body.classList.add('main', 'page');
 		body.id = kit.path = location.href.replace(location.__dirname + '/', '').split('#')[0];
 		(function () {
@@ -1338,18 +1339,21 @@
 				kit.views.set(frame.contentWindow, frame);
 			}
 			if (!handler) {
-				return nativeOnload.set ? nativeOnload.set.call(frame, handler) : (frame.onloaded = handler);
+				if (nativeOnload.set) {
+					nativeOnload.set.call(frame, null);
+				}
+				return;
 			}
 			const onLoad = function (event) {
-				let runOnce;
 				if (frame.readyState) {
 					return handler.call(frame, event);
 				}
-				runOnce = function () {
-					if (runOnce.d) {
+				let done = false;
+				const runOnce = function () {
+					if (done) {
 						return;
 					}
-					runOnce.d = 1;
+					done = true;
 					handler.call(frame, event);
 				};
 				kit.ear(

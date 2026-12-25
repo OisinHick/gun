@@ -110,7 +110,7 @@ function chainableOnce(gun, options, chain) {
 		'Chainable val is experimental, its behavior and API may change moving forward. Please play with it and report bugs and ideas on how to improve it.'
 	);
 	chain = gun.chain();
-	chain._.nix = gun.once(function (data, key) {
+	chain._.nix = gun.once(function () {
 		chain._.on('in', this._);
 	});
 	chain._.lex = gun._.lex; // TODO: find a better approach
@@ -129,10 +129,7 @@ Gun.chain.off = function () {
 	context.ack = 0; // so that it can subscribe again
 	let field = parentContext.next;
 	if (field) {
-		if (field[context.get]) {
-			delete field[context.get];
-		} else {
-		}
+		delete field[context.get];
 	}
 	// TODO: also delete the once() timers of this chain?
 	field = parentContext.any;

@@ -10,9 +10,6 @@ body {
 header {
   background: rgba(255,255,255,0.75);
   padding: 15px;
-}
-
-header {
   position: fixed;
   top: 0; left: 0; right: 0;
 }
@@ -68,7 +65,7 @@ button:hover {
 }
 
 .post b {
-  margin-right: 5;
+  margin-right: 5px;
 }
 
 .post img {

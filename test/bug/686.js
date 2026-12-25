@@ -29,14 +29,13 @@ describe('Gun', function () {
 			require('fs').unlinkSync('data.json');
 		} catch (e) {}
 		try {
-			require('../../lib/fsrm')('radatatest');
+			require('../../lib/fsrm')('', 'radatatest');
 		} catch (e) {}
 		try {
-			const expect = (global.expect = require('../expect'));
+			global.expect = require('../expect');
 		} catch (e) {}
 
 		if (root.Gun) {
-			root.Gun = root.Gun;
 			root.Gun.TESTING = true;
 		} else {
 			root.Gun = require('../../gun');
@@ -55,10 +54,7 @@ describe('Gun', function () {
 				.get('test')
 				.get('key')
 				.put('null', (ack) => {
-					if (ack.err) {
-						expect(!ack.err).to.be(true);
-						done();
-					}
+					expect(ack.err).to.not.be.ok();
 					gun
 						.get('test')
 						.get('key')
@@ -71,18 +67,17 @@ describe('Gun', function () {
 		it('put null string in user land', (done) => {
 			const gun = Gun(opt);
 			const user = gun.user();
-			const credentials = { a: 'usr', p: 'pass' };
+			const credentials = { a: 'usr', p: 'password' };
 			const value = 'null';
 			user.create(credentials.a, credentials.p, (ack) => {
-				usr = user.auth(credentials.a, credentials.p, () => {
+				expect(ack.err).to.not.be.ok();
+				const usr = user.auth(credentials.a, credentials.p, (ack) => {
+					expect(ack.err).to.not.be.ok();
 					usr
 						.get('test')
 						.get('key')
 						.put(value, (ack) => {
-							if (ack.err) {
-								expect(!ack.err).to.be(true);
-								done();
-							}
+							expect(ack.err).to.not.be.ok();
 							usr
 								.get('test')
 								.get('key')

@@ -15,12 +15,14 @@ import {} from '../types/gun/IGunInstance';
 declare module '../types/gun/IGunInstance' {
   export interface IGunInstance<TNode> {
     /**
+     * A failed write also resolves, with `ack.err` set.
+     *
      * @param value the data to save
      * @param options `put` options
      */
     promPut<V extends TNode & Record<string, GunSchema>>(
       value: V,
-      options: GunOptionsPut
+      options?: GunOptionsPut
     ): Promise<{
       ref: IGunChain<TNode, IGunInstance<TNode>, IGunInstance<TNode>, ''>;
       ack: GunMessagePut;
@@ -32,6 +34,8 @@ import {} from '../types/gun/IGunChain';
 declare module '../types/gun/IGunChain' {
   export interface IGunChain<TNode, TChainParent, TGunInstance, TKey> {
     /**
+     * A failed write also resolves, with `ack.err` set.
+     *
      * @param value the data to save
      * @param options `put` options
      */
@@ -43,13 +47,15 @@ declare module '../types/gun/IGunChain' {
         | IGunChain<NonNullable<TNode>, any, any, any>
     >(
       value: V,
-      options: GunOptionsPut
+      options?: GunOptionsPut
     ): Promise<{
       ref: IGunChain<TNode, TChainParent, TGunInstance, TKey>;
       ack: GunMessagePut;
     }>;
 
     /**
+     * A failed write also resolves, with `ack.err` set.
+     *
      * @param value the data to save
      * @param options `put` options
      */
@@ -59,7 +65,7 @@ declare module '../types/gun/IGunChain' {
       N extends TNode[K] & Record<string, GunSchema>
     >(
       value: V,
-      options: GunOptionsPut
+      options?: GunOptionsPut
     ): Promise<{
       ref: V extends GunSchema
         ? IGunChain<
@@ -79,23 +85,22 @@ declare module '../types/gun/IGunChain' {
 
     /**
      * @param callback function to be called upon changes to data
-     * @param options `put` options
+     * @param options `on` options
+     * @returns the data that arrives first
      */
     promOn<V extends TNode>(
       callback: GunCallbackOn<V, TKey>,
-      options: GunOptionsOn
+      options?: GunOptionsOn
     ): Promise<GunDataNode<V>>;
 
     /**
-     * @param limit due to promises resolving too fast if we do not set a timer we will not be
-     *  able receive any data back from gun before returning the promise works both following a
-     *  `Chain.get` and a `Chain.map` (limit only applies to map). If no limit is chosen,
-     *  defaults to 100 ms (quite sufficient to fetch about 2000 nodes or more)
+     * @param limit only after `map()`: how many milliseconds to collect items, default 100
      * @param options `once` options
+     * @returns `{ref, data, key}`; after `map()` a list of them, one for each item
      */
     promOnce(
-      limit: number,
-      options: GunOptionsOnce
+      limit?: number,
+      options?: GunOptionsOnce
     ): Promise<{
       ref: IGunChain<TNode, TChainParent, TGunInstance, TKey>;
       data: GunDataNode<TNode>;

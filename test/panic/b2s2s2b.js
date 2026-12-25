@@ -66,7 +66,7 @@ describe(
 							const env = test.props;
 							test.async();
 							try {
-								require('fs').unlinkSync(env.i + 'data');
+								require('gun/lib/fsrm')('', env.i + 'data');
 							} catch (e) {}
 							const server = require('http').createServer(function (req, res) {
 								res.end('I am ' + env.i + '!');
@@ -83,7 +83,7 @@ describe(
 								}
 							}
 							console.log(port, ' connect to ', peers);
-							const gun = Gun({ file: env.i + 'data', peers, web: server, localStorage: env.config.notrad });
+							global.gun = Gun({ file: env.i + 'data', peers, web: server, localStorage: env.config.notrad });
 							server.listen(port, function () {
 								test.done();
 							});
@@ -93,6 +93,14 @@ describe(
 				);
 			});
 			return Promise.all(tests);
+		});
+
+		it('Servers connect to each other', function () {
+			// They do that only when they have something to send, so read something once all are listening.
+			return servers.run(function (test) {
+				gun.get('connect').on(function () {});
+				setTimeout(test.async(), 1000);
+			});
 		});
 
 		it(config.browsers + ' browser(s) have joined!', function () {
@@ -142,10 +150,11 @@ describe(
 							const gun = Gun(peers);
 							let verified = 0;
 							let total = 0;
-							const check = Gun.obj.map(env.ids, function (value, id, add) {
+							const check = {};
+							Object.keys(env.ids).forEach(function (id) {
 								let i = env.config.each;
 								while (i--) {
-									add(id + (i + 1), 1);
+									check[id + (i + 1)] = 1;
 									total += 1;
 								}
 							});
@@ -170,13 +179,7 @@ describe(
 									}
 									wait = setTimeout(function () {
 										wait = false;
-										if (
-											Gun.obj.map(check, function (still) {
-												if (still) {
-													return true;
-												}
-											})
-										) {
+										if (Object.values(check).some(Boolean)) {
 											return;
 										}
 										console.log('SUCCESS');

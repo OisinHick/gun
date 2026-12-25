@@ -11,16 +11,14 @@ var config = {
 	each: 100000,
 	burst: 1,
 	wait: 1,
-	dir: __dirname,
+	file: 'radatapanic',
 	chunk: 1024 * 1024 * 10,
-	notrad: false,
 	route: {
 		'/': __dirname + '/index.html',
 		'/gun.js': __dirname + '/../../gun.js',
 		'/jquery.js': __dirname + '/../../examples/jquery.js'
 	}
 };
-config.gundir = require('path').resolve(config.dir, '../../') + '/';
 
 var panic = require('panic-server');
 panic
@@ -67,22 +65,17 @@ describe('Make sure the Radix Storage Engine (RAD) works.', function () {
 			function (test) {
 				const env = test.props;
 				test.async();
-				if (require('fs').existsSync('radata')) {
-					console.log('Please delete previous data first!');
-					explode;
-					return;
-				}
+				require('gun/lib/fsrm')('', env.config.file);
 				const port = env.config.port + env.i;
 				const server = require('http').createServer(function (req, res) {
 					res.end('I am ' + env.i + '!');
 				});
-				console.log('??? ===', require('gun/package.json').version);
 				const Gun = require('gun');
-				const gun = Gun({
+				Gun({
 					web: server,
-					localStorage: env.config.notrad,
+					localStorage: false,
 					chunk: env.config.chunk,
-					file: 'radata'
+					file: env.config.file
 				});
 				server.listen(port, function () {
 					test.done();
@@ -116,26 +109,23 @@ describe('Make sure the Radix Storage Engine (RAD) works.', function () {
 					lack: 1000 * 60 * 60
 				});
 				window.gun = gun;
-
-				const unused = Gun.time.is();
 				i = 0;
 				savedCount = 0;
 				burstSize = env.config.burst;
 				total = env.config.each;
-				raw = Gun.text.random(200, 'a');
+				raw = 'a'.repeat(200);
 
 				// Save one record; finish when all of them have been acknowledged.
 				function save(i) {
 					let acked;
 					if (i > total) {
-						return clearTimeout(timer);
+						return clearInterval(timer);
 					}
 
 					const ref = window.gun.get('asdf' + i);
 					ref.put({ hello: raw + i }, function (ack) {
 						if (ack.err) {
 							if (ack.lack) {
-								console.log('!!!???', i);
 								return test.fail('ACK timed out, turn your lack of ack up or thruput down.');
 							}
 							return test.fail(ack.err);
@@ -177,8 +167,7 @@ describe('Make sure the Radix Storage Engine (RAD) works.', function () {
 			test.async();
 			console.log('giving server time to cool down...');
 			setTimeout(function () {
-				process.exit();
-				test.done();
+				process.exit(); // the step ends when the server disconnects
 			}, 100);
 		});
 	});
@@ -188,9 +177,8 @@ describe('Make sure the Radix Storage Engine (RAD) works.', function () {
 			function (test) {
 				const env = test.props;
 				test.async();
-				if (!require('fs').existsSync('radata')) {
-					console.log('Server data could not be found!');
-					explode;
+				if (!require('fs').existsSync(env.config.file)) {
+					test.fail('Server data could not be found!');
 					return;
 				}
 				const port = env.config.port + env.i;
@@ -198,11 +186,11 @@ describe('Make sure the Radix Storage Engine (RAD) works.', function () {
 					res.end('I am ' + env.i + '!');
 				});
 				const Gun = require('gun');
-				const gun = Gun({
+				Gun({
 					web: server,
-					localStorage: env.config.notrad,
-					chunk: env.config.notrad,
-					file: 'radata',
+					localStorage: false,
+					chunk: env.config.chunk,
+					file: env.config.file,
 					lack: 1000 * 60 * 60
 				});
 				server.listen(port, function () {
@@ -233,13 +221,11 @@ describe('Make sure the Radix Storage Engine (RAD) works.', function () {
 					localStorage: false
 				});
 				window.gun = gun;
-
-				const unused = Gun.time.is();
 				i = 0;
 				readCount = 0;
 				burstSize = env.config.burst;
 				total = env.config.each / 2;
-				raw = Gun.text.random(200, 'a');
+				raw = 'a'.repeat(200);
 				$('body').append($("<div id='log'></div>"));
 				$log = $('#log');
 
@@ -315,12 +301,11 @@ describe('Make sure the Radix Storage Engine (RAD) works.', function () {
 					localStorage: false
 				});
 				window.gun = gun;
-				const unused = Gun.time.is();
 				i = env.config.each / 2;
 				readCount = 0;
 				burstSize = env.config.burst;
 				total = env.config.each;
-				raw = Gun.text.random(200, 'a');
+				raw = 'a'.repeat(200);
 				$('body').append($("<div id='log'></div>"));
 				$log = $('#log');
 

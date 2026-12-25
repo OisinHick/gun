@@ -4,8 +4,7 @@
 <!-- always start with these two lines to set a clean baseline for different devices -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" type="text/css" href="../style.css">
-<!-- link rel="stylesheet" type="text/css" href="https://cdn.jsdelivr.net/npm/gun/examples/style.css" -->
-<script src="https://cdn.jsdelivr.net/npm/gun/examples/jquery.js"></script>
+<script src="../jquery.js"></script>
 
 <title>Win</title>
 </head>
@@ -46,7 +45,6 @@
 	  50%  {transform: rotate(-1deg);}
 	  100% {transform: rotate(0deg);}
 	}
-	</style>
 </style>
 
 <!-- for educational sites, consider starting with a nice full screen welcome message -->
@@ -58,71 +56,47 @@
 		<p><i>sex, ethics, & integrity.</i></p>
 		<!-- just like in real life, say who you are and give a concise reason why you add value to someone's life and then make a call to action, if they want to learn more they can always scroll to learn more -->
 		<div>
-			<!-- a class="unit hold" href="#fullscreen"><button>WATCH TRAILER</button></a -->
 			<a class="unit yak gap" href="#breathe"><button>PLAY GAME</button></a>
 		</div>
-	</div>
-	<div class="focus center row leak">
-		<!-- just like in real life, looking pretty attracts attention, so show off and look glamorous! -->
-		<img class="unit blink" src="" style="min-width: 10em; width: 80%;">
 	</div>
 	<script>
 		location.hash = '';
 	</script>
-	<script src="https://cdn.jsdelivr.net/npm/gun/lib/fun.js"></script>
+	<script src="../../../gun/lib/fun.js"></script>
 </div>
 
 <div id="breathe" class="hold full green">
-	<style>
-	</style>
 	<div class="story pad">
 		<p class="loud crack">Step 1: Breathe</p>
 		<a class="unit yak" href="#water"><button>Yupe</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 <div id="water" class="hold full blue">
-	<style>
-	</style>
 	<div class="story pad">
 		<p class="loud crack">Step 2: Drink Water</p>
-		<p></p>
 		<a class="unit yak" href="#eat"><button>Next</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 <div id="eat" class="hold full red">
-	<style>
-	</style>
 	<div class="story pad">
 		<p class="loud crack">Step 3: Eat Once a Day</p>
 		<p>If you do not want to be eaten, do not eat things that would not want to be eaten.</p>
 		<a class="unit yak" href="#babies"><button>Got It</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 <div id="babies" class="hold full red">
-	<style>
-	</style>
 	<div class="story pad">
 		<p class="loud crack">Step 4: Babymaking* 😉</p>
 		<p>Find a willing player.</p>
 		<p><small> * This does not always make babies.</small></p>
 		<a class="unit yak" href="#make"><button>How?</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 <div id="make" class="hold full hue">
-	<style>
-	</style>
 	<div class="story pad">
 		<p class="loud crack">Step 5: Make Dance</p>
 		<p>Moving your body is how you express your thoughts.</p>
@@ -132,8 +106,6 @@
 		<a class="unit yak" href="#science"><button>I am a Scientist!</button></a>
 		<a class="unit yak" href="#art"><button>I am an Artist!</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 <div id="science" class="hold full hue">
@@ -143,8 +115,6 @@
 		<p>If you can make any game, then you will know how to win any game.</p>
 		<a class="unit yak" href="#games"><button>Games?</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 <div id="games" class="hold full hue">
@@ -154,8 +124,6 @@
 		<p>Goals try to get players to do a type of dance.</p>
 		<a class="unit yak" href="#swim"><button>Start</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 <div id="swim" class="hold full blue">
@@ -211,29 +179,32 @@
 	<script>
 		(function () {
 			let timer;
-			const life = $('#hudlife').data();
+			let life;
+			function show() {
+				$('#hudlife').text(Math.min(life, 100));
+			}
 			$(window).on('hashchange', () => {
-				if (location.hash != '#swim') {
+				clearInterval(timer);
+				if (location.hash !== '#swim') {
 					return;
 				}
-				$('#hudlife').text(($('#hudlife').data().is = 100));
+				life = 100;
+				show();
 				$('#hud .life').removeClass('down');
 				timer = setInterval(() => {
-					if (life.is <= 0) {
+					if (life <= 0) {
 						location.hash = 'die';
-						clearInterval(timer);
-						timer = false;
 						return;
 					}
-					$('#hudlife').text((life.is -= 1));
+					life -= 1;
+					show();
 				}, 100);
 			});
 			$('#swim a').on('click', () => {
-				$('#hudlife').text((life.is += 5) < 100 ? life.is : 100);
-				if (life.is >= 100) {
+				life += 5;
+				show();
+				if (life >= 100) {
 					location.hash = 'won';
-					clearInterval(timer);
-					timer = false;
 				}
 			});
 		})();
@@ -248,24 +219,22 @@
 		<p>The goal of the next game is to make the game you just won.</p>
 		<a class="unit yak" href="#won" style="z-index: 999999;"><button>Make</button></a>
 	</div>
-	<script src="https://cdn.jsdelivr.net/gh/amark/gun/lib/meta.js"></script>
+	<script src="../../../gun/lib/meta.js"></script>
 	<script>
 		meta.edit({ name: 'Add', combo: ['A'] });
 		meta.edit({
 			name: 'Timer',
 			combo: ['A', 'T'],
 			on: function () {
-				console.log('up');
-				this.to = this.to || setInterval(this.on, 100);
-				$('html, body')
-					.stop()
-					.animate({ scrollTop: $(window).scrollTop() - 100 }, 100);
-				p.css({ top: --p.y + '%' });
-			},
-			use: function () {},
-			up: function () {
-				clearTimeout(this.to);
-				this.to = 0;
+				// Counts down from 10, for example as the time limit of a game.
+				const $timer = $("<p class='loud'>10</p>").appendTo(meta.tap.on);
+				const counting = setInterval(() => {
+					const left = $timer.text() - 1;
+					$timer.text(left);
+					if (left <= 0) {
+						clearInterval(counting);
+					}
+				}, 1000);
 			}
 		});
 		meta.edit({
@@ -273,56 +242,37 @@
 			combo: ['A', 'D'],
 			on: function () {
 				$(meta.tap.on).remove();
-			},
-			use: function () {},
-			up: function () {}
+			}
 		});
 		meta.edit({
 			name: 'Button',
 			combo: ['A', 'B'],
 			on: function () {
 				$(meta.tap.on).append("<a class='unit yak'><button>Button</button></a>");
-			},
-			use: function () {},
-			up: function () {}
+			}
 		});
 		meta.edit({
 			name: 'Edit',
 			combo: ['E'],
 			on: function () {
 				$('body').attr('contenteditable', $('body').attr('contenteditable') != 'true');
-			},
-			use: function () {},
-			up: function () {}
+			}
 		});
-	</script>
-	<script>
-		window.requestAnimationFrame(() => {});
 	</script>
 </div>
 
 <div id="rules" class="hold full white blackt">
-	<style>
-	</style>
 	<div class="story pad">
 		<p class="loud crack">Bend these Rules if it is more Moral to do so</p>
-		<p></p>
 		<a class="unit yak" href="#water"><button>Next</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 <div id="die" class="hold full red">
-	<style>
-	</style>
 	<div class="story pad">
 		<p class="loud crack">GAME OVER</p>
-		<p></p>
 		<a class="unit yak" href="#make"><button>Start Over</button></a>
 	</div>
-	<script>
-	</script>
 </div>
 
 </body>

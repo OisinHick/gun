@@ -1,7 +1,7 @@
 /*
 Make sure that our writes are all saved by the other browser.
 // Note: This test has many manual adjustments: Many features disabled, etc. consider some variations.
-// Bug: Failing due to lS ack disabled if peered, need to fix with advanced probabilistic mode.
+// The relay does not store anything, so the acks have to come from Carl's localStorage.
 */
 
 var ip;
@@ -53,10 +53,8 @@ manager.start({
 });
 
 var relays = clients.filter('Node.js');
-var bob = relays.pluck(1);
 var browsers = clients.excluding(relays);
 var alice = browsers.pluck(1);
-var carl = browsers.excluding(alice).pluck(1);
 
 describe('Put ACK', function () {
 	this.timeout(10 * 60 * 1000);
@@ -75,10 +73,7 @@ describe('Put ACK', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -120,8 +115,7 @@ describe('Put ACK', function () {
 							return;
 						}
 
-						const gun = Gun({
-							file: false,
+						Gun({
 							rad: false,
 							localStorage: false,
 							file: env.i + 'data',
@@ -147,7 +141,7 @@ describe('Put ACK', function () {
 
 	it('Alice', function () {
 		return alice.run(
-			function (test) {
+			function () {
 				window.ALICE = 1;
 			},
 			{ puts: config.puts }
@@ -157,7 +151,7 @@ describe('Put ACK', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			tests.push(
 				client.run(
 					function (test) {
@@ -172,7 +166,15 @@ describe('Put ACK', function () {
 							peers: 'http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun',
 							localStorage: !window.ALICE
 						});
-						window.ref = gun.get('test').on(function () {});
+						// Wait for the connection: Carl can only acknowledge writes that reach him as they happen.
+						test.async();
+						gun.on('hi', function (peer) {
+							this.to.next(peer);
+							test.done();
+						});
+						window.ref = gun.get('test');
+						// A browser only stores and acknowledges nodes it listens to, so listen to every item.
+						ref.map().on(function () {});
 					},
 					{ i: (i += 1), config }
 				)
@@ -195,7 +197,8 @@ describe('Put ACK', function () {
 				function save(i) {
 					ref.get(i).put({ hello: 'world' }, function (ack) {
 						if (ack.err) {
-							put_failed;
+							test.fail(ack.err);
+							return;
 						}
 						if (++ackedCount !== test.props.puts) {
 							return;

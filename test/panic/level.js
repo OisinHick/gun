@@ -64,7 +64,7 @@ describe('Make sure the leveldb storage engine works', function () {
 				const levelup = require('levelup');
 
 				if (require('fs').existsSync('./lvldata')) {
-					console.error('Please delete previous data first!');
+					test.fail('Please delete the folder lvldata of an earlier run first!');
 					return;
 				}
 
@@ -72,8 +72,8 @@ describe('Make sure the leveldb storage engine works', function () {
 				const level = (global.level = levelup(encode(leveldown('./lvldata'), { valueEncoding: 'json' })));
 
 				// Load the libraries under test
-				const Gun = require('../../index');
-				const debug = require('../../lib/level');
+				const Gun = require('gun');
+				const debug = require('gun/lib/level');
 
 				// Track state (so we can wait on put, it's called late by radisk)
 				global.state = 0;
@@ -85,7 +85,7 @@ describe('Make sure the leveldb storage engine works', function () {
 				});
 
 				// Initialize gun & start server
-				const gun = (global.gun = Gun({ ...opts, level }));
+				global.gun = Gun({ ...opts, level });
 				opts.web.listen(config.port + 1, function () {
 					test.done();
 				});
@@ -99,14 +99,14 @@ describe('Make sure the leveldb storage engine works', function () {
 			function (test) {
 				test.async();
 				const { config, opts } = test.props;
-				const Gun = require('../../index');
+				const Gun = require('gun');
 
 				// Start gun
-				const gun = (global.gun = Gun({
+				const gun = Gun({
 					...opts,
 					peers: 'http://' + config.ip + ':' + (config.port + 1) + '/gun',
 					lack: 1000 * 60 * 60
-				}));
+				});
 
 				// Save data
 				// Timeout allows callbacks to fire before server read
@@ -149,7 +149,7 @@ describe('Make sure the leveldb storage engine works', function () {
 	});
 
 	it('Close all original running nodes', function () {
-		clients.pluck(2).run(function () {
+		return new panic.ClientList([server, alice]).run(function () {
 			if (global.level) {
 				global.level.close(function () {
 					process.exit();
@@ -174,8 +174,7 @@ describe('Make sure the leveldb storage engine works', function () {
 				const level = (global.level = levelup(encode(leveldown('./lvldata'), { valueEncoding: 'json' })));
 
 				// Load the libraries under test
-				const Gun = require('../../index');
-				const debug = require('../../lib/level');
+				const Gun = require('gun');
 
 				// Create server
 				opts.web = require('http').createServer((req, res) => {
@@ -183,7 +182,7 @@ describe('Make sure the leveldb storage engine works', function () {
 				});
 
 				// Initialize gun & start server
-				const gun = (global.gun = Gun({ ...opts, level }));
+				global.gun = Gun({ ...opts, level });
 				opts.web.listen(config.port + 1, () => {
 					test.done();
 				});

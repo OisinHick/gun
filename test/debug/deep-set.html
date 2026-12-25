@@ -1,22 +1,19 @@
+<!-- Debug page: adds an item to a set four levels deep through a local relay and logs what is read back. -->
 <script src="../../gun.js"></script>
 <script>
 	(function () {
-		let user;
-		//localStorage.clear();
-
 		const gun = (window.gun = Gun('http://localhost:8765/gun'));
-		user = window.user = gun.get('pub/alice');
-		return;
+		const user = (window.user = gun.get('pub/alice'));
 		user.put({ pub: 'alice' }, write);
 
-		function write(data) {
+		function write() {
 			console.log('write...');
 			user
 				.get('profile')
 				.get('said')
 				.set(
 					{
-						what: 'Hello world! ' + Gun.text.random(3)
+						what: 'Hello world! ' + String.random(3)
 					},
 					get
 				);

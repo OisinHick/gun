@@ -22,49 +22,40 @@
 			</form>
 		</li></ul>
 		<script>
-			// minimal jQuery polyfill
-			var $ = function (selector, parent) {
-				return (parent || document).querySelector(selector);
-			};
-			function clean(text) {
-				return String(text).replace(/\</gi, '&lt;');
-			}
-		</script>
-		<script>
 			// Shows one node as a list of fields that can be edited in place.
 			var gun = Gun(location.origin + '/gun');
 			var ref = gun.get('example/json/data');
-			$('#form').onsubmit = function (event) {
-				// add a new field, and cancel the form submit.
-				ref.get(clean($('#field').value)).put('value');
-				return false;
+			var rows = {}; // field -> list item
+			form.onsubmit = function (event) {
+				event.preventDefault();
+				if (field.value) {
+					ref.get(field.value).put('value');
+				}
 			};
-			document.onkeyup = function (event) {
-				// ignore if no element!
-				if (!event || !event.target) {
-					return;
+			// The list item of a field, made when there is none yet.
+			function rowOf(name) {
+				if (!rows[name]) {
+					const row = (rows[name] = model.cloneNode(true));
+					row.removeAttribute('id');
+					row.querySelector('b').innerText = name;
+					row.querySelector('span').onkeyup = function () {
+						ref.get(name).put(this.innerText);
+					};
+					data.appendChild(row);
 				}
-				// ignore if element content isn't editable!
-				if (!event.target.attributes.contenteditable) {
-					return;
-				}
-				console.log('save to', event.target.previousElementSibling.innerHTML, ':', event.target.innerHTML);
-				ref
-					.get(clean(event.target.previousElementSibling.innerHTML)) // grab the label, which is in the previous element.
-					.put(clean(event.target.innerHTML)); // insert the value of the text in the current element.
-			};
-			ref.on((json) => {
-				const data = Gun.obj.copy(json); // make a snapshot!
-				delete data._; // skip meta data!
-				for (const field in data) {
-					const value = String(data[field]);
-					const id = field.replace(/[^A-z]/gi, ''); // make data safe.
-					// reuse or make element, set id.
-					const element = $('#' + id) || $('#data').appendChild($('#model').cloneNode(true));
-					element.id = id;
-					$('b', element).innerHTML = clean(field); // escape and display field
-					$('span', element).innerHTML = clean(value); // escape and display value
-				}
+				return rows[name];
+			}
+			ref.on((node) => {
+				Object.keys(node).forEach((name) => {
+					if (name === '_') {
+						return; // GUN's own data
+					}
+					const value = rowOf(name).querySelector('span');
+					// Setting the text moves the cursor, so leave the field alone while it is edited.
+					if (value !== document.activeElement) {
+						value.innerText = node[name];
+					}
+				});
 			});
 		</script>
 		<style>

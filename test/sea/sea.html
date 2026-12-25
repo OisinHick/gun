@@ -3,30 +3,33 @@
 <script src="../../sea.js"></script>
 <script>
 	(function () {
-		let user;
 		localStorage.clear();
 
 		const gun = (window.gun = Gun());
-		user = gun.user();
+		const user = gun.user();
 
 		user.create('alice', 'unsafepassword', login);
 
-		function login(ack) {
+		function login() {
 			console.log('login...');
-			user.auth('alice', 'unsafepassword', keys);
+			user.auth('alice', 'unsafepassword', showKeys);
 		}
 
-		function keys(data) {
+		function showKeys() {
 			console.log('keys...');
 			const keys = user.pair();
 			console.log(keys);
-			Gun.SEA.keyid(keys.pub).then((keyid) => {
-				console.log('Public key KeyID (PGPv4): ' + keyid);
-				write(keys);
-			});
+			Gun.SEA.keyid(keys.pub)
+				.then((keyid) => {
+					console.log('Public key KeyID (PGPv4): ' + keyid);
+				})
+				.catch((error) => {
+					console.log('SEA.keyid failed:', error.message);
+				})
+				.then(write);
 		}
 
-		function write(data) {
+		function write() {
 			console.log('write...');
 			const alice = { name: 'Alice' };
 			alice.boss = { name: 'Fluffy', slave: alice };

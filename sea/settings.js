@@ -31,15 +31,8 @@ settings.jwk = function (pub, priv) {
 // Wraps raw AES-256 key bytes as a JWK (base64url without padding).
 settings.keyToJwk = function (keyBytes) {
 	const keyB64 = keyBytes.toString('base64');
-	const keyB64Url = keyB64.replace(/\+/g, '-').replace(/\//g, '_').replace(/\=/g, '');
+	const keyB64Url = keyB64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 	return { kty: 'oct', k: keyB64Url, ext: false, alg: 'A256GCM' };
-};
-
-settings.recall = {
-	validity: 12 * 60 * 60, // internally in seconds : 12 hours
-	hook: function (props) {
-		return props;
-	} // props: { iat, exp, alias, remember }; may also return a promise
 };
 
 // True if `text` is SEA's serialized form: 'SEA' followed by a JSON object.

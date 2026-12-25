@@ -61,15 +61,10 @@ manager.start({
 });
 
 var relays = clients.filter('Node.js');
-var relay1 = relays.pluck(1);
 
 var browsers = clients.excluding(relays);
 var browser1 = browsers.pluck(1);
 var others = browsers.excluding(browser1);
-var browser2 = relays.excluding(browser1).pluck(1);
-var browser3 = relays.excluding([browser1, browser2]).pluck(1);
-var browser4 = relays.excluding([browser1, browser2]).pluck(1);
-var browser5 = relays.excluding([browser1, browser2]).pluck(1);
 
 describe('Dedup load balancing GETs', function () {
 	this.timeout(10 * 60 * 1000);
@@ -88,10 +83,7 @@ describe('Dedup load balancing GETs', function () {
 						const env = test.props;
 						test.async();
 						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {}
-						try {
-							require('gun/lib/fsrm')(env.i + 'data');
+							require('gun/lib/fsrm')('', env.i + 'data');
 						} catch (e) {}
 						const server = require('http').createServer(function (req, res) {
 							res.end('I am ' + env.i + '!');
@@ -132,7 +124,7 @@ describe('Dedup load balancing GETs', function () {
 							return;
 						}
 
-						const gun = Gun({
+						Gun({
 							peers,
 							web: server,
 							rad: false,
@@ -159,7 +151,7 @@ describe('Dedup load balancing GETs', function () {
 	it('Browsers initialized gun!', function () {
 		const tests = [];
 		let i = 0;
-		browsers.each(function (browser, id) {
+		browsers.each(function (browser) {
 			tests.push(
 				browser.run(
 					function (test) {
@@ -180,7 +172,7 @@ describe('Dedup load balancing GETs', function () {
 						window.gun = gun;
 						window.ref = gun.get('test');
 
-						ref.on(function (data) {});
+						ref.on(function () {});
 					},
 					{ i: (i += 1), config }
 				)
@@ -192,18 +184,14 @@ describe('Dedup load balancing GETs', function () {
 	it('ACK', function () {
 		const tests = [];
 		let i = 0;
-		others.each(function (browser, id) {
+		others.each(function (browser) {
 			tests.push(
 				browser.run(
 					function (test) {
-						const id = test.props.i;
-
 						gun.on('put', function (msg) {
 							const ackOptions = msg.ok;
 							if (ackOptions['@'] > 2) {
-								console.log('Relay did not decrement!');
 								test.fail('Relay did not decrement!');
-								_relay_did_not_decrement;
 								return;
 							}
 							if (Math.random() > ackOptions['@'] / ackOptions['/']) {
@@ -236,18 +224,16 @@ describe('Dedup load balancing GETs', function () {
 				ref.put(
 					{ hello: 'world' },
 					function (ack) {
-						if (!ack.ok.yay) {
+						if (!ack.ok || !ack.ok.yay) {
 							test.fail('ERROR: No custom ack!');
-							console.log('ERROR: No custom ack!');
-							return no_custom_ack;
+							return;
 						}
 						test.c++;
 						clearTimeout(test.to);
 						test.to = setTimeout(function () {
 							if (test.c >= browserCount / 2) {
 								test.fail('ERROR: Too many acks!');
-								console.log('ERROR: Too many acks!');
-								return too_many_acks;
+								return;
 							}
 							test.done();
 						}, 999);

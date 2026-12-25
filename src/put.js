@@ -52,7 +52,6 @@ Gun.chain.put = function (data, callback, job) {
 		const todo = job.todo;
 		parent = todo.pop();
 		let value = parent.it;
-		parent.ref && parent.ref._.id;
 		let validity;
 		stun(job, parent.ref);
 		scratch = parent.todo;

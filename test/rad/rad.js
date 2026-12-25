@@ -19,14 +19,13 @@ var Gun;
 		}
 	} catch (e) {}
 	if (root.Gun) {
-		root.Gun = root.Gun;
 		root.Gun.TESTING = true;
 	} else {
 		try {
 			require('fs').unlinkSync('data.json');
 		} catch (e) {}
 		try {
-			require('../../lib/fsrm')('radatatest');
+			require('../../lib/fsrm')('', 'radatatest');
 		} catch (e) {}
 		root.Gun = require('../../gun');
 		root.Gun.TESTING = true;
@@ -35,7 +34,7 @@ var Gun;
 	}
 
 	try {
-		const expect = (global.expect = require('../expect'));
+		global.expect = require('../expect');
 	} catch (e) {}
 })(this);
 
@@ -303,7 +302,7 @@ var Gun;
 
 			it('radix write read again', (done) => {
 				const all = {};
-				names.forEach((name, index) => {
+				names.forEach((name) => {
 					name = name.toLowerCase();
 					all[name] = name;
 				});
@@ -319,7 +318,7 @@ var Gun;
 				const all = {};
 				const start = 'Warring'.toLowerCase();
 				const end = 'Zamir'.toLowerCase();
-				names.forEach((name, index) => {
+				names.forEach((name) => {
 					name = name.toLowerCase();
 					if (name < start) {
 						return;
@@ -332,7 +331,7 @@ var Gun;
 				expect(Object.empty(all)).to.not.be.ok();
 				Radix.map(
 					radix,
-					(value, key, keyPart, path) => {
+					(value, key) => {
 						delete all[key];
 					},
 					{ start, end }
@@ -345,7 +344,7 @@ var Gun;
 				const all = {};
 				const start = 'Warrinf'.toLowerCase();
 				const end = 'Zamis'.toLowerCase();
-				names.forEach((name, index) => {
+				names.forEach((name) => {
 					name = name.toLowerCase();
 					if (name < start) {
 						return;
@@ -358,7 +357,7 @@ var Gun;
 				expect(Object.empty(all)).to.not.be.ok();
 				Radix.map(
 					radix,
-					(value, key, keyPart, path) => {
+					(value, key) => {
 						delete all[key];
 					},
 					{ start, end }
@@ -371,7 +370,7 @@ var Gun;
 				const opt = { reverse: 1, end: 'iesogon' };
 				Radix.map(
 					radix,
-					(value, key, keyPart, path) => {
+					(value, key) => {
 						expect(key).to.be('ieso');
 						expect(value).to.be(96);
 						return true;
@@ -394,7 +393,7 @@ var Gun;
 				const expectedKeys = ['alice', 'bob', 'carl', 'carlo', 'dave', 'zach', 'zachary'];
 				Radix.map(
 					radix,
-					(value, key, keyPart, path) => {
+					(value, key) => {
 						expect(expectedKeys.pop()).to.be(key);
 						lastValue = value;
 					},
@@ -402,7 +401,7 @@ var Gun;
 				);
 				expect(lastValue).to.be(1);
 				expect(expectedKeys.length).to.be(0);
-				Radix.map(radix, (value, key, keyPart, path) => {
+				Radix.map(radix, (value) => {
 					lastValue = value;
 				});
 				expect(lastValue).to.be(7);
@@ -420,7 +419,6 @@ var Gun;
 		opt.store = ((Gun.window && Gun.window.RindexedDB) || require('../../lib/rfs'))(opt);
 		opt.chunk = 1000;
 		const rad = Radisk(opt);
-		const FIELD_SEPARATOR = String.fromCharCode(27);
 
 		describe('Radisk', function () {
 			this.timeout(1000 * 9);
@@ -433,19 +431,17 @@ var Gun;
 				if (!Gun.window) {
 					return done();
 				}
-				indexedDB.deleteDatabase('radatatest').onsuccess = function (e) {
+				indexedDB.deleteDatabase('radatatest').onsuccess = function () {
 					done();
 				};
 			});
 
 			it('write contacts', (done) => {
 				const all = {};
-				let timer;
-				let start;
 				names.forEach((name, index) => {
 					name = name.toLowerCase();
 					all[name] = true;
-					rad(name, index, (err, ok) => {
+					rad(name, index, (err) => {
 						expect(err).to.not.be.ok();
 						delete all[name];
 						if (!Object.empty(all)) {
@@ -461,12 +457,10 @@ var Gun;
 				opt.reverse = true;
 				opt.end = 'nothing';
 				opt.start = 'keeley';
-				let first;
-				let last;
 				const all = {};
 				const start = opt.start.toLowerCase();
 				const end = opt.end.toLowerCase();
-				names.forEach((name, index) => {
+				names.forEach((name) => {
 					name = name.toLowerCase();
 					if (name < start) {
 						return;
@@ -495,12 +489,10 @@ var Gun;
 				const opt = {};
 				opt.end = 'nothing';
 				opt.start = 'keeley';
-				let first;
-				let last;
 				const all = {};
 				const start = opt.start.toLowerCase();
 				const end = opt.end.toLowerCase();
-				names.forEach((name, index) => {
+				names.forEach((name) => {
 					name = name.toLowerCase();
 					if (name < start) {
 						return;
@@ -545,7 +537,7 @@ var Gun;
 				});
 				rad(
 					find,
-					(err, data, info) => {
+					(err, data) => {
 						Radix.map(data, (value, key) => {
 							delete all[find + key];
 						});
@@ -591,7 +583,7 @@ var Gun;
 						all[name] = true;
 					}
 				});
-				rad(find, (err, data, info) => {
+				rad(find, (err, data) => {
 					Radix.map(data, (value, key) => {
 						delete all[find + key];
 					});
@@ -614,7 +606,7 @@ var Gun;
 				});
 				rad(
 					find,
-					(err, data, info) => {
+					(err, data) => {
 						expect(data).to.be.ok();
 						Radix.map(data, (value, key) => {
 							delete all[find + key];
@@ -630,7 +622,6 @@ var Gun;
 			});
 		});
 
-		const allNames = names;
 		describe('RAD + GUN', function () {
 			this.timeout(1000 * 9);
 			const chunkSize = 1000;
@@ -648,8 +639,6 @@ var Gun;
 			it('write contacts', (done) => {
 				let key;
 				const all = {};
-				let timer;
-				let start;
 				names.forEach((name, index) => {
 					all[++index] = true;
 					key = name.toLowerCase();
@@ -672,7 +661,7 @@ var Gun;
 				freshGun
 					.get('names')
 					.get('stu')
-					.once((data, key) => {
+					.once((data) => {
 						// on this chunk setting, Stu should be split between 2 files.
 						if (done.c) {
 							return;
@@ -860,7 +849,7 @@ var Gun;
 									.get({ '.': { '*': find }, '%': 1000 * 100 })
 									.once()
 									.map()
-									.once((data, key) => {
+									.once((data) => {
 										expect(data.name).to.be.ok();
 										expect(data.age).to.be.ok();
 									});
@@ -898,7 +887,8 @@ var Gun;
 			});
 
 			it.skip('read contacts in descending order', (done) => {
-				let timer; // TODO: unfinished, see the skip above
+				// Unfinished: GUN's `-` (reverse) option does not return map() results yet.
+				let timer;
 				const all = {};
 				names.forEach((name) => {
 					all[name] = true;
@@ -1044,7 +1034,7 @@ var Gun;
 				);
 			});
 
-			it('in-memory async mock: loses acknowledged write during file split (count=100)', (done) => {
+			it('in-memory async mock: keeps an acknowledged write during file split (count=100)', (done) => {
 				const dir = 'rad_mem_split_' + ++seq;
 				runConfigurableSplitTest(
 					{
@@ -1057,7 +1047,7 @@ var Gun;
 				);
 			});
 
-			it('real storage adapter: passes without split (count=5) and loses write during split (count=100)', (done) => {
+			it('real storage adapter: keeps every write without a split (count=5) and during a split (count=100)', (done) => {
 				const createStore = (Gun.window && Gun.window.RindexedDB) || require('../../lib/rfs');
 				const cleanup = function (dir) {
 					if (!Gun.window) {
@@ -1071,7 +1061,6 @@ var Gun;
 				function runReal(count, next) {
 					const dir = 'radatatest_split_' + ++seq;
 					const realStore = createStore({ file: dir, chunk: 500 });
-					let radRef = null;
 					let injectFn = null;
 					let splitHooked = false;
 					const wrappedStore = {
@@ -1106,7 +1095,6 @@ var Gun;
 							readStore: realStore,
 							lateDelayMs: 20,
 							onRad: function (rad, inject) {
-								radRef = rad;
 								injectFn = inject;
 							},
 							cleanup: function () {
@@ -1238,7 +1226,7 @@ var Gun;
 						});
 					}
 
-					rad('init', (errRead, valRead) => {
+					rad('init', (errRead) => {
 						expect(errRead).to.not.be.ok();
 						slowReadDone = true;
 						tryNextWrite();

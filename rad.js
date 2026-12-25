@@ -15,22 +15,19 @@
 		'Warning: Experimental rewrite of RAD to use Book. It is not API compatible with RAD yet and is very alpha.'
 	);
 	const timeout = setTimeout;
-	const Book = timeout.Book || require('gun/src/book');
+	const Book = timeout.Book || require('./src/book');
 	RAD =
 		timeout.RAD ||
 		(timeout.RAD = function (opt) {
 			let book;
 			let store;
 			let log;
+			// The first page keeps this file name, also when a word is added that sorts before all others.
+			let firstFile = '!';
 			opt = opt || {};
 			opt.file = String(opt.file || 'radata');
 			log = opt.log || console.log;
 
-			const existing = (timeout.RAD.has || (timeout.RAD.has = {}))[opt.file];
-			// TODO: BUG? Nothing is ever stored here, so instances are not reused.
-			if (existing) {
-				return existing;
-			}
 			store = function rad(word, value, reply) {
 				store.word = word;
 				if (!book) {
@@ -55,20 +52,18 @@
 				write(word, reply);
 				return store;
 			};
-			// Makes `await store(word)` work. `promise` is only a local variable.
-			store.then = function (callback, promise) {
-				promise = new Promise((resolve, reject) => {
-					store(store.word, resolve);
+			// Makes `await store(word)` work.
+			store.then = function (callback, onError) {
+				const promise = new Promise((resolve, reject) => {
+					store(store.word, (page, err) => (err ? reject(err) : resolve(page)));
 				});
-				return callback ? promise.then(callback) : promise;
+				return callback ? promise.then(callback, onError) : promise;
 			};
 			store.read = store.results = function (callback) {
-				return new Promise(async (resolve, reject) => {
-					resolve((await store(store.word)).read(callback));
-				});
+				return store.then((page) => page.read(callback));
 			};
 
-			// Loads the page from disk, then calls reply(page, null, book) or reply(page.no, err).
+			// Loads the page from disk, then calls reply(page, null, book) or reply(undefined, err).
 			async function read(word, reply, page) {
 				if (!reply) {
 					return;
@@ -77,20 +72,45 @@
 				get(target, (err, disk) => {
 					if (err) {
 						log('ERR! in read() get() cb', err);
-						reply(target.no, err);
+						reply(undefined, err);
 						return;
 					}
-					target.from = disk || target.from;
+					load(target, disk);
 					reply(target, null, book);
 				});
 			}
 
-			// Saves the page of `word`. Callbacks that arrive while it is being saved wait in
-			// page.saving for the next round.
+			// Puts the text that was read from disk on its page.
+			function load(page, disk) {
+				if (!disk || page.loaded || disk === page.from) {
+					return;
+				}
+				page.loaded = true;
+				if (!page.from) {
+					page.from = disk;
+					page.size += disk.length;
+					return;
+				}
+				// The page was split while its file was being read: add what memory does not have yet, to
+				// whichever page it belongs on now.
+				timeout.each(Book.slot(disk), (entry) => {
+					const fields = Book.slot(entry);
+					const word = Book.decode(fields[0]);
+					if (!book.all[word]) {
+						book(word, Book.decode(fields[1]));
+						write(word);
+					}
+				});
+			}
+
+			// Saves the page of `word`.
 			function write(word, reply) {
-				const page = book.page(word);
-				// TODO: PERF: concat is slow (Rogowski). BUG? Unclear why the recursion gets here before
-				// `saving` is 0.
+				save(book.page(word), reply);
+			}
+			// Saves a page. Callbacks that arrive while it is being saved wait in page.saving for the next
+			// round. It goes by page, because its words can move to another page meanwhile.
+			function save(page, reply) {
+				// TODO: PERF: concat is slow (Rogowski).
 				let callbacks = page.saving;
 				if (callbacks) {
 					if (reply || !callbacks.length) {
@@ -102,12 +122,18 @@
 				get(
 					page,
 					(err, disk) => {
-						// TODO: BUG: the callbacks are never called.
 						if (err) {
 							log('ERR! in write() get() cb ', err);
+							callbacks = page.saving;
+							page.saving = 0;
+							timeout.each(callbacks, (callback) => {
+								if (callback) {
+									callback(err);
+								}
+							});
 							return;
 						}
-						page.from = disk || page.from;
+						load(page, disk);
 						callbacks = page.saving;
 						page.saving = [];
 						put(page, '' + page, (err, ok) => {
@@ -119,42 +145,45 @@
 							callbacks = page.saving;
 							page.saving = 0;
 							if (callbacks.length) {
-								write(word, callbacks);
+								save(page, callbacks);
 							}
 						});
 					},
 					page
 				);
 			}
-			// Writes a file. put[name] holds the data meanwhile, so that get() can use it.
+			// Writes a file. put[name] = {data, next, callbacks} exists while it is being written, so that
+			// get() can use the data. Only one write per file runs at a time, or an older one could finish
+			// last; data that arrives meanwhile waits in `next`, and newer data replaces it.
 			function put(file, data, callback) {
-				put[(file = fileName(file))] = { data };
+				const name = fileName(file);
+				const active = put[name];
+				if (active) {
+					active.data = active.next = data;
+					active.callbacks.push(callback);
+					return;
+				}
+				const job = (put[name] = { data, callbacks: [] });
 				RAD.put(
-					file,
+					name,
 					data,
 					(err, ok) => {
-						delete put[file];
-						if (callback) {
-							callback(err, ok);
+						delete put[name];
+						if (job.next !== undefined) {
+							put(file, job.next, (err, ok) => {
+								timeout.each(job.callbacks, (callback) => callback(err, ok));
+							});
 						}
+						callback(err, ok);
 					},
 					opt
 				);
 			}
 			// Reads a page's file. get[name] lists the callbacks waiting for the same file.
 			function get(file, callback) {
-				// TODO: handle the error.
-				if (!file) {
-					return;
-				}
 				if (file.from) {
 					callback(null, file.from);
 					return;
-				}
-				// Gives the first page a common file name. TODO: BUG: keys with invisible ASCII characters
-				// are untested and will likely be corrupted.
-				if (book && book.list.length == 1) {
-					file.first = file.first < '!' ? file.first : '!';
 				}
 				let pending = put[(file = fileName(file))];
 				if (pending) {
@@ -191,7 +220,9 @@
 				get(' ', (err, listing) => {
 					if (err) {
 						log('ERR! in start() get()', err);
-						if (reply) {
+						if (typeof value === 'function') {
+							value(undefined, err); // a read
+						} else if (reply) {
 							reply(err);
 						}
 						return;
@@ -205,6 +236,7 @@
 					listing = Book.slot(listing);
 					if (listing.length) {
 						book.list = listing;
+						firstFile = Book.decode(Book.slot(listing[0])[0]);
 					}
 					// TODO: necessary, but this belongs in Book, not RAD.
 					watch(book).parse = function (text) {
@@ -220,15 +252,25 @@
 					let text = '';
 					let page;
 					while ((page = this[++i])) {
-						text += '|' + '`' + Book.encode(page.substring()) + '`' + Book.encode(page.meta || null) + '`';
+						// A page that was not used yet is still the text from the file.
+						text +=
+							'|' +
+							(typeof page === 'string'
+								? page
+								: '`' + Book.escape(pageName(page)) + '`' + Book.encode(page.meta || null) + '`');
 					}
 					text += '|';
 					return text;
 				};
 				book.split = function (next, page) {
-					put(' ', '' + book.list, (err, ok) => {
+					// The words that moved are not in any file yet. Wait until set() is done with the page.
+					setTimeout(() => {
+						save(next);
+						save(page);
+					}, 0);
+					put(' ', '' + book.list, (err) => {
 						if (err) {
-							console.log('ERR!');
+							log('ERR! page list not saved', err);
 						}
 					});
 				};
@@ -239,8 +281,11 @@
 			function encodeName(text) {
 				return encodeURIComponent(text).replace(/\*/g, '%2A').slice(0, 250);
 			}
+			function pageName(page) {
+				return book && page === book.list[0] ? firstFile : page.substring();
+			}
 			function fileName(page) {
-				return encodeName(page.substring());
+				return encodeName(typeof page === 'string' ? page : pageName(page));
 			}
 
 			return store;
@@ -271,7 +316,12 @@
 	const timeout = setTimeout;
 	const RAD = timeout.RAD;
 	RAD.put = function (file, data, callback, opt) {
-		fs.writeFile(opt.file + '/' + file, data, callback);
+		fs.mkdir(opt.file, { recursive: true }, (err) => {
+			if (err) {
+				return callback(err);
+			}
+			fs.writeFile(opt.file + '/' + file, data, callback);
+		});
 	};
 	RAD.get = function (file, callback, opt) {
 		fs.readFile(opt.file + '/' + file, (err, data) => {

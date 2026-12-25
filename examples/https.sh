@@ -1,12 +1,12 @@
 #!/bin/sh
 # TLS cert entry point, run by lib/service.js (first issue via cert(), daily via renew()).
-# `sh examples/https.sh node` = only the nave Node upgrade (examples/install.sh calls this).
+# `sh examples/https.sh node` = only the nave Node upgrade, to run by hand.
 # Node's bundled OpenSSL must be >= 3.5 for X25519MLKEM768 (examples/http.js). System openssl does not change that.
 set -e
 
 HOME="${HOME:-$PWD}"
 HTTPS_CERT="${HTTPS_CERT:-$HOME/.pki/cert.pem}"
-# Only touch Node/OpenSSL when this relay already has a cert, a domain was passed to issue one, or install.sh asked (`https.sh node`, only when node is missing).
+# Only touch Node/OpenSSL when this relay already has a cert, a domain was passed to issue one, or `https.sh node` was run.
 if [ "${1:-}" != node ] && [ ! -f "$HTTPS_CERT" ] && [ -z "$DOMAIN" ]; then
 	exit 0
 fi

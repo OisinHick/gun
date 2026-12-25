@@ -7,7 +7,6 @@ import {
   IGunInstanceRoot,
   GunSchema,
 } from '..';
-import { IGunInstanceRoot2TGunInstance } from '../utils';
 
 export interface IGunUserInstance<
   UNode extends Record<string, GunSchema> = any,
@@ -24,12 +23,24 @@ export interface IGunUserInstance<
    * @param alias Username or Alias which can be used to find a user
    * @param password Passphrase that will be extended with PBKDF2
    *  to make it a secure way to login
-   * @param callback that is to be called upon creation of the user
+   * @param callback that is to be called upon creation of the user. Without it, the new user is
+   *  logged in
+   * @param options `already: true` allows an alias that exists already, `check: false` skips the
+   *  checks of alias and password
    */
   create(
     alias: string,
     password: string,
-    callback: GunCallbackUserCreate
+    callback?: GunCallbackUserCreate,
+    options?: { already?: boolean; check?: boolean }
+  ): UNodeInstance;
+  /** Creates a new user from an existing key pair, without a password
+   * @param pair Object containing the key pair of the user
+   */
+  create(
+    pair: ISEAPair,
+    callback?: GunCallbackUserCreate,
+    options?: { already?: boolean; check?: boolean }
   ): UNodeInstance;
 
   /** Authenticates a user, previously created via User.create
@@ -65,9 +76,31 @@ export interface IGunUserInstance<
   };
 
   /** Log out currently authenticated user
-   * @returns A reference to the gun root chain
+   * @param options unused
+   * @param callback called at once, after the keys are forgotten
+   * @returns the chain it was called on
    */
-  leave(): IGunInstanceRoot2TGunInstance<TNodeInstanceRoot>;
+  leave(callback: (ack: { ok: 0 }) => void): UNodeInstance;
+  leave(options?: any, callback?: (ack: { ok: 0 }) => void): UNodeInstance;
+
+  /** The key pair of the logged in user; every property is undefined when nobody is logged in */
+  pair(): ISEAPair | undefined;
+
+  /**
+   * Writes null to all data of the account, then logs out. The public key and the alias stay
+   * @deprecated will be moved to a module
+   */
+  delete(
+    alias: string,
+    password: string,
+    callback?: (ack: { ok: 0; err?: undefined } | { err: string }) => void
+  ): Promise<UNodeInstance>;
+
+  /**
+   * Resolves with the context of the logged in user, rejects with `{err}` when nobody is logged in
+   * @deprecated check `user.is` instead
+   */
+  alive(): Promise<{ is?: any; sea: ISEAPair; [key: string]: any }>;
 
   /**
    * Saves a users credentials in sessionStorage of the browser.

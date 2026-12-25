@@ -4,7 +4,7 @@
 String.random = function (length, alphabet) {
 	let result = '';
 	length = length || 24; // A random string of length 0 makes no sense, so 0 also means "use the default".
-	alphabet = alphabet || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXZabcdefghijklmnopqrstuvwxyz';
+	alphabet = alphabet || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
 	while (length-- > 0) {
 		result += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
 	}

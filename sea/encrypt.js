@@ -5,6 +5,12 @@ const shim = require('./shim');
 require('./settings');
 const aeskey = require('./aeskey');
 
+// The key is used as text. A pair without epriv would become "[object Object]", which is a key
+// that everybody knows.
+function isKey(key) {
+	return !!key && key + '' !== '[object Object]';
+}
+
 // SEA.encrypt(data, pair | passphrase, callback, opt): AES-GCM encryption with pair.epriv
 // or the given text as the key, and a fresh salt and iv per message.
 // Returns 'SEA{"ct":cipher text,"iv":...,"s":salt}', or the object with opt.raw.
@@ -29,17 +35,20 @@ SEA.encrypt =
 			) {
 				return await SEA.encrypt.pq(data, pair, callback, opt);
 			}
-			if (!key) {
+			if (!isKey(key)) {
 				if (!SEA.I) {
 					throw 'No encryption key.';
 				}
 				pair = await SEA.I(null, { what: data, how: 'encrypt', why: opt.why });
 				key = pair.epriv || pair;
+				if (!isKey(key)) {
+					throw 'No encryption key.';
+				}
 			}
 			const text = typeof data === 'string' ? data : await shim.stringify(data);
 			// Lengths divisible by 3 need no base64 padding.
 			const random = { s: shim.random(9), iv: shim.random(15) };
-			const cipherBytes = await aeskey(key, random.s, opt).then((aesKey) =>
+			const cipherBytes = await aeskey(key, random.s).then((aesKey) =>
 				shim.subtle.encrypt(
 					{
 						name: opt.name || 'AES-GCM',

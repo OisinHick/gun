@@ -21,7 +21,6 @@ module.exports = function (port, file, onListening, inject) {
 			key: fs.readFileSync(__dirname + '/server.key'),
 			cert: fs.readFileSync(__dirname + '/server.crt'),
 			ca: fs.readFileSync(__dirname + '/ca.crt'),
-			requestCert: true,
 			rejectUnauthorized: false
 		},
 		(request, response) => {
@@ -31,13 +30,9 @@ module.exports = function (port, file, onListening, inject) {
 			}
 			let fileContent;
 			try {
-				fileContent = require('fs').readFileSync(
-					require('path').join(__dirname + '/../../examples', request.url)
-				);
+				fileContent = fs.readFileSync(require('path').join(__dirname + '/../../examples', request.url));
 			} catch (e) {
-				fileContent = require('fs').readFileSync(
-					require('path').join(__dirname + '/../../examples', 'index.html')
-				);
+				fileContent = fs.readFileSync(require('path').join(__dirname + '/../../examples', 'index.html'));
 			}
 			if (inject) {
 				fileContent = inject(fileContent, request, response) || fileContent;
@@ -46,7 +41,7 @@ module.exports = function (port, file, onListening, inject) {
 		}
 	);
 
-	const gun = Gun({
+	Gun({
 		file: file || 'data',
 		web: server,
 		localStorage: false

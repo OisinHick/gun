@@ -12,7 +12,8 @@ const base64EncodeString = (input) => {
 	return encodeBase64(new Uint8Array(encodeUtf8(input)));
 };
 
-const internalLibIOS = `
+// Runs inside the webview, and answers the crypto calls that MainWorker sends.
+const webViewLib = `
 ${webViewWorkerString}
 (function () {
   var wvw = new WebViewWorker(WebViewBridge.send.bind(WebViewBridge));
@@ -20,15 +21,7 @@ ${webViewWorkerString}
 }());
 `;
 
-const intermediateLib = `
-${webViewWorkerString}
-(function () {
-  var wvw = new WebViewWorker(WebViewBridge.send.bind(WebViewBridge));
-  WebViewBridge.onMessage = wvw.onMainMessage.bind(wvw);
-}());
-`;
-
-const internalLibAndroid = `eval(window.atob('${base64EncodeString(intermediateLib)}'))`;
+const androidLib = `eval(window.atob('${base64EncodeString(webViewLib)}'))`;
 
 export default class PolyfillCrypto extends React.Component {
 	shouldComponentUpdate() {
@@ -47,8 +40,8 @@ export default class PolyfillCrypto extends React.Component {
 
 							if (window.crypto) {
 								// we are in chrome debugger
-								// this means overridng the crypto object itself won't
-								// work, so we have to override all of it's methods
+								// this means overriding the crypto object itself won't
+								// work, so we have to override all of its methods
 								for (const name in worker.crypto.subtle) {
 									window.crypto.subtle[name] = worker.crypto.subtle[name];
 								}
@@ -68,15 +61,13 @@ export default class PolyfillCrypto extends React.Component {
 							worker.onWebViewMessage(message);
 						}
 					}
-					injectedJavaScript={
-						Platform.OS === 'android' ? internalLibAndroid : internalLibIOS
-					}
+					injectedJavaScript={Platform.OS === 'android' ? androidLib : webViewLib}
 					onError={(error) => {
 						console.warn('Error creating webview: ', error);
 					}}
 					javaScriptEnabled={true}
 					source={{
-						uri: Platform.OS === 'android' ? uri : 'about:blank',
+						uri: Platform.OS === 'android' ? uri : 'about:blank'
 					}}
 				/>
 			</View>
@@ -87,6 +78,6 @@ export default class PolyfillCrypto extends React.Component {
 const styles = StyleSheet.create({
 	hidden: {
 		height: 0,
-		opacity: 0,
-	},
+		opacity: 0
+	}
 });

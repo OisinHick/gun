@@ -1,31 +1,26 @@
+<!-- Memory stress page: keeps writing large random nodes and drops each one from memory with off(). Set STOP = true
+in the console to end it. The heap percentage needs console.memory, which only Chromium has. -->
 <script src="../../gun.js"></script>
 <script>
 	var gun = Gun({ localStorage: false, WebSocket: false });
-	var c = 100000;
-	var big = 'big';
-	while (--c) {
-		big += 'big';
-	}
-	c = 0;
-	window.STOP = false;
-	var to = setInterval(() => {
-		if (window.STOP) {
-			clearTimeout(to);
+	var big = 'big'.repeat(100000);
+	var STOP = false;
+	var timer = setInterval(() => {
+		if (STOP) {
+			clearInterval(timer);
 			return;
 		}
-		let i = 10;
-		while (--i) {
-			it(i);
+		for (let i = 0; i < 10; i++) {
+			putRandomNode();
 		}
-		console.log(Object.keys(gun._.graph).length); //, 'item in memory graph:', Object.keys(gun._.graph));
-		//return;
-		const mem = console.memory;
-		console.log(((mem.usedJSHeapSize / mem.totalJSHeapSize) * 100).toFixed(0) + '% memory');
+		const memory = console.memory;
+		console.log(
+			Object.keys(gun._.graph).length + ' nodes in memory',
+			memory ? ((memory.usedJSHeapSize / memory.totalJSHeapSize) * 100).toFixed(0) + '% memory' : ''
+		);
 	}, 2);
-
-	function it(i) {
-		c++;
-		const key = Gun.text.random(5);
+	function putRandomNode() {
+		const key = String.random(5);
 		gun.get(key).put({ data: big });
 		setTimeout(() => {
 			gun.get(key).off();

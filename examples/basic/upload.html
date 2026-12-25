@@ -2,7 +2,7 @@
 
 <div class="model" style="display: none;">
   <video width="100%" controls autoplay></video>
-  <audio width="100%" controls autoplay></audio>
+  <audio controls autoplay></audio>
   <img style="max-width: 100%;">
 </div>
 <center>
@@ -15,17 +15,18 @@
 <script src="../../../gun/lib/upload.js"></script>
 
 <script>
-	gun = GUN(location.origin + '/gun');
+	// Shares dropped videos, songs and images. Each upload takes one of 60 slots.
+	var gun = GUN(location.origin + '/gun');
 
 	$('html, #upload').upload(function resize(eve, up) {
 		if (up) {
 			return up.shrink(eve, resize, 1024);
 		}
-		const b64 = eve.base64 || ((eve.event || eve).target || eve).result || eve; // which one? try all!
+		const b64 = eve.base64 || eve.event.target.result; // only images are resized
 		gun
 			.get('test')
 			.get((eve.id + new Date().getUTCSeconds()) % 60)
-			.put(b64); // limit uploads to 1 of 60 slots.
+			.put(b64);
 	});
 
 	gun

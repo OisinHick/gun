@@ -12,50 +12,45 @@
 <script src="../../../gun/lib/webrtc.js"></script>
 
 <script>
+	// Video meeting: every page sends its camera to all others over WebRTC.
 	(async function () {
-		//gun = GUN();
-		streams = {};
-		gun = Gun(location.origin + '/gun');
-		mesh = gun.back('opt.mesh');
+		const gun = Gun(location.origin + '/gun');
+		const mesh = gun.back('opt.mesh');
+		const media = navigator.mediaDevices;
 
-		(await (me.stream = navigator.mediaDevices).enumerateDevices()).forEach((device, i) => {
+		(await media.enumerateDevices()).forEach((device, i) => {
 			if (device.kind !== 'videoinput') {
 				return;
 			}
-			const opt = $(from).clone().prependTo('select').get(0);
-			$(opt).text((opt.id = device.label || 'Camera ' + i));
-			opt.value = device.deviceId;
+			const name = device.label || 'Camera ' + i;
+			$('<option>').text(name).val(device.deviceId).prependTo('#select');
 		});
 
-		// update label
-		$('select').on('change', async (eve) => {
-			$(from).text('Off');
-			if (select.value == 'Off') {
-				return me.srcObject.getTracks()[0].stop();
+		$('#select').on('change', async () => {
+			$('#from').text('Off');
+			if (me.srcObject) {
+				me.srcObject.getTracks().forEach((track) => track.stop());
 			}
-			mesh.hi(
-				(me.srcObject = await me.stream.getUserMedia({
-					audio: true,
-					video: (select.value && { deviceId: { exact: select.value } }) || { facingMode: 'environment' }
-				}))
-			);
+			if (select.value === 'Off') {
+				return;
+			}
+			me.srcObject = await media.getUserMedia({
+				audio: true,
+				video: select.value ? { deviceId: { exact: select.value } } : { facingMode: 'environment' }
+			});
+			mesh.hi(me.srcObject);
 		});
 
-		gun.on('rtc', async (eve) => {
-			console.log('?RTC?', eve.peer && eve.peer.connectionState, eve);
-			let src = eve.streams;
-			if (!src) {
+		gun.on('rtc', function (eve) {
+			this.to.next(eve);
+			const stream = eve.streams && eve.streams[0];
+			if (!stream) {
 				return;
 			}
 			// reuse or create video element
-			const ui =
-				$('#v' + (src = src[0]).id).get(0) ||
-				$(me)
-					.clone()
-					.attr('id', 'v' + src.id)
-					.prependTo('#videos')
-					.get(0);
-			ui.srcObject = src;
+			const id = 'v' + stream.id;
+			const video = document.getElementById(id) || $(me).clone().attr('id', id).prependTo('#videos').get(0);
+			video.srcObject = stream;
 		});
 	})();
 </script>

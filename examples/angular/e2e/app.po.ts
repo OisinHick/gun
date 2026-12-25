@@ -5,7 +5,7 @@ export class AngularPage {
     return browser.get('/');
   }
 
-  getParagraphText() {
-    return element(by.css('app-root h1')).getText();
+  getInputHint() {
+    return element(by.css('app-root input')).getAttribute('placeholder');
   }
 }

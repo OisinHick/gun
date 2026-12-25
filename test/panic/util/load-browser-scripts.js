@@ -9,7 +9,7 @@ module.exports = {
 	 */
 	loadBrowserScripts: function (browsers, paths) {
 		const promises = [];
-		browsers.each(function (client, id) {
+		browsers.each(function (client) {
 			promises.push(
 				client.run(
 					function (test) {
@@ -20,6 +20,9 @@ module.exports = {
 						function load(src, callback) {
 							const script = document.createElement('script');
 							script.onload = callback;
+							script.onerror = function () {
+								test.fail('Could not load ' + src);
+							};
 							script.src = src;
 							document.head.appendChild(script);
 						}

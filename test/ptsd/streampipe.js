@@ -1,7 +1,7 @@
 // Stress script: pipes 5000 generated JSON records through a stream into GUN and prints a running count.
-// Run with `node test/ptsd/streampipe.js`; needs the published `gun` package to be resolvable.
+// Run with `node test/ptsd/streampipe.js`.
 const stream = require('stream');
-const Gun = require('gun');
+const Gun = require('../../index');
 
 // Random string of uppercase letters.
 const randomString = (length) => {
@@ -22,7 +22,7 @@ class Generator extends stream.Readable {
 		this._i = 0;
 	}
 
-	_read(size) {
+	_read() {
 		if (this._i < this._n) {
 			this.push(
 				JSON.stringify({
@@ -67,12 +67,11 @@ class Line extends stream.Transform {
 		callback();
 	}
 
-	end() {
-		this.trySendLine();
-
+	_flush(callback) {
 		if (this.buff.length > 0) {
 			this.push(this.buff);
 		}
+		callback();
 	}
 }
 
@@ -115,7 +114,7 @@ class Report extends stream.Transform {
 	}
 
 	_transform(chunk, encoding, callback) {
-		this.push(`count: ${this._count++}\r`);
+		this.push(`count: ${++this._count}\r`);
 		callback();
 	}
 }
@@ -125,4 +124,9 @@ const line = new Line();
 const graph = new Graph();
 const report = new Report();
 
+// The open database keeps Node alive, so exit once everything has been stored.
+report.on('end', () => {
+	console.log();
+	process.exit();
+});
 generator.pipe(line).pipe(graph).pipe(report).pipe(process.stdout);

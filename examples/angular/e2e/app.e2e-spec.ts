@@ -7,8 +7,8 @@ describe('angular App', () => {
     page = new AngularPage();
   });
 
-  it('should display message saying app works', () => {
+  it('should show the todo form', () => {
     page.navigateTo();
-    expect(page.getParagraphText()).toEqual('app works!');
+    expect(page.getInputHint()).toEqual('New TODO');
   });
 });

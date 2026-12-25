@@ -1,18 +1,23 @@
-# Gun on react-native!
----
-### running the demo
-1. do `yarn install` on the directory of the demo `examples/react-native`
-2. run the demo with `react-native run-ios` or `react-native run-android`
+# GUN on React Native
 
-### debugging
-i would recommend using [react-native-debugger](https://github.com/facebook/react-devtools/tree/master/packages/react-devtools) but you can use chrome's debugger as well
+A small demo: sign up or sign in, and keep a list that is stored on the device. It is made for React Native 0.57 and GUN 0.9 (see `package.json`).
 
-- ios: `cmd+D` then `Debug JS Remotely` 
-- android: `cmd+M` then `Debug JS Remotely`
+## Running the demo
 
-now you have access to the gun globals on the console which are
-`gun` -> the root gun
-`user` -> the gun user
----
-# how it all of this is done
-since react-native doesnt provide the crypto module that we desire the most and all of the packages are incompatible with react-native/sea, and so to get `sea.js` working we use a webview(react-native browser) and bridge the crypto module from that browser to the global `window` and thats exactly what `webview-crypto` does, thanks to [webview-crypto repo](https://github.com/saulshanabrook/webview-crypto), the webview-crypto provided in this repo is somewhat the same but modified to get it working and mostly compatible with sea/react-native (even though there is a polyfiller for that but it just doesnt work ;/).
+1. Run `yarn install` in this folder (`examples/react-native`).
+2. Run the demo with `react-native run-ios` or `react-native run-android`.
+
+## Debugging
+
+We recommend [react-native-debugger](https://github.com/jhen0409/react-native-debugger), but Chrome's debugger works as well:
+
+- iOS: `cmd+D`, then `Debug JS Remotely`
+- Android: `cmd+M`, then `Debug JS Remotely`
+
+The console then has two globals: `gun` is the root of the database, and `user` is the GUN user.
+
+## How it works
+
+React Native has no `crypto` module, which SEA needs. The demo opens a hidden webview (a browser inside the app) and passes the crypto calls of `sea.js` on to it. That is what `src/webview-crypto` does. It is a changed copy of [webview-crypto](https://github.com/saulshanabrook/webview-crypto).
+
+`src/extensions/asyncStorageAdapter.js` saves the data in React Native's `AsyncStorage`.

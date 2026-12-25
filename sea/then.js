@@ -8,8 +8,8 @@ const Gun =
 		: require(('undefined' === typeof MODULE ? '.' : '') + './gun', 1);
 Gun.chain.then = function (callback, opt) {
 	const gun = this;
-	const promise = new Promise((resolve, reject) => {
-		gun.once(resolve, opt);
+	const promise = new Promise((resolve) => {
+		gun.once((data) => resolve(data), opt);
 	});
 	return callback ? promise.then(callback) : promise;
 };

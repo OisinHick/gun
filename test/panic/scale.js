@@ -1,15 +1,12 @@
 // PANIC stress test: drives the UI of examples/contact in many browsers, over HTTPS.
 // Every browser signs up through the page, waits for the login and types a new user name.
-// Run with: mocha test/panic/scale.js (open the browser pages by hand)
+// Run with: mocha test/panic/scale.js
 
 var config = {
 	IP: require('ip').address(),
 	port: 8765,
 	servers: 1,
 	browsers: 2,
-	each: 2500,
-	burst: 1, // must be at least 1
-	wait: 1,
 	route: {
 		'/': __dirname + '/index.html',
 		'/gun.js': __dirname + '/../../gun.js',
@@ -23,7 +20,6 @@ var server = require('https').createServer({
 	key: fs.readFileSync(__dirname + '/../https/server.key'),
 	cert: fs.readFileSync(__dirname + '/../https/server.crt'),
 	ca: fs.readFileSync(__dirname + '/../https/ca.crt'),
-	requestCert: true,
 	rejectUnauthorized: false
 });
 
@@ -75,11 +71,7 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 						const env = test.props;
 						test.async();
 						// Remove the data of an earlier run.
-						try {
-							require('fs').unlinkSync(env.i + 'data');
-						} catch (e) {
-							console.log('!!! WARNING !!!! MUST MANUALLY REMOVE OLD DATA!!!!, e');
-						}
+						require('gun/lib/fsrm')('', env.i + 'data');
 						const panicUrl = 'https://' + env.config.IP + ':' + env.config.port;
 						require('gun/test/https/test')(
 							env.config.port + env.i,
@@ -113,25 +105,17 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 	});
 
 	it(config.browsers + ' browser(s) have joined!', function () {
-		console.log(
-			'PLEASE OPEN https://' +
-				config.IP +
-				':' +
-				(config.port + 1) +
-				'/contact/index.html IN ' +
-				config.browsers +
-				' BROWSER(S)!'
+		require('./util/open').web(
+			config.browsers,
+			'https://' + config.IP + ':' + (config.port + 1) + '/contact/index.html',
+			{ ignoreHTTPSErrors: true } // the test certificate is self-signed
 		);
 		return browsers.atLeast(config.browsers);
 	});
 
 	it('Use UI to create user.', function () {
 		const tests = [];
-		const ids = {};
 		let i = 0;
-		browsers.each(function (client, id) {
-			ids[id] = 1;
-		});
 		browsers.each(function (client, id) {
 			tests.push(
 				client.run(
@@ -151,11 +135,10 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 							$('#sign').find('button').last().trigger('click');
 						}, 750 * 2);
 						setTimeout(function () {
-							c.tell('Wait until we are logged in...');
 							test.done();
 						}, 750 * 3);
 					},
-					{ i: (i += 1), id, ids, config }
+					{ i: (i += 1), id, config }
 				)
 			);
 		});
@@ -164,26 +147,20 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 
 	it('Load user UI once logged in.', function () {
 		const tests = [];
-		const ids = {};
 		let i = 0;
-		browsers.each(function (client, id) {
-			ids[id] = 1;
-		});
 		browsers.each(function (client, id) {
 			tests.push(
 				client.run(
 					function (test) {
-						const env = test.props;
 						test.async();
 						setTimeout(function waitForLogin() {
-							console.log(user._.pub);
-							if (!user._.pub) {
+							if (!user.is) {
 								return setTimeout(waitForLogin, 500);
 							}
 							test.done();
 						}, 750);
 					},
-					{ i: (i += 1), id, ids, config }
+					{ i: (i += 1), id, config }
 				)
 			);
 		});
@@ -192,11 +169,7 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 
 	it("Update user's name!", function () {
 		const tests = [];
-		const ids = {};
 		let i = 0;
-		browsers.each(function (client, id) {
-			ids[id] = 1;
-		});
 		browsers.each(function (client, id) {
 			tests.push(
 				client.run(
@@ -204,7 +177,7 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 						const env = test.props;
 						test.async();
 						setTimeout(function () {
-							location.hash = 'person/' + user._.pub;
+							location.hash = 'person/' + user.is.pub;
 							const $name = $('#person').find('h2').first();
 							const pause = 250;
 							setTimeout(function () {
@@ -228,37 +201,21 @@ describe('Stress test GUN with SEA users causing PANIC!', function () {
 								$name.trigger('keyup');
 							}, pause * 5);
 							setTimeout(function () {
-								location.hash = 'people';
-								test.done();
+								user
+									.get('who')
+									.get('name')
+									.once(function (name) {
+										location.hash = 'people';
+										if (name !== env.id.slice(0, 5)) {
+											test.fail('The new name was not saved: ' + name);
+											return;
+										}
+										test.done();
+									});
 							}, 2000);
 						}, 3000 * env.i);
 					},
-					{ i: (i += 1), id, ids, config }
-				)
-			);
-		});
-		return Promise.all(tests);
-	});
-
-	it('Reset', function () {
-		const tests = [];
-		const ids = {};
-		let i = 0;
-		browsers.each(function (client, id) {
-			ids[id] = 1;
-		});
-		browsers.each(function (client, id) {
-			tests.push(
-				client.run(
-					function (test) {
-						localStorage.clear();
-						sessionStorage.clear();
-						setTimeout(function () {
-							location.hash = '#sign';
-							location.reload();
-						}, 9000);
-					},
-					{ i: (i += 1), id, ids, config }
+					{ i: (i += 1), id, config }
 				)
 			);
 		});

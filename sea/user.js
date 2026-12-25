@@ -10,15 +10,11 @@ if (SEA.window) {
 SEA.GUN = Gun;
 
 // The object returned by gun.user(): a chain with create, auth, leave, recall, etc.
-function User(root) {
+function User() {
 	this._ = { $: this };
 }
-// Inherit every chain method (same as Object.create(Gun.chain)).
-User.prototype = (function () {
-	function Surrogate() {}
-	Surrogate.prototype = Gun.chain;
-	return new Surrogate();
-})();
+// Inherit every chain method.
+User.prototype = Object.create(Gun.chain);
 User.prototype.constructor = User;
 
 // gun.user() returns the user of this instance (only one can be logged in at a time);

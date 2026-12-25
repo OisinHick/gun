@@ -51,7 +51,7 @@ options.store.put = function (file, data, callback) {
 	}
 };
 
-radisk.write('root_file', tree, function (err, ok) {
+radisk.write('root_file', tree, function (err) {
 	console.log('Callback received:', err);
 
 	// Check results
@@ -63,8 +63,10 @@ radisk.write('root_file', tree, function (err, ok) {
 	});
 
 	if (newFileCalls.length === 0) {
+		process.exitCode = 1;
 		console.log('FAILURE: Did not attempt to write new file (Did not split?)');
 	} else if (oldFileCalls.length > 0) {
+		process.exitCode = 1;
 		console.log('FAILURE: Old file was written despite new file failure! DATA LOSS RISK.');
 		console.log('Writes:', putCalls);
 	} else {

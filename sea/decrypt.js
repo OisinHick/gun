@@ -36,7 +36,7 @@ SEA.decrypt =
 				const saltBytes = shim.Buffer.from(json.s, opt.encode || 'base64');
 				const ivBytes = shim.Buffer.from(json.iv, opt.encode || 'base64');
 				const cipherBytes = shim.Buffer.from(json.ct, opt.encode || 'base64');
-				plainBytes = await aeskey(key, saltBytes, opt).then((aesKey) =>
+				plainBytes = await aeskey(key, saltBytes).then((aesKey) =>
 					shim.subtle.decrypt(
 						{
 							name: opt.name || 'AES-GCM',

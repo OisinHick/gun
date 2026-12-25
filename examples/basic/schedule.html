@@ -47,7 +47,6 @@
 
 <script src="../jquery.js"></script>
 <script src="../../../gun/gun.js"></script>
-<script src="../../../gun/nts.js"></script>
 <script src="../../../gun/lib/webrtc.js"></script>
 
 <script>
@@ -57,75 +56,80 @@
 
 	$('#add').on('submit', (event) => {
 		event.preventDefault();
-		event = {};
-		if (!schedule.on) {
-			return (err.innerText = 'No date!');
+		if (!what.value) {
+			err.innerText = 'No description!';
+			return;
 		}
-		event.when = new Date(
-			schedule.on.getFullYear(),
-			schedule.on.getMonth(),
-			schedule.on.getDate(),
+		if (!where.value) {
+			err.innerText = 'No location!';
+			return;
+		}
+		const when = new Date(
+			shownDay.getFullYear(),
+			shownDay.getMonth(),
+			shownDay.getDate(),
 			(hour.value % 12) + (ampm.value ? 12 : 0),
 			min.value
 		).getTime();
-		if (!(event.what = what.value)) {
-			return (err.innerText = 'No description!');
-		}
-		if (!(event.where = where.value)) {
-			return (err.innerText = 'No location!');
-		}
-		const day = gun.get(name + now(event.when));
-		day.get(id.value || String.random(9)).put(event);
+		gun
+			.get(name + dayKey(when))
+			.get(id.value || String.random(9))
+			.put({ when, what: what.value, where: where.value });
 		what.value = where.value = id.value = err.innerText = '';
 		go.value = 'add';
-		schedule(event.when);
 	});
 
-	function schedule(ms) {
-		let day = new Date(ms);
-		if (schedule.on && schedule.on.toLocaleDateString() === day.toLocaleDateString()) {
-			return;
-		}
-		schedule.on = day;
+	// Show the events of one day.
+	var shownDay;
+	function showDay(day) {
+		shownDay = day;
 		$('#date').text(day.getFullYear() + ' ' + day.toString().split(' ')[1] + ' ' + day.getDate());
-		day = gun.get(name + now(ms));
 		$('ul').empty();
-		day.map().on(UI);
+		gun
+			.get(name + dayKey(day))
+			.map()
+			.on(showEvent);
 	}
-	schedule(Date.now());
+	showDay(new Date());
 
 	$('#left').on('click', () => {
-		schedule(+new Date(schedule.on.getFullYear(), schedule.on.getMonth(), schedule.on.getDate() - 1));
+		showDay(new Date(shownDay.getFullYear(), shownDay.getMonth(), shownDay.getDate() - 1));
 	});
 	$('#right').on('click', () => {
-		schedule(+new Date(schedule.on.getFullYear(), schedule.on.getMonth(), schedule.on.getDate() + 1));
+		showDay(new Date(shownDay.getFullYear(), shownDay.getMonth(), shownDay.getDate() + 1));
 	});
 
-	function UI(event, id) {
-		if (!event) {
+	function showEvent(event, id) {
+		if (!event || !event.when) {
 			return;
 		}
 		const when = new Date(event.when);
-		if (schedule.on && when.toLocaleDateString() !== schedule.on.toLocaleDateString()) {
+		// Days that were shown before still send their updates.
+		if (when.toDateString() !== shownDay.toDateString()) {
 			return;
 		}
 		const list = $('ul');
-		let item = $('#cal-' + id)[0];
-		if (!item) {
-			item = $('.model li')
-				.clone(true)
-				.attr('id', 'cal-' + id);
+		const item = $(
+			document.getElementById('cal-' + id) ||
+				$('.model li')
+					.clone()
+					.attr('id', 'cal-' + id)
+		);
+		item.detach();
+		const earlier = list.children('li').filter(function () {
+			return parseFloat($(this).find('.sort').text()) <= event.when;
+		});
+		if (earlier.length) {
+			item.insertAfter(earlier.last());
+		} else {
+			item.prependTo(list);
 		}
-		item = (UI.last = sort(event.when, list.children('li').last())[0])
-			? $(item).insertAfter(UI.last)
-			: $(item).prependTo(list);
 		item.find('.what').text(event.what);
 		item.find('.where').text(event.where);
 		item.find('.sort').text(event.when);
 		item.find('.edit').val(id);
 
-		const time = when.toLocaleTimeString();
-		item.find('.when').text(time.split(':').slice(0, 2).join(':') + time.slice(-2));
+		item.find('.when').text(when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
 	}
 
 	$(document).on('click', '.edit', function () {
@@ -140,16 +144,10 @@
 		what.focus();
 	});
 
-	// The date as text, used as part of the key of a day.
-	function now(time) {
-		return new Date(time || Gun.state()).toLocaleDateString().split('/').reverse().join('/');
-	}
-
-	// The last item that is not later than `time`, searching upwards from `item`.
-	function sort(time, item) {
-		return parseFloat(time) >= parseFloat($(item).find('.sort').text() || -Infinity)
-			? item
-			: sort(time, item.prev());
+	// The date as text (2024/31/12), used as part of the key of a day. It has a fixed locale, so that
+	// everyone uses the same key.
+	function dayKey(time) {
+		return new Date(time).toLocaleDateString('en-US').split('/').reverse().join('/');
 	}
 </script>
 </body>

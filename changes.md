@@ -149,7 +149,7 @@ each verified broken or scratch):**
 - File KEPT: `Gun.chain.list` is a working published plugin — unlike the three above,
   deleting it would break anyone who requires it, and it is not broken.
 
-**Docs: README.md modernized (commits c2e187d content + a205607 line-endings).**
+**Docs: README.md modernized (commits 0f73efc content + 48a9f33 line-endings).**
 - Grammar fix; invalid HTML attr `vlign` → `valign` (6 occurrences).
 - Replaced the ~3,000-char single-line contributor shoutout (which the file itself admits
   is "infinitely old & way out of date") with a concise thanks + links to the maintained
@@ -203,7 +203,7 @@ gated batch if wanted.
 | `lib/multicast.js` | Header comment (UDP multicast mesh transport; note: loaded BY DEFAULT via lib/server.js:25, opt out `{multicast: false}` / `MULTICAST=false`) |
 | `lib/env.js` | Header comment (env/path normalization infra required by server/service/shunt/wire/rfs/rs3/serve/fence/exit/email + stats/multicast). Author's original "lol so much code" comment kept |
 
-**Also fixed (commit 27e07e4):** `test/panic/level.js` had 5 requires pointing
+**Also fixed (commit abed4cd):** `test/panic/level.js` had 5 requires pointing
 outside the repo (`../../../index`, `../../../lib/level` from a two-levels-deep
 file) — repointed to `../../index` / `../../lib/level` (both exist; `node --check`
 passes). Note: that manual panic test additionally needs panic-server/
@@ -239,7 +239,7 @@ batches 1–3 (`lib/not`, `lib/evict`, `lib/super`, `lib/ipfs`, `lib/match`, …
 in `types/`, `*.d.ts`, `README.md`, `AGENTS.md`, or `test/mocha.html` —
 deletions left no dangling doc references.
 
-### gun.js comment pass (commit 2f750d3)
+### gun.js comment pass (commit 9d5497c)
 
 Claude Code comments-only pass over `gun.js` (2,649 → 2,876 lines): file
 header explaining module structure / chain API / HAM merge / mesh/DAM /
@@ -488,6 +488,25 @@ left stale relative to this branch's `gun.js` edits — regenerating it on a
 cleanup branch would add noise to an unused artifact that is recreated on
 publish anyway.
 
+## Pre-push history hygiene (2026-12-25)
+
+Before pushing to the fork, the branch was found to accidentally track 5 local
+agent/editor config paths (7 files) that do not exist on master and are not
+part of the cleanup: `.claude/`, `.codex/`, `.vscode/`, `AGENTS.md`, and
+`.github/copilot-instructions.md`. They were swept into the batch-2 commit by
+a blanket `git add -A` (that commit's intent was test-file deletions only).
+
+Because the branch had never been pushed, the paths were removed from every
+commit in `master..HEAD` with `git filter-branch --index-filter` (a history
+rewrite). Verified: the pre- and post-rewrite tips differ only by those 7
+files (111 deletions; no code touched); no commit tree in the branch contains
+them; `require('./gun')` still loads; a secret-pattern scan of the full
+pushed diff returns 0 matches. All commit hashes from batch 2 onward changed —
+the hash references in this document were remapped to the post-rewrite hashes.
+The dotfiles remain on disk as untracked local config (backed up under
+`/workspace/.scratch/dotfiles-backup/` before the rewrite). The pushed branch
+publishes none of these paths in any commit.
+
 ## Test results after each batch
 
 | Batch | Command | Result |
@@ -496,8 +515,9 @@ publish anyway.
 | 2 | `npx mocha --exit` / migrate / sea | 183-11-0 / 31-0 / 42-1-0 (baseline) |
 | 3 | `npx mocha --exit` / migrate / sea | 183-11-0 / 31-0 / 42-1-0 (baseline) |
 | 4 | `npx mocha --exit` + load smoke tests | 183-11-0 (baseline) |
-| 5 | investigation only (no code changes) | 183-11-0 at 2f750d3 |
+| 5 | investigation only (no code changes) | 183-11-0 at 9d5497c |
 | 6 | `npx mocha --exit` after examples prune | 183-11-0 |
 | 7 | `node --check` + `npx mocha --exit` after common.js cleanup | 183-11-0 |
 | 8 | `node --check` ×14 + `npx mocha --exit` after lib comment pass | 183-11-0 |
 | 9 | `node --check` ×3 + 3-suite re-run after safe fixes | 183-11-0 / 31-0 / 42-1 |
+| pre-push | history-rewrite verification (tip diff, per-commit tree scan, load smoke, secret scan) | no code touched; GUN_LOADS_OK; 0 secret matches |

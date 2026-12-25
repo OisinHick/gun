@@ -426,6 +426,50 @@ store.js `false && id` (line 79); pq.js `SEA.pq.verify` dangling route
   the shims section is a no-op in Node (browser-only guard) — consistent
   with the batch-5 dangling-`Gun.obj` investigation.
 
+### Batch 9 (2026-12-24) — safe issue fixes (behavior-preserving, suite-gated)
+
+Fixed the batch-8 findings that are *provably* behavior-preserving — no
+observable change in any reachable code path. Verified: `node --check` ×3,
+full 3-suite re-run green (**183-11-0 / 31-0 / 42-1**), `require('./gun')`
+load smoke.
+
+**Fixed:**
+
+- `gun.js:2490` + `lib/utils.js:99` — `Type.obj = Type.boj || {...}` →
+  `Type.obj = Type.obj || {...}`. The `boj` typo made the `||` guard inert.
+  Proven safe: (a) the two lines are byte-identical (`diff`); (b) `Type.obj`
+  has no earlier assignment anywhere (`grep`), so at gun.js:2490
+  `Type.obj || {...}` ≡ `Type.boj || {...}` (both undefined → fresh literal);
+  (c) in browsers utils.js loads after gun.js, and "keep vs overwrite" is
+  unobservable because the literals are identical. Now matches the standard
+  `X = X || ...` shim pattern.
+
+- `lib/normalize.js` `moveSpace()` — `sAdd`, `pAdd`, `n2` were implicit
+  globals (assignment without declaration; would throw in strict mode). Now
+  proper function-local `var` declarations. Proven safe: no `window.*` reads
+  anywhere (`grep`); uses are function-local.
+
+- `lib/normalize.js` `next()` — `t2` was an implicit global; now declared in
+  the existing `var` list. Same verification.
+
+**Reviewed and deliberately NOT fixed** (would change behavior; left
+documented per batch 8 — these need explicit user approval):
+
+- `lib/store.js:79` `false && id` — the commented line 78 (`//}, id, DBG &&
+  ...)`) shows the author *intentionally* disabled the `id` argument. Removing
+  it would shift `DBG` into the 4th positional arg (a different bug). This is
+  a disabled feature, not a defect. Left as-is. (Narrowed from the earlier
+  "safe" proposal after inspection.)
+- `lib/normalize.js` shared-defaults mutation (`$.extend(true, baseOpt,
+  customOpt)` mutates `baseOpt`, leaking options across calls) — a real bug
+  but changing live behavior. Left documented.
+- `lib/les.js` dormant bugs (gc_enable ternary, queue-head removal, bare
+  `require("gun")`) — the module is dormant in Node (nothing requires it) and
+  fixing it changes behavior of a currently-unreachable module. Left documented.
+- `test/rad/{crash,recover}.js` — the "broken require" note was stale: the
+  active requires use correct `../../` paths, `lib/file.js` exists, and both
+  pass `node --check`. Not broken; left as-is.
+
 ## Phase 4 — documentation cleanup
 
 README.md was modernized under Phase 3 / Batch 3. Remaining doc surfaces (types/*.d.ts,
@@ -443,4 +487,4 @@ examples/) audited or deferred as noted inline. TBD
 | 6 | `npx mocha --exit` after examples prune | 183-11-0 |
 | 7 | `node --check` + `npx mocha --exit` after common.js cleanup | 183-11-0 |
 | 8 | `node --check` ×14 + `npx mocha --exit` after lib comment pass | 183-11-0 |
-| final | sea + migrate at HEAD (f862e64) | 42-1-0 / 31-0-0 (baselines) |
+| 9 | `node --check` ×3 + 3-suite re-run after safe fixes | 183-11-0 / 31-0 / 42-1 |

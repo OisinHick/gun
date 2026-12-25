@@ -23,7 +23,7 @@ export function on$(node, cleanup = true): Observable<any> {
 }
 
 export function val$(node): Observable<any> {
-    return new Observable(o => node.val(v => {
+    return new Observable(o => node.once(v => {
         o.next(v);
         o.complete();
     }));

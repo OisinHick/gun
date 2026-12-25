@@ -1,19 +1,31 @@
 ;(function(){
 
-    // Security, Encryption, and Authorization: SEA.js
-    // MANDATORY READING: https://gun.eco/explainers/data/security.html
-    // IT IS IMPLEMENTED IN A POLYFILL/SHIM APPROACH.
-    // THIS IS AN EARLY ALPHA!
+// Creates the shared SEA object that every other module adds to.
+// Mandatory reading: https://gun.eco/explainers/data/security.html
+// Built as a polyfill/shim: most functions keep an existing SEA.* implementation.
+// This is an early alpha.
 
-    if(typeof self !== "undefined"){ module.window = self } // should be safe for at least browser/worker/nodejs, need to check other envs like RN etc.
-    if(typeof window !== "undefined"){ module.window = window }
+// `self` covers web workers. Works in browsers, workers and Node; other environments
+// such as React Native still need checking.
+if (typeof self !== 'undefined') {
+	module.window = self;
+}
+if (typeof window !== 'undefined') {
+	module.window = window;
+}
 
-    var tmp = module.window || module, u;
-    var SEA = tmp.SEA || {};
+const scope = module.window || module;
+const SEA = scope.SEA || {};
 
-    if(SEA.window = module.window){ SEA.window.SEA = SEA }
+if ((SEA.window = module.window)) {
+	SEA.window.SEA = SEA;
+}
 
-    try{ if(u+'' !== typeof MODULE){ MODULE.exports = SEA } }catch(e){}
-    module.exports = SEA;
-  
+try {
+	if (undefined + '' !== typeof MODULE) {
+		MODULE.exports = SEA;
+	}
+} catch (error) {}
+module.exports = SEA;
+	
 }());

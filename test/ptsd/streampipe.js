@@ -1,134 +1,128 @@
-const stream = require('stream')
-const Gun = require('gun')
+// Stress script: pipes 5000 generated JSON records through a stream into GUN and prints a running count.
+// Run with `node test/ptsd/streampipe.js`; needs the published `gun` package to be resolvable.
+const stream = require('stream');
+const Gun = require('gun');
 
-const randomString = length => {
-  const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
-  let text = ''
-  for (var i = 0; i < length; i++) {
-    text += possible[Math.floor(Math.random() * possible.length)]
-  }
-  return text
-}
+// Random string of uppercase letters.
+const randomString = (length) => {
+	const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+	let text = '';
+	for (let i = 0; i < length; i++) {
+		text += possible[Math.floor(Math.random() * possible.length)];
+	}
+	return text;
+};
 
-// Generator
-// generates stream of json {id: "", name: "", description: ""}
+// Emits `total` newline-terminated JSON records: {id, name, description}.
 class Generator extends stream.Readable {
-  constructor(n) {
-    super()
+	constructor(total) {
+		super();
 
-    this._n = n
-    this._i = 0
-  }
+		this._n = total;
+		this._i = 0;
+	}
 
-  _read(size) {
-    if (this._i < this._n) {
-      this.push(
-        JSON.stringify({
-          id: `${this._i}`,
-          name: randomString(20),
-          description: randomString(200)
-        })
-      )
-      this.push('\n')
-      this._i++
-    } else {
-      this.push(null)
-    }
-  }
+	_read(size) {
+		if (this._i < this._n) {
+			this.push(
+				JSON.stringify({
+					id: `${this._i}`,
+					name: randomString(20),
+					description: randomString(200)
+				})
+			);
+			this.push('\n');
+			this._i++;
+		} else {
+			this.push(null);
+		}
+	}
 }
 
-// Line
-// read line by line as stream comes through it
+// Re-splits the incoming chunks into single lines.
 class Line extends stream.Transform {
-  constructor() {
-    super()
-    this.buff = ''
-  }
+	constructor() {
+		super();
+		this.buff = '';
+	}
 
-  trySendLine() {
-    let index = this.buff.indexOf(`\n`)
+	trySendLine() {
+		let index = this.buff.indexOf(`\n`);
 
-    while (index !== -1) {
-      const line = this.buff.slice(0, index)
-      this.buff = this.buff.slice(index + 1)
+		while (index !== -1) {
+			const line = this.buff.slice(0, index);
+			this.buff = this.buff.slice(index + 1);
 
-      this.push(line)
+			this.push(line);
 
-      index = this.buff.indexOf(`\n`)
-    }
-  }
+			index = this.buff.indexOf(`\n`);
+		}
+	}
 
-  _transform(chunk, enc, cb) {
-    this.buff += chunk.toString()
+	_transform(chunk, encoding, callback) {
+		this.buff += chunk.toString();
 
-    this.trySendLine()
+		this.trySendLine();
 
-    cb()
-  }
+		callback();
+	}
 
-  end() {
-    this.trySendLine()
+	end() {
+		this.trySendLine();
 
-    if (this.buff.length > 0) {
-      this.push(this.buff)
-    }
-  }
+		if (this.buff.length > 0) {
+			this.push(this.buff);
+		}
+	}
 }
 
-// Graph
-// parse the chunk and tries to add it to table
+// Parses each line, stores it as a node, and links it into the 'items' set before passing the line on.
 class Graph extends stream.Transform {
-  constructor() {
-    super()
+	constructor() {
+		super();
 
-    this.db = new Gun({
-      //file: 'graph.json'
-      localStorage: false
-    })
-    this.items = this.db.get('items')
-  }
+		this.db = new Gun({
+			localStorage: false
+		});
+		this.items = this.db.get('items');
+	}
 
-  _transform(chunk, enc, cb) {
-    const json = JSON.parse(chunk.toString())
-    const item = this.db.get(json.id)
+	_transform(chunk, encoding, callback) {
+		const json = JSON.parse(chunk.toString());
+		const item = this.db.get(json.id);
 
-    item.put(
-      {
-        id: json.id,
-        name: json.name,
-        description: json.description
-      },
-      () => {
-        this.items.set(item, () => {
-          this.push(chunk)
-          cb()
-        })
-      }
-    )
-  }
+		item.put(
+			{
+				id: json.id,
+				name: json.name,
+				description: json.description
+			},
+			() => {
+				this.items.set(item, () => {
+					this.push(chunk);
+					callback();
+				});
+			}
+		);
+	}
 }
 
-// Report
-// shows how many item has pass through the system
+// Replaces each item with a running count, redrawn on one terminal line.
 class Report extends stream.Transform {
-  constructor() {
-    super()
-    this._count = 0
-  }
+	constructor() {
+		super();
+		this._count = 0;
+	}
 
-  _transform(chunk, enc, cb) {
-    this.push(`count: ${this._count++}\r`)
-    cb()
-  }
+	_transform(chunk, encoding, callback) {
+		this.push(`count: ${this._count++}\r`);
+		callback();
+	}
 }
 
-const generator = new Generator(5000)
-const line = new Line()
-const graph = new Graph()
-const report = new Report()
+const generator = new Generator(5000);
+const line = new Line();
+const graph = new Graph();
+const report = new Report();
 
-generator
-  .pipe(line)
-  .pipe(graph)
-  .pipe(report)
-  .pipe(process.stdout)
+generator.pipe(line).pipe(graph).pipe(report).pipe(process.stdout);

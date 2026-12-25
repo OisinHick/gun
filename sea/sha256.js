@@ -1,10 +1,14 @@
 ;(function(){
 
-    var shim = require('./shim');
-    module.exports = async function(d, o){
-      var t = (typeof d == 'string')? d : await shim.stringify(d);
-      var hash = await shim.subtle.digest({name: o||'SHA-256'}, new shim.TextEncoder().encode(t));
-      return shim.Buffer.from(hash);
-    }
-  
+// Hashes a string (or the JSON of any other value); SHA-256 by default. Returns a Buffer.
+const shim = require('./shim');
+module.exports = async function (data, algorithm) {
+	const text = typeof data === 'string' ? data : await shim.stringify(data);
+	const hash = await shim.subtle.digest(
+		{ name: algorithm || 'SHA-256' },
+		new shim.TextEncoder().encode(text)
+	);
+	return shim.Buffer.from(hash);
+};
+	
 }());

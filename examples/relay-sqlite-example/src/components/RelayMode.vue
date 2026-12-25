@@ -55,7 +55,7 @@ onMounted(async () => {
       for (const [peer, note] of Object.entries(notes)) {
         await savePeerNote(peer as string, note as string);
       }
-      localStorage.removeItem('relayNotes'); // 迁移后删除
+      localStorage.removeItem('relayNotes'); // migrated, so remove it
       console.log('Migrated relay notes to SQLite');
     }
   } catch (e) {

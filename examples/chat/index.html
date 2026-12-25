@@ -154,59 +154,70 @@
   <script src="/gun.js"></script>
   <script src="/gun/nts.js"></script>
   <script>
-    var gun = Gun(location.origin + '/gun');
-    var chat = gun.get('converse/' + location.hash.slice(1));
+  	// Chat room: each message is added to a set, and shown in order of time.
+  	var gun = Gun(location.origin + '/gun');
+  	var chat = gun.get('converse/' + location.hash.slice(1));
 
-    $(".chat__submit").on('click', submit);
-    $(".chat_form").on('keydown', enter);
-    function enter(e) {
-      if (e.which !== 13) { return }
-      submit(e);
-    }
-    function submit(e) {
-      e.preventDefault();
+  	$('.chat__submit').on('click', submit);
+  	$('.chat_form').on('keydown', enter);
+  	function enter(event) {
+  		if (event.which !== 13) {
+  			return;
+  		}
+  		submit(event);
+  	}
+  	function submit(event) {
+  		event.preventDefault();
 
-      var msg = { when: Gun.state() };
+  		const msg = { when: Gun.state() };
 
-      msg.who = $('.chat__name-input').val();
-      if (!msg.who) {
-        msg.who = 'user' + String.random(3);
-        $('.chat__name-input').val(msg.who);
-      }
+  		msg.who = $('.chat__name-input').val();
+  		if (!msg.who) {
+  			msg.who = 'user' + String.random(3);
+  			$('.chat__name-input').val(msg.who);
+  		}
 
-      msg.what = $('.chat__message-input').val();
-      if (!msg.what) { return }
+  		msg.what = $('.chat__message-input').val();
+  		if (!msg.what) {
+  			return;
+  		}
 
-      chat.set(msg);
-      $('.chat__message-input').val('').focus();
-    }
+  		chat.set(msg);
+  		$('.chat__message-input').val('').focus();
+  	}
 
-    chat.map().once(function (msg, id) {
-      if (!msg) { return }
-      var messageList = $('.chat__message-list');
-      var last = sort(msg.when, messageList.children('li').last());
+  	chat.map().once((msg, id) => {
+  		if (!msg) {
+  			return;
+  		}
+  		const messageList = $('.chat__message-list');
+  		const last = sort(msg.when, messageList.children('li').last());
 
-      var li = $("#msg-" + id)[0]; // grab if exists
-      if (!li) {
-        li = $('.model li').clone(true) // else create it
-          .attr('id', 'msg-' + id)
-          .insertAfter(last);
-      }
+  		let item = $('#msg-' + id)[0];
+  		if (!item) {
+  			item = $('.model li')
+  				.clone(true) // else create it
+  				.attr('id', 'msg-' + id)
+  				.insertAfter(last);
+  		}
 
-      // bind the message data into the UI
-      li = $(li);
-      li.find('.chat__name').text(msg.who);
-      li.find('.chat__message-text').text(msg.what);
-      li.find('.sort').text(msg.when);
+  		item = $(item);
+  		item.find('.chat__name').text(msg.who);
+  		item.find('.chat__message-text').text(msg.what);
+  		item.find('.sort').text(msg.when);
 
-      var time = new Date(msg.when);
-      li.find('.chat__when').text(time.toDateString() + ', ' + time.toLocaleTimeString());
+  		const time = new Date(msg.when);
+  		item.find('.chat__when').text(time.toDateString() + ', ' + time.toLocaleTimeString());
 
-      $('html, body').stop(true, true)
-        .animate({ scrollTop: messageList.height() });
-    });
+  		$('html, body').stop(true, true).animate({ scrollTop: messageList.height() });
+  	});
 
-    function sort(num, li) { return parseFloat(num) >= parseFloat($(li).find('.sort').text() || -Infinity) ? li : sort(num, li.prev()) }
+  	// The last item that is not later than `time`, searching upwards from `item`.
+  	function sort(time, item) {
+  		return parseFloat(time) >= parseFloat($(item).find('.sort').text() || -Infinity)
+  			? item
+  			: sort(time, item.prev());
+  	}
   </script>
 </body>
 

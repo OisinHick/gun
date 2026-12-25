@@ -27,10 +27,6 @@ class InitializeAppService implements IInitializeAppService  {
             }
             await this.storageServ.initializeDatabase();
             console.log('数据库初始化完成');
-            // if (this.platform === 'web') {
-            //   await this.sqliteServ.saveToStore(this.storageServ.getDatabaseName());
-            //   console.log('数据库保存到 Web 存储完成');
-            // }
             this.appInit = true;
             console.log('应用初始化成功');
           } catch (error: any) {

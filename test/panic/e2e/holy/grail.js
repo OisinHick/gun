@@ -1,3 +1,7 @@
+// Old selenium-webdriver version of the "holy grail" test (see ../../holy-grail.js): the server
+// loses its data and crashes while two Firefox windows write conflicting values; after a restart
+// both windows must have the same value.
+
 /*
   This file should be one
   folder deeper than every
@@ -11,12 +15,11 @@ var http = require('http');
 var fs = require('fs');
 var ports = require('./ports');
 
-var wd = require('selenium-webdriver');
+var webdriver = require('selenium-webdriver');
 
+// Open `url` in a new Firefox window.
 function open(url) {
-	var driver = new wd.Builder()
-		.forBrowser('firefox')
-		.build();
+	const driver = new webdriver.Builder().forBrowser('firefox').build();
 
 	driver.get(url);
 
@@ -26,16 +29,16 @@ function open(url) {
 open('http://localhost:' + ports.panic + '/index.html');
 open('http://localhost:' + ports.panic + '/index.html');
 
-var staticServer = new http.Server(function (req, res) {
+var staticServer = new http.Server(function (req, resolve) {
 	if (req.url === '/') {
 		req.url = '/index.html';
 	}
-	var file = path.join(__dirname, req.url);
+	const file = path.join(__dirname, req.url);
 	try {
-		var page = fs.readFileSync(file, 'utf8');
-		res.end(page);
+		const page = fs.readFileSync(file, 'utf8');
+		resolve.end(page);
 	} catch (e) {
-		// don't care
+		// Unknown file: the request is never answered.
 	}
 });
 
@@ -50,15 +53,15 @@ var serverPath = path.join(__dirname, 'gun-server.js');
 // start the server on :8765
 spawn('node', [serverPath]);
 
-function waitFor (num, list) {
-	return new Promise(function (res) {
-
+// Promise that resolves when `list` has at least `count` clients.
+function waitFor(count, list) {
+	return new Promise(function (resolve) {
 		function ready() {
-			if (list.length < num) {
+			if (list.length < count) {
 				return;
 			}
 
-			res();
+			resolve();
 			list.removeListener('add', ready);
 
 			return true;
@@ -67,106 +70,102 @@ function waitFor (num, list) {
 		if (!ready()) {
 			list.on('add', ready);
 		}
-
 	});
 }
 
 before(function () {
-
 	this.timeout(1500000);
 
 	// start the panic server
 	panic.server(staticServer).listen(ports.panic);
 
-	return waitFor(2, browsers)
-		.then(function () {
-			return waitFor(1, server);
-		});
+	return waitFor(2, browsers).then(function () {
+		return waitFor(1, server);
+	});
 });
 
 var scope = {
 	uniqueKey: Math.random().toString(16).slice(2),
 	file: path.join(process.cwd(), 'delete-me.json'),
 	'@scope': true
-}
+};
 
 describe('The holy grail', function () {
-
 	it('should allow full recovery', function () {
 		this.timeout(1500000);
 
-		return browsers.run(function () {
-			localStorage.clear();
-		})
-		.then(function () {
-			return browsers.run(function () {
-				window.ref = gun.get(uniqueKey).put({
-					text: 'ignore'
+		return browsers
+			.run(function () {
+				localStorage.clear();
+			})
+			.then(function () {
+				return browsers.run(function () {
+					window.ref = gun.get(uniqueKey).put({
+						text: 'ignore'
+					});
+				}, scope);
+			})
+			.then(function () {
+				return alice.run(function (done) {
+					// alice saves some data
+					// TODO: pass `done` to put() instead of guessing with a timeout.
+					ref.path('text').put('Initial text');
+					setTimeout(done, 50);
 				});
-			}, scope)
-		})
-		.then(function () {
-			return alice.run(function (done) {
-				// alice saves some data
-				//ref.path('text').put('Initial text', done); // TODO: USE THIS LINE INSTEAD!
-				ref.path('text').put('Initial text');
-				setTimeout(done, 50);
-			});
-		})
-		.then(function () {
-			return bob.run(function (done) {
-				var ctx = this;
-				ref.path('text').on(function (data) {
-					if (data === 'ignore') {
-						return;
-					}
-					// bob sees alice's data
-					if (data !== 'Initial text') {
-						ctx.fail('Wrong data showed up: ' + JSON.stringify(data));
-					}
-					done();
-				});
-			});
-		})
-		.then(function () {
-			return server.run(function () {
-				var fs = require('fs');
-
-				// destroy the data
-				fs.unlinkSync(file);
-
-				// crash the server
-				process.exit(0);
-			}, scope);
-		})
-		.then(function () {
-			return alice.run(function (done) {
-				ref.path('text').put('A conflicting update');
-				setTimeout(done, 50);
-			});
-		})
-		.then(function () {
-			return bob.run(function () {
-				ref.path('text').put('B conflicting update');
-			});
-		})
-		.then(function () {
-			spawn('node', [serverPath]);
-			return waitFor(1, server);
-		})
-		.then(function () {
-			return browsers.run(function (done) {
-				var ctx = this;
-				ref.path('text').on(function (value) {
-					if (value === 'B conflicting update') {
+			})
+			.then(function () {
+				return bob.run(function (done) {
+					const context = this;
+					ref.path('text').on(function (data) {
+						if (data === 'ignore') {
+							return;
+						}
+						// bob sees alice's data
+						if (data !== 'Initial text') {
+							context.fail('Wrong data showed up: ' + JSON.stringify(data));
+						}
 						done();
-					}
+					});
+				});
+			})
+			.then(function () {
+				return server.run(function () {
+					const fs = require('fs');
+
+					// destroy the data
+					fs.unlinkSync(file);
+
+					// crash the server
+					process.exit(0);
+				}, scope);
+			})
+			.then(function () {
+				return alice.run(function (done) {
+					ref.path('text').put('A conflicting update');
+					setTimeout(done, 50);
+				});
+			})
+			.then(function () {
+				return bob.run(function () {
+					ref.path('text').put('B conflicting update');
+				});
+			})
+			.then(function () {
+				spawn('node', [serverPath]);
+				return waitFor(1, server);
+			})
+			.then(function () {
+				return browsers.run(function (done) {
+					const context = this;
+					ref.path('text').on(function (value) {
+						if (value === 'B conflicting update') {
+							done();
+						}
+					});
 				});
 			});
-		});
 	});
 });
-
 
 after(function () {
 	if (server.length) {

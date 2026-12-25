@@ -1,93 +1,190 @@
 ;(function(){
 
-var Gun = require('./root');
+const Gun = require('./root');
 Gun.Mesh = require('./mesh');
 
-Gun.on('opt', function(root){
+Gun.on('opt', function (root) {
+	let doc;
+	let RETRY_MS;
+	let previousWire;
+	let opt;
 	this.to.next(root);
-	if(root.once){ return }
-	var opt = root.opt;
-	if(false === opt.WebSocket){ return }
-
-	var env = Gun.window || {};
-	var websocket = opt.WebSocket || env.WebSocket || env.webkitWebSocket || env.mozWebSocket;
-	if(!websocket){ return }
-	opt.WebSocket = websocket;
-
-	var mesh = opt.mesh = opt.mesh || Gun.Mesh(root);
-	mesh.fix = mesh.fix || function(s, k, w, v, p, at){
-		if(!p || !p.url || u === v || 'number' !== typeof w || (at && !root.dup.s[at])){ return }
-		var dk = 'h|' + (p.id || p.url) + '|' + s + '|' + k + '|' + w;
-		if(root.dup.check(dk)){ return }
-		root.dup.track(dk);
-		var g = Object.create(null);
-		g[s] = Gun.state.ify({}, k, w, v, s);
-		mesh.say({put: g}, p);
-	};
-	mesh.fix.say = mesh.fix.say || function(id, msg, dt){
-		if(msg.get && 'string' === typeof msg.get['#']){ dt.ask = msg.get }
-	};
-	mesh.fix.hear = mesh.fix.hear || function(msg, p){
-		var at = msg['@'], ask, s, k, n;
-		if(!at || !p || !p.url || u !== msg.put || msg.err || u !== msg.ok || !(ask = (root.dup.s[at] || '').ask) || !(n = root.graph && root.graph[s = ask['#']])){ return }
-		if('string' === typeof (k = ask['.'])){ return mesh.fix(s, k, Gun.state.is(n, k), n[k], p, at) }
-		Object.keys(n).forEach(function(x){ if('_' !== x){ mesh.fix(s, x, Gun.state.is(n, x), n[x], p, at) } });
-	};
-
-	var wired = mesh.wire || opt.wire;
-	mesh.wire = opt.wire = open;
-	function open(peer){ try{
-		if(!peer || !peer.url){ return wired && wired(peer) }
-		var url = peer.url.replace(/^http/, 'ws');
-		var wire = peer.wire = new opt.WebSocket(url);
-		wire.onclose = function(){
-			wire.onclose = wire.onerror = wire.onopen = wire.onmessage = null;
-			if(peer.wire === wire){ peer.wire = null; }
-			reconnect(peer);
-			opt.mesh.bye(peer);
-		};
-		wire.onerror = function(err){
-			reconnect(peer);
-		};
-		wire.onopen = function(){
-			delete peer.retry;
-			opt.mesh.hi(peer);
-		}
-		wire.onmessage = function(msg){
-			if(!msg){ return }
-			opt.mesh.hear(msg.data || msg, peer);
-		};
-		return wire;
-	}catch(e){ opt.mesh.bye(peer) }}
-
-	setTimeout(function(){ !opt.super && root.on('out', {dam:'hi'}) },1); // it can take a while to open a socket, so maybe no longer lazy load for perf reasons?
-
-	var wait = 2 * 999;
-	function reconnect(peer){
-		clearTimeout(peer.defer);
-		if(!opt.peers[peer.url]){ return }
-		if(doc && peer.retry <= 0){ return }
-		peer.retry = (peer.retry || opt.retry+1 || 60) - ((-peer.tried + (peer.tried = +new Date) < wait*4)?1:0);
-		peer.defer = setTimeout(function to(){
-			if(doc && peer.retry <= 0){ return }
-			if(doc && doc.hidden){ return peer.defer = setTimeout(to,wait) }
-			open(peer);
-		}, wait);
+	if (root.once) {
+		return;
 	}
-	var doc = (''+u !== typeof document) && document;
-	function wake(eve){
-		if(doc && doc.hidden){ return }
-		Object.keys(opt.peers || '').forEach(function(id){
-			var p = opt.peers[id], w = p && p.wire;
-			if(!p || !p.url){ return }
-			if(eve && eve.persisted && w){ w.onclose = w.onerror = w.onopen = w.onmessage = null; opt.mesh.bye(p); }
-			else if(w && w.readyState < 2){ return }
-			delete p.retry; clearTimeout(p.defer); open(p);
+	opt = root.opt;
+	if (opt.WebSocket === false) {
+		return;
+	}
+
+	const env = Gun.window || {};
+	const WebSocketClass = opt.WebSocket || env.WebSocket || env.webkitWebSocket || env.mozWebSocket;
+	if (!WebSocketClass) {
+		return;
+	}
+	opt.WebSocket = WebSocketClass;
+
+	const mesh = (opt.mesh = opt.mesh || Gun.Mesh(root));
+	// mesh.fix(soul, key, state, value, peer): called from ham() when a peer replies with an older
+	// state. It pushes our newer value back to that peer (once per peer/field/state).
+	// fix.say remembers outgoing GETs; fix.hear pushes our in-memory node when a peer replies
+	// not-found to one.
+	mesh.fix =
+		mesh.fix ||
+		function (soul, key, state, value, peer, ackedId) {
+			if (
+				!peer ||
+				!peer.url ||
+				value === undefined ||
+				typeof state !== 'number' ||
+				(ackedId && !root.dup.s[ackedId])
+			) {
+				return;
+			}
+			const fixId = 'h|' + (peer.id || peer.url) + '|' + soul + '|' + key + '|' + state;
+			if (root.dup.check(fixId)) {
+				return;
+			}
+			root.dup.track(fixId);
+			const graph = Object.create(null);
+			graph[soul] = Gun.state.ify({}, key, state, value, soul);
+			mesh.say({ put: graph }, peer);
+		};
+	mesh.fix.say =
+		mesh.fix.say ||
+		function (id, msg, tracked) {
+			if (msg.get && typeof msg.get['#'] === 'string') {
+				tracked.ask = msg.get;
+			}
+		};
+	mesh.fix.hear =
+		mesh.fix.hear ||
+		function (msg, peer) {
+			let node;
+			let soul;
+			const ackedId = msg['@'];
+			let query;
+			if (
+				!ackedId ||
+				!peer ||
+				!peer.url ||
+				msg.put !== undefined ||
+				msg.err ||
+				msg.ok !== undefined ||
+				!(query = (root.dup.s[ackedId] || '').ask) ||
+				!(node = root.graph && root.graph[(soul = query['#'])])
+			) {
+				return;
+			}
+			const key = query['.'];
+			if (typeof key === 'string') {
+				return mesh.fix(soul, key, Gun.state.is(node, key), node[key], peer, ackedId);
+			}
+			Object.keys(node).forEach((field) => {
+				if (field !== '_') {
+					mesh.fix(soul, field, Gun.state.is(node, field), node[field], peer, ackedId);
+				}
+			});
+		};
+
+	previousWire = mesh.wire || opt.wire;
+	mesh.wire = opt.wire = open;
+	// Open a WebSocket to peer.url (http->ws) and connect it to mesh.hi/hear/bye. On close or error,
+	// reconnect() retries every ~2s and counts down peer.retry. wake() reconnects when the page
+	// becomes visible, gains focus, comes back online or is restored from the back/forward cache.
+	function open(peer) {
+		try {
+			if (!peer || !peer.url) {
+				return previousWire && previousWire(peer);
+			}
+			const url = peer.url.replace(/^http/, 'ws');
+			const wire = (peer.wire = new opt.WebSocket(url));
+			wire.onclose = function () {
+				wire.onclose = wire.onerror = wire.onopen = wire.onmessage = null;
+				if (peer.wire === wire) {
+					peer.wire = null;
+				}
+				reconnect(peer);
+				opt.mesh.bye(peer);
+			};
+			wire.onerror = function (err) {
+				reconnect(peer);
+			};
+			wire.onopen = function () {
+				delete peer.retry;
+				opt.mesh.hi(peer);
+			};
+			wire.onmessage = function (msg) {
+				if (!msg) {
+					return;
+				}
+				opt.mesh.hear(msg.data || msg, peer);
+			};
+			return wire;
+		} catch (e) {
+			opt.mesh.bye(peer);
+		}
+	}
+
+	// Opening a socket takes a while, so start right away instead of waiting for the first message.
+	setTimeout(() => {
+		if (!opt.super) {
+			root.on('out', { dam: 'hi' });
+		}
+	}, 1);
+
+	RETRY_MS = 2 * 999;
+	function reconnect(peer) {
+		clearTimeout(peer.defer);
+		if (!opt.peers[peer.url]) {
+			return;
+		}
+		if (doc && peer.retry <= 0) {
+			return;
+		}
+		peer.retry =
+			(peer.retry || opt.retry + 1 || 60) -
+			(-peer.tried + (peer.tried = Date.now()) < RETRY_MS * 4 ? 1 : 0);
+		peer.defer = setTimeout(function retry() {
+			if (doc && peer.retry <= 0) {
+				return;
+			}
+			if (doc && doc.hidden) {
+				return (peer.defer = setTimeout(retry, RETRY_MS));
+			}
+			open(peer);
+		}, RETRY_MS);
+	}
+	doc = 'undefined' !== typeof document && document;
+	function wake(event) {
+		if (doc && doc.hidden) {
+			return;
+		}
+		Object.keys(opt.peers || '').forEach((id) => {
+			const peer = opt.peers[id];
+			const wire = peer && peer.wire;
+			if (!peer || !peer.url) {
+				return;
+			}
+			if (event && event.persisted && wire) {
+				wire.onclose = wire.onerror = wire.onopen = wire.onmessage = null;
+				opt.mesh.bye(peer);
+			} else if (wire && wire.readyState < 2) {
+				return;
+			}
+			delete peer.retry;
+			clearTimeout(peer.defer);
+			open(peer);
 		});
 	}
-	doc && doc.addEventListener && doc.addEventListener('visibilitychange', wake);
-	env && env.addEventListener && (env.addEventListener('focus', wake), env.addEventListener('online', wake), env.addEventListener('pageshow', wake));
+	if (doc && doc.addEventListener) {
+		doc.addEventListener('visibilitychange', wake);
+	}
+	if (env && env.addEventListener) {
+		env.addEventListener('focus', wake);
+		env.addEventListener('online', wake);
+		env.addEventListener('pageshow', wake);
+	}
 });
-var noop = function(){}, u;
 	
 }());

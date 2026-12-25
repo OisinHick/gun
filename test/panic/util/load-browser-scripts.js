@@ -1,41 +1,48 @@
-module.exports = {
-  /**
-   * Loads scripts in PANIC clients
-   * @param browsers a Panic.ClientList of browsers
-   * @param paths an array of paths to desired .js files
-   * @returns Promise which will resolve when all browsers have loaded all dependencies
-   */
-  loadBrowserScripts: function (browsers, paths) {
-    var promises = [];
-    browsers.each(function (client, id) {
-      promises.push(client.run(function (test) {
-        test.async();
-        var env = test.props;
-        var imports = env.paths || [];
-        /** Loads a single script in the browser */
-        function load(src, cb) {
-          var script = document.createElement('script');
-          script.onload = cb; script.src = src;
-          document.head.appendChild(script);
-        }
-        /** Loads scripts in order, waiting on each to load before proceeding */
-        function loadAll(src, cb) {
-          if (src.length === 0) {
-            cb();
-            return;
-          }
-          var cur = src.shift();
-          // console.log('loading library:', cur);
-          load(cur, function () {
-            loadAll(src, cb);
-          });
-        }
+// Helper for PANIC tests: loadBrowserScripts(browsers, paths) loads extra scripts into the browsers.
 
-        loadAll(imports, function () {
-          test.done();
-        });
-      }, {paths: paths}));
-    });
-    return Promise.all(promises);
-  }
+module.exports = {
+	/**
+	 * Loads scripts in PANIC clients
+	 * @param browsers a Panic.ClientList of browsers
+	 * @param paths an array of paths to desired .js files
+	 * @returns Promise which will resolve when all browsers have loaded all dependencies
+	 */
+	loadBrowserScripts: function (browsers, paths) {
+		const promises = [];
+		browsers.each(function (client, id) {
+			promises.push(
+				client.run(
+					function (test) {
+						test.async();
+						const env = test.props;
+						const imports = env.paths || [];
+						/** Loads a single script in the browser */
+						function load(src, callback) {
+							const script = document.createElement('script');
+							script.onload = callback;
+							script.src = src;
+							document.head.appendChild(script);
+						}
+						/** Loads scripts in order, waiting on each to load before proceeding */
+						function loadAll(src, callback) {
+							if (src.length === 0) {
+								callback();
+								return;
+							}
+							const nextSrc = src.shift();
+							load(nextSrc, function () {
+								loadAll(src, callback);
+							});
+						}
+
+						loadAll(imports, function () {
+							test.done();
+						});
+					},
+					{ paths }
+				)
+			);
+		});
+		return Promise.all(promises);
+	}
 };

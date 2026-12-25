@@ -15,21 +15,40 @@
 <script src="../../../gun/lib/upload.js"></script>
 
 <script>
-gun = GUN(location.origin + '/gun');
+	gun = GUN(location.origin + '/gun');
 
-$('html, #upload').upload(function resize(eve, up){
-  if(up){ return up.shrink(eve, resize, 1024) }
-  var b64 = (eve.base64 || ((eve.event || eve).target || eve).result || eve); // which one? try all!
-  gun.get('test').get((eve.id+(new Date).getUTCSeconds()) % 60).put(b64); // limit uploads to 1 of 60 slots.
-});
+	$('html, #upload').upload(function resize(eve, up) {
+		if (up) {
+			return up.shrink(eve, resize, 1024);
+		}
+		const b64 = eve.base64 || ((eve.event || eve).target || eve).result || eve; // which one? try all!
+		gun
+			.get('test')
+			.get((eve.id + new Date().getUTCSeconds()) % 60)
+			.put(b64); // limit uploads to 1 of 60 slots.
+	});
 
-gun.get('test').map().once(function(data){
-  if("string" != typeof data){ return }
-  var type = data.split(';')[0], ui;
-  if(type.indexOf('image') + 1){ ui = $("img").get(0) }
-  if(type.indexOf('video') + 1){ ui = $('video').get(0) }
-  if(type.indexOf('audio') + 1){ ui = $('audio').get(0) }
-  if(!ui){ return }
-  $(ui).clone().prependTo('center').get(0).src = data;
-});
+	gun
+		.get('test')
+		.map()
+		.once((data) => {
+			if (typeof data !== 'string') {
+				return;
+			}
+			const type = data.split(';')[0];
+			let ui;
+			if (type.indexOf('image') + 1) {
+				ui = $('img').get(0);
+			}
+			if (type.indexOf('video') + 1) {
+				ui = $('video').get(0);
+			}
+			if (type.indexOf('audio') + 1) {
+				ui = $('audio').get(0);
+			}
+			if (!ui) {
+				return;
+			}
+			$(ui).clone().prependTo('center').get(0).src = data;
+		});
 </script>

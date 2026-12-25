@@ -8,14 +8,14 @@
 </form>
 <script src="../../../gun/src/book.js"></script>
 <script src="../../../gun/rad.js"></script><script>
-search = setTimeout.RAD();
+	search = setTimeout.RAD();
 
-form.onsubmit = (eve)=>{
-  search(+new Date, (who.value+') '+what.value));
-  eve.preventDefault(what.value = "");
-}
+	form.onsubmit = (eve) => {
+		search(Date.now(), who.value + ') ' + what.value);
+		eve.preventDefault((what.value = ''));
+	};
 
-setInterval(async ()=>{
-  list.innerText = await search(+new Date).results();
-},99);
+	setInterval(async () => {
+		list.innerText = await search(Date.now()).results();
+	}, 99);
 </script>

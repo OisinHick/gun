@@ -1,3 +1,5 @@
+// Smoke test: the app renders without an error.
+
 import React from 'react';
 import ReactDOM from 'react-dom';
 import App from './App';

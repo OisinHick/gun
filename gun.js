@@ -22,151 +22,322 @@
  * Internals communicate through the `onto` event emitter: each event is a
  * middleware chain, and every listener must call this.to.next(msg) to pass it on.
  */
-;(function(){
+(function () {
+	let moduleRef;
 
-  /* UNBUILD */
-  function USE(arg, req){
-    return req? require(arg) : arg.slice? USE[R(arg)] : function(mod, path){
-      arg(mod = {exports: {}});
-      USE[R(path)] = mod.exports;
-    }
-    function R(p){
-      return p.split('/').slice(-1).toString().replace('.js','');
-    }
-  }
-  if(typeof module !== "undefined"){ var MODULE = module }
-  /* UNBUILD */
+	/* UNBUILD */
+	// Minimal module loader for this bundle. Three call shapes:
+	//   USE(function (module) {...})(USE, './name')  define a bundled module
+	//   USE('./name')                                get a bundled module's exports
+	//   USE('name', 1)                               require() a real Node module
+	function USE(pathOrFactory, isExternal) {
+		return isExternal
+			? require(pathOrFactory)
+			: pathOrFactory.slice
+				? USE[moduleName(pathOrFactory)]
+				: function (registeredModule, path) {
+						pathOrFactory((registeredModule = { exports: {} }));
+						USE[moduleName(path)] = registeredModule.exports;
+					};
+		function moduleName(modulePath) {
+			return modulePath.split('/').slice(-1).toString().replace('.js', '');
+		}
+	}
+	if (typeof module !== 'undefined') {
+		moduleRef = module;
+	}
+	/* UNBUILD */
 
 	// ============================================================
 	// SECTION: shim — generic JS utilities (String.random/match/hash, Object.*, setTimeout.poll/turn/each CPU scheduling)
 	// ============================================================
-	;USE(function(module){
-		// Shim for generic javascript utilities.
-		String.random = function(l, c){
-			var s = '';
-			l = l || 24; // you are not going to make a 0 length random number, so no need to check type
-			c = c || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXZabcdefghijklmnopqrstuvwxyz';
-			while(l-- > 0){ s += c.charAt(Math.floor(Math.random() * c.length)) }
-			return s;
-		}
-		var has = Object.prototype.hasOwnProperty;
-		String.match = function(t, o){ var tmp, u;
-			if('string' !== typeof t){ return false }
-			if('string' == typeof o){ return t === o }
-			if(!o || 'object' !== typeof o){ return false }
-			if(u !== (tmp = o['=']) && has.call(o, '=')){ return t === tmp }
-			if(u !== (tmp = o['*']) && has.call(o, '*')){ return 'string' === typeof tmp && t.slice(0, tmp.length) === tmp }
-			var gt = (u !== (tmp = o['>']) && has.call(o, '>')) ? tmp : u;
-			var lt = (u !== (tmp = o['<']) && has.call(o, '<')) ? tmp : u;
-			if(u !== gt && u !== lt){
-				return (t >= gt && t <= lt)? true : false;
+	USE((module) => {
+		// Random text of `length` characters (default 24) picked from `alphabet`.
+		String.random = function (length, alphabet) {
+			let result = '';
+			length = length || 24; // A random string of length 0 makes no sense, so 0 also means "use the default".
+			alphabet = alphabet || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXZabcdefghijklmnopqrstuvwxyz';
+			while (length-- > 0) {
+				result += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
 			}
-			if(u !== gt){ return t >= gt }
-			if(u !== lt){ return t <= lt }
+			return result;
+		};
+		const hasOwn = Object.prototype.hasOwnProperty;
+		// Does `text` satisfy a LEX pattern? A string pattern means equality. An object pattern may hold
+		// '=' (equal), '*' (prefix), '>' and '<' (inclusive lower and upper bound).
+		String.match = function (text, pattern) {
+			if (typeof text !== 'string') {
+				return false;
+			}
+			if (typeof pattern === 'string') {
+				return text === pattern;
+			}
+			if (!pattern || typeof pattern !== 'object') {
+				return false;
+			}
+			let operand = pattern['='];
+			if (operand !== undefined && hasOwn.call(pattern, '=')) {
+				return text === operand;
+			}
+			operand = pattern['*'];
+			if (operand !== undefined && hasOwn.call(pattern, '*')) {
+				return typeof operand === 'string' && text.slice(0, operand.length) === operand;
+			}
+			operand = pattern['>'];
+			const lowerBound = operand !== undefined && hasOwn.call(pattern, '>') ? operand : undefined;
+			operand = pattern['<'];
+			const upperBound = operand !== undefined && hasOwn.call(pattern, '<') ? operand : undefined;
+			if (lowerBound !== undefined && upperBound !== undefined) {
+				return !!(text >= lowerBound && text <= upperBound);
+			}
+			if (lowerBound !== undefined) {
+				return text >= lowerBound;
+			}
+			if (upperBound !== undefined) {
+				return text <= upperBound;
+			}
 			return false;
-		}
-		String.hash = function(s, c){ // via SO
-			if(typeof s !== 'string'){ return }
-	    c = c || 0; // CPU schedule hashing by
-	    if(!s.length){ return c }
-	    for(var i=0,l=s.length,n; i<l; ++i){
-	      n = s.charCodeAt(i);
-	      c = ((c<<5)-c)+n;
-	      c |= 0;
-	    }
-	    return c;
-	  }
-		Object.plain = function(o){ return o? ('object' == typeof o && Object.prototype.toString.call(o) === '[object Object]') : false }
-		Object.empty = function(o, n){
-			for(var k in o){ if(has.call(o, k) && (!n || -1==n.indexOf(k))){ return false } }
-			return true;
-		}
-		Object.keys||(Object.keys = function(o){ var l = []; for(var k in o){ if(has.call(o, k)){ l.push(k) } } return l });
-		Object.create||(Object.create = function(){return {}});
-		Object.assign||(Object.assign = function(t){ for(var i = 1, o, k; i < arguments.length; i++){ if(o = arguments[i]){ for(k in o){ if(has.call(o, k)){ t[k] = o[k] } } } } return t });
-		Object.has = function(o, k){ return o && has.call(o, k) };
-		;(function(){
-			var u, sT = setTimeout, l = 0, c = 0
-			, sI = (typeof setImmediate !== ''+u && setImmediate) || (function(c,f){
-				if(typeof MessageChannel == ''+u){ return sT }
-				(c = new MessageChannel()).port1.onmessage = function(e){ ''==e.data && f() }
-				return function(q){ f=q;c.port2.postMessage('') }
-			}()), check = sT.check = sT.check || (typeof performance !== ''+u && performance)
-			|| {now: function(){ return +new Date }};
-			sT.hold = sT.hold || 9; // half a frame benchmarks faster than < 1ms?
-			sT.poll = sT.poll || function(f){
-				if((sT.hold >= (check.now() - l)) && c++ < 3333){ f(); return }
-				sI(function(){ l = check.now(); f() },c=0)
+		};
+		// 32-bit string hash (same algorithm as Java's hashCode). Pass a previous result as `hash` to
+		// continue hashing a long text in chunks.
+		String.hash = function (text, hash) {
+			if (typeof text !== 'string') {
+				return;
 			}
-		}());
+			hash = hash || 0;
+			if (!text.length) {
+				return hash;
+			}
+			for (let i = 0, length = text.length; i < length; ++i) {
+				const charCode = text.charCodeAt(i);
+				hash = (hash << 5) - hash + charCode;
+				hash |= 0;
+			}
+			return hash;
+		};
+		// True only for plain {...} objects (not arrays, dates, class instances with a tag, null...).
+		Object.plain = function (value) {
+			return value
+				? typeof value === 'object' && Object.prototype.toString.call(value) === '[object Object]'
+				: false;
+		};
+		// True if the object has no own keys, other than those listed in `ignoredKeys`.
+		Object.empty = function (object, ignoredKeys) {
+			for (const key in object) {
+				if (hasOwn.call(object, key) && (!ignoredKeys || ignoredKeys.indexOf(key) == -1)) {
+					return false;
+				}
+			}
+			return true;
+		};
+		if (!Object.keys) {
+			Object.keys = function (object) {
+				const keys = [];
+				for (const key in object) {
+					if (hasOwn.call(object, key)) {
+						keys.push(key);
+					}
+				}
+				return keys;
+			};
+		}
+		if (!Object.create) {
+			Object.create = function () {
+				return {};
+			};
+		}
+		if (!Object.assign) {
+			Object.assign = function (target) {
+				for (let i = 1, key; i < arguments.length; i++) {
+					const source = arguments[i];
+					if (source) {
+						for (key in source) {
+							if (hasOwn.call(source, key)) {
+								target[key] = source[key];
+							}
+						}
+					}
+				}
+				return target;
+			};
+		}
+		// Safe hasOwnProperty check: works for null and for objects without a prototype.
+		Object.has = function (object, key) {
+			return object && hasOwn.call(object, key);
+		};
+		// setTimeout.poll(fn): run fn now while this turn has been busy for less than `hold` ms,
+		// otherwise give the event loop a chance to run first.
+		(function () {
+			const scheduler = setTimeout;
+			let turnStartedAt = 0;
+			let callsThisTurn = 0;
+			const yieldToEventLoop =
+				(typeof setImmediate !== 'undefined' && setImmediate) ||
+				(function (channel, pendingFn) {
+					if (typeof MessageChannel === 'undefined') {
+						return scheduler;
+					}
+					channel = new MessageChannel();
+					channel.port1.onmessage = function (event) {
+						if (event.data == '') {
+							pendingFn();
+						}
+					};
+					return function (fn) {
+						pendingFn = fn;
+						channel.port2.postMessage('');
+					};
+				})();
+			const clock = (scheduler.check = scheduler.check ||
+				(typeof performance !== 'undefined' && performance) || {
+					now: function () {
+						return Date.now();
+					}
+				});
+			scheduler.hold = scheduler.hold || 9; // Milliseconds of work per turn; about half a frame. Benchmarked faster than < 1ms.
+			scheduler.poll =
+				scheduler.poll ||
+				function (fn) {
+					if (scheduler.hold >= clock.now() - turnStartedAt && callsThisTurn++ < 3333) {
+						fn();
+						return;
+					}
+					yieldToEventLoop(
+						() => {
+							turnStartedAt = clock.now();
+							fn();
+						},
+						(callsThisTurn = 0)
+					);
+				};
+		})();
 		// setTimeout.turn(f): queue f to run in turns on a shared scheduler instead of blocking;
 		// setTimeout.each(list, fn, done, chunk): iterate a list a chunk (default 9) at a time across turns,
 		// stopping early if fn returns a value, then call done.
-		;(function(){ // Too many polls block, this "threads" them in turns over a single thread in time.
-			var sT = setTimeout, t = sT.turn = sT.turn || function(f){ 1 == s.push(f) && p(T) }
-			, s = t.s = [], p = sT.poll, i = 0, f, T = function(){
-				if(f = s[i++]){ f() }
-				if(i == s.length || 99 == i){
-					s = t.s = s.slice(i);
-					i = 0;
+		// Too many pollers would block, so turn() puts them all in one queue that takes turns.
+		(function () {
+			let task;
+			let runNextTask;
+			let poll;
+			let queue;
+			const scheduler = setTimeout;
+			const turn = (scheduler.turn =
+				scheduler.turn ||
+				function (fn) {
+					if (queue.push(fn) == 1) {
+						poll(runNextTask);
+					}
+				});
+			queue = turn.s = [];
+			poll = scheduler.poll;
+			let position = 0;
+			runNextTask = function () {
+				task = queue[position++];
+				if (task) {
+					task();
 				}
-				if(s.length){ p(T) }
-			}
-		}());
-		;(function(){
-			var u, sT = setTimeout, T = sT.turn;
-			(sT.each = sT.each || function(l,f,e,S){ S = S || 9; (function t(s,L,r){
-			  if(L = (s = (l||[]).splice(0,S)).length){
-			  	for(var i = 0; i < L; i++){
-			  		if(u !== (r = f(s[i]))){ break }
-			  	}
-			  	if(u === r){ T(t); return }
-			  } e && e(r);
-			}())})();
-		}());
+				if (position == queue.length || position == 99) {
+					queue = turn.s = queue.slice(position);
+					position = 0;
+				}
+				if (queue.length) {
+					poll(runNextTask);
+				}
+			};
+		})();
+		(function () {
+			const scheduler = setTimeout;
+			const turn = scheduler.turn;
+			(scheduler.each =
+				scheduler.each ||
+				function (list, visit, done, chunkSize) {
+					chunkSize = chunkSize || 9;
+					(function nextChunk(chunk, chunkLength, result) {
+						chunk = (list || []).splice(0, chunkSize);
+						chunkLength = chunk.length;
+						if (chunkLength) {
+							for (let i = 0; i < chunkLength; i++) {
+								result = visit(chunk[i]);
+								if (result !== undefined) {
+									break;
+								}
+							}
+							if (result === undefined) {
+								turn(nextChunk);
+								return;
+							}
+						}
+						if (done) {
+							done(result);
+						}
+					})();
+				})();
+		})();
 	})(USE, './shim');
 
 	// ============================================================
 	// SECTION: onto — tiny event emitter used for every internal event / middleware chain
 	// ============================================================
-	;USE(function(module){
-		// On event emitter generic javascript utility.
-		Object.create||(Object.create = function(){return {}});
+	USE((module) => {
+		if (!Object.create) {
+			Object.create = function () {
+				return {};
+			};
+		}
 		// onto(tag, fn, as): append listener fn to the linked list for `tag`; returns a handle with .off().
 		// onto(tag, data): fire `tag` with data. Only the FIRST listener is called; each listener
 		// must call this.to.next(data) to pass it to the next one (middleware style).
 		// Inside a listener, `this` is the handle: this.as = context, this.off() unsubscribes.
-		module.exports = function onto(tag, arg, as){
-			if(!tag){ return {to: onto} }
-			var u, f = 'function' == typeof arg, tag = (this.tag || (this.tag = Object.create(null)))[tag] || f && (
-				this.tag[tag] = {tag: tag, to: onto._ = { next: function(arg){ var tmp;
-					if(tmp = this.to){ tmp.next(arg) }
-			}}});
-			if(f){
-				var be = {
-					off: onto.off ||
-					(onto.off = function(){
-						if(this.next === onto._.next){ return !0 }
-						if(this === this.the.last){
-							this.the.last = this.back;
-						}
-						this.to.back = this.back;
-						this.next = onto._.next;
-						this.back.to = this.to;
-						if(this.the.last === this.the){
-							delete this.on.tag[this.the.tag];
-						}
-					}),
+		module.exports = function onto(tag, listenerOrData, context) {
+			if (!tag) {
+				return { to: onto };
+			}
+			const isListener = typeof listenerOrData === 'function';
+			tag =
+				(this.tag || (this.tag = Object.create(null)))[tag] ||
+				(isListener &&
+					(this.tag[tag] = {
+						tag,
+						to: (onto._ = {
+							next: function (data) {
+								const nextListener = this.to;
+								if (nextListener) {
+									nextListener.next(data);
+								}
+							}
+						})
+					}));
+			if (isListener) {
+				const listener = {
+					off:
+						onto.off ||
+						(onto.off = function () {
+							if (this.next === onto._.next) {
+								return true;
+							}
+							if (this === this.the.last) {
+								this.the.last = this.back;
+							}
+							this.to.back = this.back;
+							this.next = onto._.next;
+							this.back.to = this.to;
+							if (this.the.last === this.the) {
+								delete this.on.tag[this.the.tag];
+							}
+						}),
 					to: onto._,
-					next: arg,
+					next: listenerOrData,
 					the: tag,
 					on: this,
-					as: as,
+					as: context
 				};
-				(be.back = tag.last || tag).to = be;
-				return tag.last = be;
+				(listener.back = tag.last || tag).to = listener;
+				return (tag.last = listener);
 			}
-			if((tag = tag.to) && u !== arg){ tag.next(arg) }
+			tag = tag.to;
+			if (tag && listenerOrData !== undefined) {
+				tag.next(listenerOrData);
+			}
 			return tag;
 		};
 	})(USE, './onto');
@@ -174,326 +345,629 @@
 	// ============================================================
 	// SECTION: book — experimental paged, sorted key/value store (setTimeout.Book) with a text encoding
 	// ============================================================
-	;USE(function(module){
-		// TODO: BUG! Unbuild will make these globals... CHANGE unbuild to wrap files in a function.
-		// Book is a replacement for JS objects, maps, dictionaries.
-		var sT = setTimeout, B = sT.Book || (sT.Book = function(text){
-			var b = function book(word, is){
-				var has = b.all[word], p;
-				if(is === undefined){ return (has && has.is) || b.get(has || word) }
-				if(has){
-					if(p = has.page){
-						p.size += size(is) - size(has.is);
-						p.text = '';
+	USE((module) => {
+		// Book is a replacement for JS objects/maps/dictionaries: sorted words kept on pages that split when full.
+		// Book(text) returns book(word) to read and book(word, value) to write.
+		const scheduler = setTimeout;
+		const Book =
+			scheduler.Book ||
+			(scheduler.Book = function (text) {
+				let bookInstance;
+				bookInstance = function book(word, value) {
+					const existing = bookInstance.all[word];
+					if (value === undefined) {
+						return (existing && existing.is) || bookInstance.get(existing || word);
 					}
-					has.text = '';
-					has.is = is;
-					return b;
-				}
-				//b.all[word] = {is: word}; return b;
-				return b.set(word, is);
-			};
-			// TODO: if from text, preserve the separator symbol.
-			b.list = [{from: text, size: (text||'').length, substring: sub, toString: to, book: b, get: b, read: list}];
-			b.page = page;
-			b.set = set;
-			b.get = get;
-			b.all = {};
-			return b;
-		}), PAGE = 2**12;
+					if (existing) {
+						const itsPage = existing.page;
+						if (itsPage) {
+							itsPage.size += size(value) - size(existing.is);
+							itsPage.text = '';
+						}
+						existing.text = '';
+						existing.is = value;
+						return bookInstance;
+					}
+					return bookInstance.set(word, value);
+				};
+				// TODO: if from text, preserve the separator symbol.
+				bookInstance.list = [
+					{
+						from: text,
+						size: (text || '').length,
+						substring: pageSubstring,
+						toString: pageToString,
+						book: bookInstance,
+						get: bookInstance,
+						read: list
+					}
+				];
+				bookInstance.page = page;
+				bookInstance.set = set;
+				bookInstance.get = get;
+				bookInstance.all = {};
+				return bookInstance;
+			});
+		const DEFAULT_PAGE_SIZE = 2 ** 12;
 
-		function page(word){
-			var b = this, l = b.list, i = spot(word, l, b.parse), p = l[i];
-			if('string' == typeof p){ l[i] = p = {size: -1, first: b.parse? b.parse(p) : p, substring: sub, toString: to, book: b, get: b, read: list} } // TODO: test, how do we arrive at this condition again?
-			//p.i = i;
-			return p;
-			// TODO: BUG! What if we get the page, it turns out to be too big & split, we must then RE get the page!
+		// Find the page that `word` belongs on.
+		function page(word) {
+			const currentBook = this;
+			const pages = currentBook.list;
+			const index = spot(word, pages, currentBook.parse);
+			let found = pages[index];
+			// TODO: Test this. It is unclear how a page can still be raw text here.
+			if (typeof found === 'string') {
+				pages[index] = found = {
+					size: -1,
+					first: currentBook.parse ? currentBook.parse(found) : found,
+					substring: pageSubstring,
+					toString: pageToString,
+					book: currentBook,
+					get: currentBook,
+					read: list
+				};
+			}
+			return found;
+			// TODO: BUG! If this page turns out to be too big and splits, the page must be looked up again.
 		}
-		function get(word){
-			if(!word){ return }
-			if(undefined !== word.is){ return word.is } // JS falsey values!
-			var b = this, has = b.all[word];
-			if(has){ return has.is }
-			// get does an exact match, so we would have found it already, unless parseless page:
-			var page = b.page(word), l, has, a, i;
-			if(!page || !page.from){ return } // no parseless data
+		function get(word) {
+			if (!word) {
+				return;
+			}
+			// Already an entry. Compare with undefined because its value may be falsy.
+			if (word.is !== undefined) {
+				return word.is;
+			}
+			const currentBook = this;
+			const existing = currentBook.all[word];
+			if (existing) {
+				return existing.is;
+			}
+			// Lookups are exact, so a loaded word would have been found above, unless its page is unparsed text.
+			const page = currentBook.page(word);
+			// Nothing unparsed to search.
+			if (!page || !page.from) {
+				return;
+			}
 			return got(word, page);
 		}
-		function got(word, page){
-			var b = page.book, l, has, a, i;
-			if(l = from(page)){ has = l[got.i = i = spot(word, l, B.decode)]; } // TODO: POTENTIAL BUG! This assumes that each word on a page uses the same serializer/formatter/structure. // TOOD: BUG!!! Not actually, but if we want to do non-exact radix-like closest-word lookups on a page, we need to check limbo & potentially sort first.
-			// parseless may return -1 from actual value, so we may need to test both. // TODO: Double check? I think this is correct.
-			if(has && word == has.word){ return (b.all[word] = has).is }
-			if('string' != typeof has){ has = l[got.i = i+=1] }
-			if(has && word == has.word){ return (b.all[word] = has).is }
-			a = slot(has) // Escape!
-			if(word != B.decode(a[0])){
-				has = l[got.i = i+=1]; // edge case bug?
-				a = slot(has); // edge case bug?
-				if(word != B.decode(a[0])){ return }
+		// Exact lookup inside one page. Leaves the index where it ended in `got.i`, for mix().
+		function got(word, page) {
+			const currentBook = page.book;
+			let entry;
+			let fields;
+			let index;
+			// TODO: POSSIBLE BUG! Assumes every word on a page uses the same serializer. For inexact
+			// (closest word) lookups, page.limbo would also have to be checked and sorted first.
+			const entries = from(page);
+			if (entries) {
+				entry = entries[(got.i = index = spot(word, entries, Book.decode))];
 			}
-			has = l[i] = b.all[word] = {word: ''+word, is: B.decode(a[1]), page: page, substring: subt, toString: tot}; // TODO: convert to a JS value!!! Maybe index! TODO: BUG word needs a page!!!! TODO: Check for other types!!!
-			return has.is;
-		}
-
-		function spot(word, sorted, parse){ parse = parse || spot.no || (spot.no = function(t){ return t }); // TODO: BUG???? Why is there substring()||0 ? // TODO: PERF!!! .toString() is +33% faster, can we combine it with the export?
-			var L = sorted, min = 0, page, found, l = (word=''+word).length, max = L.length, i = max/2;
-			while(((word < (page = (parse(L[i=i>>0])||'').substring())) || ((parse(L[i+1])||'').substring() <= word)) && i != min){ // L[i] <= word < L[i+1]
-				i += (page <= word)? (max - (min = i))/2 : -((max = i) - min)/2;
+			// spot() can land one entry before the match when entries are unparsed, so test both.
+			if (entry && word == entry.word) {
+				return (currentBook.all[word] = entry).is;
 			}
-			return i;
-		}
-
-		function from(a, t, l){
-			if('string' != typeof a.from){ return a.from }
-			//(l = a.from = (t = a.from||'').substring(1, t.length-1).split(t[0])); // slot
-			(l = a.from = slot(t = t||a.from||''));
-			return l;
-		}
-		function list(each){ each = each || function(x){return x} 
-			var i = 0, l = sort(this), w, r = [], p = this.book.parse || function(){};
-			//while(w = l[i++]){ r.push(each(slot(w)[1], p(w)||w, this)) }
-			while(w = l[i++]){ r.push(each(this.get(w = w.word||p(w)||w), w, this)) } // TODO: BUG! PERF?
-			return r;
-		}
-
-		function set(word, is){
-			// TODO: Perf on random write is decent, but short keys or seq seems significantly slower.
-			var b = this, has = b.all[word];
-			if(has){ return b(word, is) } // updates to in-memory items will always match exactly.
-			var page = b.page(word=''+word), tmp; // before we assume this is an insert tho, we need to check
-			if(page && page.from){ // if it could be an update to an existing word from parseless.
-				b.get(word);
-				if(b.all[word]){ return b(word, is) }
+			if (typeof entry !== 'string') {
+				entry = entries[(got.i = index += 1)];
 			}
-			// MUST be an insert:
-			has = b.all[word] = {word: word, is: is, page: page, substring: subt, toString: tot};
-			page.first = (page.first < word)? page.first : word;
-			if(!page.limbo){ (page.limbo = []) }
-			page.limbo.push(has);
-			b(word, is);
-			page.size += size(word) + size(is);
-			if((b.PAGE || PAGE) < page.size){ split(page, b) }
-			return b;
-		}
-
-		function split(p, b){ // TODO: use closest hash instead of half.
-			//console.time();
-			//var S = performance.now();
-			var L = sort(p), l = L.length, i = l/2 >> 0, j = i, half = L[j], tmp;
-			//console.timeEnd();
-			var next = {first: half.substring(), size: 0, substring: sub, toString: to, book: b, get: b, read: list}, f = next.from = [];
-			while(tmp = L[i++]){
-				f.push(tmp);
-				next.size += (tmp.is||'').length||1;
-				tmp.page = next;
+			if (entry && word == entry.word) {
+				return (currentBook.all[word] = entry).is;
 			}
-			p.from = p.from.slice(0, j);
-			p.size -= next.size;
-			b.list.splice(spot(next.first, b.list)+1, 0, next); // TODO: BUG! Make sure next.first is decoded text. // TODO: BUG! spot may need parse too?
-			//console.timeEnd();
-			if(b.split){ b.split(next, p) }
-			//console.log(S = (performance.now() - S), 'split');
-			//console.BIG = console.BIG > S? console.BIG : S;
-		}
-
-		function slot(t){ return heal((t=t||'').substring(1, t.length-1).split(t[0]), t[0]) } B.slot = slot; // TODO: check first=last & pass `s`.
-		function heal(l, s){ var i, e;
-			if(0 > (i = l.indexOf(''))){ return l } // ~700M ops/sec on 4KB of Math.random()s, even faster if escape does exist.
-			if('' == l[0] && 1 == l.length){ return [] } // annoying edge cases! how much does this slow us down?
-			//if((c=i+2+parseInt(l[i+1])) != c){ return [] } // maybe still faster than below?
-			if((e=i+2+parseInt((e=l[i+1]).substring(0, e.indexOf('"'))||e)) != e){ return [] } // NaN check in JS is weird.
-			l[i] = l.slice(i, e).join(s||'|'); // rejoin the escaped value
-			return l.slice(0,i+1).concat(heal(l.slice(e), s)); // merge left with checked right.
-		}
-
-		function size(t){ return (t||'').length||1 } // bits/numbers less size? Bug or feature?
-		function subt(i,j){ return this.word }
-		//function tot(){ return this.text = this.text || "'"+(this.word)+"'"+(this.is)+"'" }
-		function tot(){ var tmp = {};
-			//if((tmp = this.page) && tmp.saving){ delete tmp.book.all[this.word]; } // TODO: BUG! Book can't know about RAD, this was from RAD, so this MIGHT be correct but we need to refactor. Make sure to add tests that will re-trigger this.
-			return this.text = this.text || ":"+B.encode(this.word)+":"+B.encode(this.is)+":";
-			tmp[this.word] = this.is;
-			return this.text = this.text || B.encode(tmp,'|',':').slice(1,-1);
-			//return this.text = this.text || "'"+(this.word)+"'"+(this.is)+"'";
-		}
-		function sub(i,j){ return (this.first||this.word||B.decode((from(this)||'')[0]||'')).substring(i,j) }
-		function to(){ return this.text = this.text || text(this) }
-		function text(p){ // PERF: read->[*] : text->"*" no edit waste 1 time perf.
-			if(p.limbo){ sort(p) } // TODO: BUG? Empty page meaning? undef, '', '||'?
-			return ('string' == typeof p.from)? p.from : '|'+(p.from||[]).join('|')+'|';
-		}
-
-		function sort(p, l){
-			var f = p.from = ('string' == typeof p.from)? slot(p.from) : p.from||[];
-			if(!(l = l || p.limbo)){ return f }
-			return mix(p).sort(function(a,b){
-				return (a.word||B.decode(''+a)) < (b.word||B.decode(''+b))? -1:1;
-			});
-		}
-		function mix(p, l){ // TODO: IMPROVE PERFORMANCE!!!! l[j] = i is 5X+ faster than .push(
-			l = l || p.limbo || []; p.limbo = null;
-			var j = 0, i, f = p.from;
-			while(i = l[j++]){
-				if(got(i.word, p)){
-					f[got.i] = i; // TODO: Trick: allow for a GUN'S HAM CRDT hook here.
-				} else {
-					f.push(i); 
+			fields = slot(entry); // Still raw text: split it into its escaped fields.
+			if (word != Book.decode(fields[0])) {
+				entry = entries[(got.i = index += 1)]; // Edge case: try the next entry too.
+				fields = slot(entry);
+				if (word != Book.decode(fields[0])) {
+					return;
 				}
 			}
-			return f;
+			// TODO: Convert to a JS value, maybe index it, and check for other types.
+			entry =
+				entries[index] =
+				currentBook.all[word] =
+					{
+						word: '' + word,
+						is: Book.decode(fields[1]),
+						page,
+						substring: entrySubstring,
+						toString: entryToString
+					};
+			return entry.is;
 		}
 
-		B.encode = function(d, s, u){ s = s || "|"; u = u || String.fromCharCode(32);
-			switch(typeof d){
-				case 'string': // text
-					var i = d.indexOf(s), c = 0;
-					while(i != -1){ c++; i = d.indexOf(s, i+1) }
-					return (c?s+c:'')+ '"' + d;
-				case 'number': return (d < 0)? ''+d : '+'+d;
-				case 'boolean': return d? '+' : '-';
-				case 'object': if(!d){ return ' ' } // TODO: BUG!!! Nested objects don't slot correctly
-					var l = Object.keys(d).sort(), i = 0, t = s, k, v;
-					while(k = l[i++]){ t += u+B.encode(k,s,u)+u+B.encode(d[k],s,u)+u+s }
-					return t;
+		// Binary search: index of the last entry that is <= word (0 if there is none).
+		// TODO: Why substring()? PERF: .toString() is 33% faster.
+		function spot(word, sorted, decodeEntry) {
+			decodeEntry =
+				decodeEntry ||
+				spot.no ||
+				(spot.no = function (entry) {
+					return entry;
+				});
+			const entries = sorted;
+			let low = 0;
+			let currentWord;
+			word = '' + word;
+			let high = entries.length;
+			let index = high / 2;
+			while (
+				(word < (currentWord = (decodeEntry(entries[(index = index >> 0)]) || '').substring()) ||
+					(decodeEntry(entries[index + 1]) || '').substring() <= word) &&
+				index != low
+			) {
+				// entries[index] <= word < entries[index + 1]
+				index += currentWord <= word ? (high - (low = index)) / 2 : -((high = index) - low) / 2;
+			}
+			return index;
+		}
+
+		// Parse a page's raw text into its list of entries (once).
+		function from(itsPage, text, entries) {
+			if (typeof itsPage.from !== 'string') {
+				return itsPage.from;
+			}
+			entries = itsPage.from = slot((text = text || itsPage.from || ''));
+			return entries;
+		}
+		// Read every entry of a page in order; returns what visit(value, word, page) returned.
+		function list(visit) {
+			visit =
+				visit ||
+				function (value) {
+					return value;
+				};
+			let i = 0;
+			const entries = sort(this);
+			let entry;
+			const results = [];
+			const parseKey = this.book.parse || function () {};
+			// TODO: PERF
+			while ((entry = entries[i++])) {
+				results.push(visit(this.get((entry = entry.word || parseKey(entry) || entry)), entry, this));
+			}
+			return results;
+		}
+
+		// Insert or update a word. New words wait unsorted in page.limbo until the page is read or split.
+		function set(word, value) {
+			// TODO: PERF: random writes are decent, but short or sequential keys seem much slower.
+			const currentBook = this;
+			let entry = currentBook.all[word];
+			// Words already in memory always match exactly.
+			if (entry) {
+				return currentBook(word, value);
+			}
+			const page = currentBook.page((word = '' + word));
+			if (page && page.from) {
+				// The word may exist in text that has not been parsed yet.
+				currentBook.get(word);
+				if (currentBook.all[word]) {
+					return currentBook(word, value);
+				}
+			}
+			// Definitely an insert.
+			entry = currentBook.all[word] = {
+				word,
+				is: value,
+				page,
+				substring: entrySubstring,
+				toString: entryToString
+			};
+			page.first = page.first < word ? page.first : word;
+			if (!page.limbo) {
+				page.limbo = [];
+			}
+			page.limbo.push(entry);
+			currentBook(word, value);
+			page.size += size(word) + size(value);
+			if ((currentBook.PAGE || DEFAULT_PAGE_SIZE) < page.size) {
+				split(page, currentBook);
+			}
+			return currentBook;
+		}
+
+		// Move the upper half of a full page to a new page.
+		function split(fullPage, currentBook) {
+			// TODO: Use the closest hash instead of the middle.
+			const entries = sort(fullPage);
+			const entryCount = entries.length;
+			let i = (entryCount / 2) >> 0;
+			const middle = i;
+			const middleEntry = entries[middle];
+			let entry;
+			const newPage = {
+				first: middleEntry.substring(),
+				size: 0,
+				substring: pageSubstring,
+				toString: pageToString,
+				book: currentBook,
+				get: currentBook,
+				read: list
+			};
+			const movedEntries = (newPage.from = []);
+			while ((entry = entries[i++])) {
+				movedEntries.push(entry);
+				newPage.size += (entry.is || '').length || 1;
+				entry.page = newPage;
+			}
+			fullPage.from = fullPage.from.slice(0, middle);
+			fullPage.size -= newPage.size;
+			// TODO: BUG! Make sure newPage.first is decoded text; spot() may need the parser too.
+			currentBook.list.splice(spot(newPage.first, currentBook.list) + 1, 0, newPage);
+			if (currentBook.split) {
+				currentBook.split(newPage, fullPage);
 			}
 		}
-		B.decode = function(t, s){ s = s || "|";
-			if('string' != typeof t){ return }
-			switch(t){ case ' ': return null; case '-': return false; case '+': return true; }
-			switch(t[0]){
-				case '-': case '+': return parseFloat(t);
-				case '"': return t.slice(1);
+
+		// Split encoded text like "|a|b|" into fields. The first character is the separator.
+		// TODO: Check that the first and last characters match, and pass the separator in.
+		function slot(text) {
+			return heal((text = text || '').substring(1, text.length - 1).split(text[0]), text[0]);
+		}
+		Book.slot = slot;
+		// Rejoin fields that contained the separator. encode() marks them with a separator count, which
+		// shows up here as an empty field followed by that count.
+		function heal(parts, separator) {
+			let end;
+			// Fast path: nothing escaped (about 700M ops/sec on 4KB of random numbers).
+			const emptyIndex = parts.indexOf('');
+			if (emptyIndex < 0) {
+				return parts;
 			}
-			return t.slice(t.indexOf('"')+1);
+			// Empty text.
+			if (parts[0] == '' && parts.length == 1) {
+				return [];
+			}
+			// NaN is the only value that is not equal to itself: no valid count.
+			end = emptyIndex + 2 + parseInt((end = parts[emptyIndex + 1]).substring(0, end.indexOf('"')) || end);
+			if (end != end) {
+				return [];
+			}
+			parts[emptyIndex] = parts.slice(emptyIndex, end).join(separator || '|'); // rejoin the escaped value
+			return parts.slice(0, emptyIndex + 1).concat(heal(parts.slice(end), separator)); // then repair whatever follows
 		}
 
-		B.hash = function(s, c){ // via SO
-			if(typeof s !== 'string'){ return }
-		  c = c || 0; // CPU schedule hashing by
-		  if(!s.length){ return c }
-		  for(var i=0,l=s.length,n; i<l; ++i){
-		    n = s.charCodeAt(i);
-		    c = ((c<<5)-c)+n;
-		    c |= 0;
-		  }
-		  return c;
+		// Approximate size in characters; numbers and booleans count as at least 1.
+		function size(value) {
+			return (value || '').length || 1;
+		}
+		function entrySubstring(i, j) {
+			return this.word;
+		}
+		function entryToString() {
+			// TODO: BUG! This caches text that Book cannot invalidate for RAD. Refactor, with tests.
+			return (this.text = this.text || ':' + Book.encode(this.word) + ':' + Book.encode(this.is) + ':');
+		}
+		function pageSubstring(start, end) {
+			return (this.first || this.word || Book.decode((from(this) || '')[0] || '')).substring(start, end);
+		}
+		function pageToString() {
+			return (this.text = this.text || text(this));
+		}
+		function text(itsPage) {
+			// PERF: text that was read but never edited is returned as is.
+			// TODO: BUG? What should an empty page look like: undefined, '' or '||'?
+			if (itsPage.limbo) {
+				sort(itsPage);
+			}
+			return typeof itsPage.from === 'string' ? itsPage.from : '|' + (itsPage.from || []).join('|') + '|';
 		}
 
-		function record(key, val){ return key+B.encode(val)+"%"+key.length }
-		function decord(t){
-			var o = {}, i = t.lastIndexOf("%"), c = parseFloat(t.slice(i+1));
-			o[t.slice(0,c)] = B.decode(t.slice(c,i));
-			return o;
+		// Entries of a page in sorted order, with pending inserts merged in.
+		function sort(itsPage, pending) {
+			const entries = (itsPage.from =
+				typeof itsPage.from === 'string' ? slot(itsPage.from) : itsPage.from || []);
+			pending = pending || itsPage.limbo;
+			if (!pending) {
+				return entries;
+			}
+			return mix(itsPage).sort((a, b) => {
+				return (a.word || Book.decode('' + a)) < (b.word || Book.decode('' + b)) ? -1 : 1;
+			});
+		}
+		// Merge pending inserts into the page's entries (unsorted).
+		function mix(itsPage, pending) {
+			// TODO: PERF: assigning by index is over 5x faster than push().
+			pending = pending || itsPage.limbo || [];
+			itsPage.limbo = null;
+			let position = 0;
+			let entry;
+			const entries = itsPage.from;
+			while ((entry = pending[position++])) {
+				if (got(entry.word, itsPage)) {
+					entries[got.i] = entry; // TODO: GUN's HAM (CRDT merge) could hook in here.
+				} else {
+					entries.push(entry);
+				}
+			}
+			return entries;
 		}
 
-		try{module.exports=B}catch(e){}
+		// Encode a value as text: strings start with '"', numbers with their sign, booleans are + and -, null is a space.
+		Book.encode = function (value, separator, spacer) {
+			let text;
+			let keys;
+			let separatorCount;
+			let index;
+			separator = separator || '|';
+			spacer = spacer || String.fromCharCode(32);
+			switch (typeof value) {
+				case 'string':
+					index = value.indexOf(separator);
+					separatorCount = 0;
+					while (index != -1) {
+						separatorCount++;
+						index = value.indexOf(separator, index + 1);
+					}
+					return (separatorCount ? separator + separatorCount : '') + '"' + value;
+				case 'number':
+					return value < 0 ? '' + value : '+' + value;
+				case 'boolean':
+					return value ? '+' : '-';
+				case 'object':
+					if (!value) {
+						return ' ';
+					} // TODO: BUG! Nested objects do not split into fields correctly.
+					keys = Object.keys(value).sort();
+					index = 0;
+					text = separator;
+					var key;
+					var unusedValue;
+					while ((key = keys[index++])) {
+						text +=
+							spacer +
+							Book.encode(key, separator, spacer) +
+							spacer +
+							Book.encode(value[key], separator, spacer) +
+							spacer +
+							separator;
+					}
+					return text;
+			}
+		};
+		// The reverse of encode().
+		Book.decode = function (text, separator) {
+			separator = separator || '|';
+			if (typeof text !== 'string') {
+				return;
+			}
+			switch (text) {
+				case ' ':
+					return null;
+				case '-':
+					return false;
+				case '+':
+					return true;
+			}
+			switch (text[0]) {
+				case '-':
+				case '+':
+					return parseFloat(text);
+				case '"':
+					return text.slice(1);
+			}
+			return text.slice(text.indexOf('"') + 1);
+		};
+
+		// Same algorithm as String.hash.
+		Book.hash = function (text, hash) {
+			if (typeof text !== 'string') {
+				return;
+			}
+			hash = hash || 0;
+			if (!text.length) {
+				return hash;
+			}
+			for (let i = 0, length = text.length; i < length; ++i) {
+				const n = text.charCodeAt(i);
+				hash = (hash << 5) - hash + n;
+				hash |= 0;
+			}
+			return hash;
+		};
+
+		try {
+			module.exports = Book;
+		} catch (e) {}
 	})(USE, './book');
 
 	// ============================================================
 	// SECTION: valid — checks whether a value may be stored in the graph
 	// ============================================================
-	;USE(function(module){
+	// isValid(value) is truthy for null, strings, booleans, finite numbers (all give true) and links
+	// (gives the soul string).
+	USE((module) => {
 		// Valid values are a subset of JSON: null, binary, number (!Infinity), text,
 		// or a soul relation. Arrays need special algorithms to handle concurrency,
 		// so they are not supported directly. Use an extension that supports them if
 		// needed but research their problems first.
 		USE('./shim');
-		var has = Object.prototype.hasOwnProperty, protoOf = Object.getPrototypeOf, objProto = Object.prototype, tag = (typeof Symbol !== 'undefined') && Symbol.toStringTag, u;
-		// Returns the soul string if v is exactly a link object {'#': soul} (no other keys), else false.
-		// valid(v) is truthy for null/string/boolean/finite number (true) or a link (the soul string).
-		function link(v){ var s = v['#'], k, p;
-			if('string' !== typeof s || !s || !has.call(v, '#')){ return false }
-			if((u !== v._ && has.call(v, '_')) || (u !== v['>'] && has.call(v, '>'))){ return false }
-			if(protoOf ? (((p = protoOf(v)) !== objProto && p !== null) || (tag && v[tag])) && !Object.plain(v) : !Object.plain(v)){ return false }
-			for(k in v){ if('#' !== k && has.call(v, k)){ return false }}
-			return s;
+		const hasOwn = Object.prototype.hasOwnProperty;
+		const protoOf = Object.getPrototypeOf;
+		const objectPrototype = Object.prototype;
+		const toStringTag = typeof Symbol !== 'undefined' && Symbol.toStringTag;
+		// Returns the soul if value is exactly a link object {'#': soul} with no other keys, else false.
+		//
+		function link(value) {
+			const soul = value['#'];
+			let key;
+			let prototype;
+			if (typeof soul !== 'string' || !soul || !hasOwn.call(value, '#')) {
+				return false;
+			}
+			if (
+				(value._ !== undefined && hasOwn.call(value, '_')) ||
+				(value['>'] !== undefined && hasOwn.call(value, '>'))
+			) {
+				return false;
+			}
+			if (
+				protoOf
+					? (((prototype = protoOf(value)) !== objectPrototype && prototype !== null) ||
+							(toStringTag && value[toStringTag])) &&
+						!Object.plain(value)
+					: !Object.plain(value)
+			) {
+				return false;
+			}
+			for (key in value) {
+				if (key !== '#' && hasOwn.call(value, key)) {
+					return false;
+				}
+			}
+			return soul;
 		}
-		module.exports = function(v){
-		  // "deletes", nulling out keys.
-		  return v === null ||
-			"string" === typeof v ||
-			"boolean" === typeof v ||
-			// we want +/- Infinity to be, but JSON does not support it, sad face.
-			// can you guess what v === v checks for? ;)
-			("number" === typeof v && v != Infinity && v != -Infinity && v === v) ||
-			(!!v && "object" === typeof v && link(v));
-		}
+		module.exports = function (value) {
+			// null means "deleted"
+			return (
+				value === null ||
+				typeof value === 'string' ||
+				typeof value === 'boolean' ||
+				// Infinity would be nice to have, but JSON does not support it.
+				// The self-comparison rejects NaN.
+				(typeof value === 'number' && value != Infinity && value != -Infinity && value === value) ||
+				(!!value && typeof value === 'object' && link(value))
+			);
+		};
 	})(USE, './valid');
 
 	// ============================================================
 	// SECTION: state — logical clock used for CRDT state stamps on every field
 	// ============================================================
-	;USE(function(module){
+	USE((module) => {
+		let STATES_PER_MS;
+		let statesThisMs;
+		let last;
 		USE('./shim');
 		// State() returns a monotonic state number: the current ms time (+ State.drift), plus a small
 		// fractional counter (N/999) when called repeatedly within the same ms, so it never repeats.
 		// State.is(node, key) reads a field's state from node._['>'] (-Infinity if missing).
 		// State.ify(node, key, state, val, soul) writes the value and its state (and soul) onto a node.
-		function State(){
-			var t = +new Date;
-			if(last < t){
-				return N = 0, last = t + State.drift;
+		function State() {
+			const now = Date.now();
+			if (last < now) {
+				statesThisMs = 0;
+				last = now + State.drift;
+				return last;
 			}
-			return last = t + ((N += 1) / D) + State.drift;
+			last = now + (statesThisMs += 1) / STATES_PER_MS + State.drift;
+			return last;
 		}
 		State.drift = 0;
-		var NI = -Infinity, N = 0, D = 999, last = NI, u; // WARNING! In the future, on machines that are D times faster than 2016AD machines, you will want to increase D by another several orders of magnitude so the processing speed never out paces the decimal resolution (increasing an integer effects the state accuracy).
-		var has = Object.prototype.hasOwnProperty, P = '__proto__', T = true;
-		function set(o, k, v){ if(P === k){ Object.defineProperty(o,k, {value:v, writable:T, enumerable:T, configurable: T}) } else { o[k] = v } };
-		State.is = function(n, k, o){ // convenience function to get the state on a key on a node and return it.
-			var tmp = (k && n && n._ && n._['>']) || o, s;
-			if(!tmp){ return }
-			return (num(s = tmp[k]) && has.call(tmp, k))? s : NI;
-		}
-		State.ify = function(n, k, s, v, soul){ // put a key's state on a node.
-			n = n || {};
-			var meta = (n._ && has.call(n, '_')) ? n._ : (n._ = {}); // safety check or init.
-			if(soul){ meta['#'] = soul } // set a soul if specified.
-			var tmp = (meta['>'] && has.call(meta, '>')) ? meta['>'] : (meta['>'] = {}); // grab the states data.
-			if(u !== k && k !== '_'){
-				/*FAST PATH*/if(P === k){ num(s) && set(tmp, k, s); (u !== v) && set(n, k, v) }else{
-				if(num(s)){ tmp[k] = s }
-				if(u !== v){ n[k] = v }}
+		// WARNING! On machines much faster than those of 2016, raise STATES_PER_MS by orders of magnitude so
+		// that processing never outpaces the decimal resolution. (Larger numbers reduce state accuracy.)
+		const NEVER = -Infinity;
+		statesThisMs = 0;
+		STATES_PER_MS = 999;
+		last = NEVER;
+		const hasOwn = Object.prototype.hasOwnProperty;
+		const PROTO_KEY = '__proto__';
+		const isDescriptorFlag = true;
+		// Plain assignment, except that '__proto__' becomes an ordinary own property instead of changing the prototype.
+		function setSafely(object, key, value) {
+			if (PROTO_KEY === key) {
+				Object.defineProperty(object, key, {
+					value: value,
+					writable: isDescriptorFlag,
+					enumerable: isDescriptorFlag,
+					configurable: isDescriptorFlag
+				});
+			} else {
+				object[key] = value;
 			}
-			return n;
 		}
-		function num(s){ return 'number' == typeof s && (s - s === 0) }
+		State.is = function (node, key, fallbackStates) {
+			const states = (key && node && node._ && node._['>']) || fallbackStates;
+			let state;
+			if (!states) {
+				return;
+			}
+			return isFiniteNumber((state = states[key])) && hasOwn.call(states, key) ? state : NEVER;
+		};
+		State.ify = function (node, key, state, value, soul) {
+			node = node || {};
+			const meta = node._ && hasOwn.call(node, '_') ? node._ : (node._ = {});
+			if (soul) {
+				meta['#'] = soul;
+			}
+			const states = meta['>'] && hasOwn.call(meta, '>') ? meta['>'] : (meta['>'] = {});
+			if (key !== undefined && key !== '_') {
+				if (PROTO_KEY === key) {
+					if (isFiniteNumber(state)) {
+						setSafely(states, key, state);
+					}
+					if (value !== undefined) {
+						setSafely(node, key, value);
+					}
+				} else {
+					if (isFiniteNumber(state)) {
+						states[key] = state;
+					}
+					if (value !== undefined) {
+						node[key] = value;
+					}
+				}
+			}
+			return node;
+		};
+		function isFiniteNumber(value) {
+			return typeof value === 'number' && value - value === 0;
+		}
 		module.exports = State;
 	})(USE, './state');
 
 	// ============================================================
 	// SECTION: dup — message-id deduplication with time-based expiry
 	// ============================================================
-	;USE(function(module){
+	USE((module) => {
 		USE('./shim');
 		// check(id) returns the tracked entry (and refreshes it) if seen; track(id) records it.
 		// Entries older than opt.age (9s default) are swept by drop() on a timer.
 		// The mesh also stores routing hints on entries (e.g. .via = peer the message came from).
-		function Dup(opt){
-			var dup = {s:Object.create(null)}, s = dup.s;
-			opt = opt || {max: 999, age: 1000 * 9};//*/ 1000 * 9 * 3};
-			dup.check = function(id){
-				if(!s[id]){ return false }
-				return dt(id);
-			}
-			var dt = dup.track = function(id){
-				var it = s[id] || (s[id] = {});
-				it.was = dup.now = +new Date;
-				if(!dup.to){ dup.to = setTimeout(dup.drop, opt.age + 9) }
-				if(dt.ed){ dt.ed(id) }
-				return it;
-			}
-			dup.drop = function(age){
+		function Dup(opt) {
+			let track;
+			const dup = { s: Object.create(null) };
+			const seen = dup.s;
+			opt = opt || { max: 999, age: 1000 * 9 };
+			dup.check = function (id) {
+				if (!seen[id]) {
+					return false;
+				}
+				return track(id);
+			};
+			track = dup.track = function (id) {
+				const entry = seen[id] || (seen[id] = {});
+				entry.was = dup.now = Date.now();
+				if (!dup.to) {
+					dup.to = setTimeout(dup.drop, opt.age + 9);
+				}
+				if (track.ed) {
+					track.ed(id);
+				}
+				return entry;
+			};
+			dup.drop = function (age) {
 				dup.to = null;
-				dup.now = +new Date;
-				var l = Object.keys(s);
-				console.STAT && console.STAT(dup.now, +new Date - dup.now, 'dup drop keys'); // prev ~20% CPU 7% RAM 300MB // now ~25% CPU 7% RAM 500MB
-				setTimeout.each(l, function(id){ var it = s[id]; // TODO: .keys( is slow?
-					if(it && (age || opt.age) > (dup.now - it.was)){ return }
-					delete s[id];
-				},0,99);
-			}
+				dup.now = Date.now();
+				const ids = Object.keys(seen);
+				if (console.STAT) {
+					console.STAT(dup.now, Date.now() - dup.now, 'dup drop keys');
+				}
+				// TODO: is Object.keys slow here?
+				setTimeout.each(
+					ids,
+					(id) => {
+						const entry = seen[id];
+						if (entry && (age || opt.age) > dup.now - entry.was) {
+							return;
+						}
+						delete seen[id];
+					},
+					0,
+					99
+				);
+			};
 			return dup;
 		}
 		module.exports = Dup;
@@ -502,55 +976,121 @@
 	// ============================================================
 	// SECTION: ask — request/response correlation for acks
 	// ============================================================
-	;USE(function(module){
-		// request / response module, for asking and acking messages.
-		var onto = USE('./onto'); // depends upon onto!
-		// ask(cb, as): register cb under a message id (as["#"] or random); returns the id. If no reply
-		// arrives within opt.lack (9s) cb is called with {err: "Error: No ACK yet.", lack: true}.
+	USE((module) => {
+		let random;
+		let hasOwn;
+		const onto = USE('./onto');
+		// ask(callback, options): register callback under a message id (options["#"] or random); returns the id.
+		// If no reply arrives within opt.lack (9s) it is called with {err: "Error: No ACK yet.", lack: true}.
 		// ask(id, reply): dispatch a reply to the waiting cb; returns true if someone was waiting.
-		module.exports = function Ask(){ var on = { on: onto, tag: Object.create(null) }; return function ask(cb, as){
-			if(!('function' == typeof cb)){
-				if(!cb){ return }
-				var id = ('string' == typeof cb)? cb : ('object' == typeof cb && 'string' == typeof cb['#'] && has.call(cb, '#') && cb['#']);
-				if(!id){ return }
-				var tmp = on.tag[id];
-				if(!tmp){ return }
-				if(as){
-					tmp = on.on(id, as);
-					clearTimeout(tmp.err);
-					if(on.tag[id]){ tmp.err = setTimeout(function(){ tmp.off() }, (this && this.opt && this.opt.lack) || 9000); }
+		module.exports = function Ask() {
+			const pending = { on: onto, tag: Object.create(null) };
+			return function ask(callbackOrId, contextOrReply) {
+				let listener;
+				let id;
+				if (!(typeof callbackOrId === 'function')) {
+					if (!callbackOrId) {
+						return;
+					}
+					id =
+						typeof callbackOrId === 'string'
+							? callbackOrId
+							: typeof callbackOrId === 'object' &&
+								typeof callbackOrId['#'] === 'string' &&
+								hasOwn.call(callbackOrId, '#') &&
+								callbackOrId['#'];
+					if (!id) {
+						return;
+					}
+					listener = pending.tag[id];
+					if (!listener) {
+						return;
+					}
+					if (contextOrReply) {
+						listener = pending.on(id, contextOrReply);
+						clearTimeout(listener.err);
+						if (pending.tag[id]) {
+							listener.err = setTimeout(
+								() => {
+									listener.off();
+								},
+								(this && this.opt && this.opt.lack) || 9000
+							);
+						}
+					}
+					return true;
 				}
-				return true;
-			}
-			var id = (as && 'string' == typeof as['#'] && as['#'] && has.call(as, '#') && as['#']) || random(9);
-			if(!cb){ return id }
-			var to = on.on(id, cb, as);
-			to.err = to.err || setTimeout(function(){
-				var fn = to.next; if(to.off()){ return }
-				fn.call(to, {err: "Error: No ACK yet.", lack: true});
-			}, (this && this.opt && this.opt.lack) || 9000);
-			return id;
-		}}
-		var has = Object.prototype.hasOwnProperty, random = String.random || function(){ return Math.random().toString(36).slice(2) }
+				id =
+					(contextOrReply &&
+						typeof contextOrReply['#'] === 'string' &&
+						contextOrReply['#'] &&
+						hasOwn.call(contextOrReply, '#') &&
+						contextOrReply['#']) ||
+					random(9);
+				if (!callbackOrId) {
+					return id;
+				}
+				const waiting = pending.on(id, callbackOrId, contextOrReply);
+				waiting.err =
+					waiting.err ||
+					setTimeout(
+						() => {
+							const callback = waiting.next;
+							if (waiting.off()) {
+								return;
+							}
+							callback.call(waiting, { err: 'Error: No ACK yet.', lack: true });
+						},
+						(this && this.opt && this.opt.lack) || 9000
+					);
+				return id;
+			};
+		};
+		hasOwn = Object.prototype.hasOwnProperty;
+		random =
+			String.random ||
+			function () {
+				return Math.random().toString(36).slice(2);
+			};
 	})(USE, './ask');
 
 	// ============================================================
 	// SECTION: root — Gun constructor, root message pipeline, HAM/CRDT merge, GET handling, opt()
 	// ============================================================
-	;USE(function(module){
+	USE((module) => {
+		let logger;
+		let eachKey;
+		let setState;
+		let getState;
+		let EMPTY;
+		let runInTurn;
+		let isValid;
+		let hasOwn;
+		let randomText;
+		let objectHas;
 
-		function Gun(o){
-			if(o instanceof Gun){ return (this._ = {$: this}).$ }
-			if(!(this instanceof Gun)){ return new Gun(o) }
-			return Gun.create(this._ = {$: this, opt: o});
+		// new Gun(options), Gun(options), or Gun(gunInstance) for an empty chain object.
+		function Gun(options) {
+			if (options instanceof Gun) {
+				return (this._ = { $: this }).$;
+			}
+			if (!(this instanceof Gun)) {
+				return new Gun(options);
+			}
+			return Gun.create((this._ = { $: this, opt: options }));
 		}
 
-		Gun.is = function($){ return ($ instanceof Gun) || ($ && $._ && ($ === $._.$)) || false }
+		// Is this a gun chain?
+		Gun.is = function (candidate) {
+			return candidate instanceof Gun || (candidate && candidate._ && candidate === candidate._.$) || false;
+		};
 
-		Gun.version = 0.2020;
+		Gun.version = 0.202;
 
+		// Methods added to Gun.chain are available on every chain; this is the plugin API.
 		Gun.chain = Gun.prototype;
-		Gun.chain.toJSON = function(){};
+		// Chains are circular, so JSON.stringify must skip them.
+		Gun.chain.toJSON = function () {};
 
 		USE('./shim');
 		Gun.valid = USE('./valid');
@@ -559,1067 +1099,1948 @@
 		Gun.dup = USE('./dup');
 		Gun.ask = USE('./ask');
 
-		;(function(){
+		(function () {
+			let warnIfFlooded;
+			let stringify;
+			let MAX_TIMEOUT;
+			let State;
+			let recordsMerged;
+			let excerpt;
+			let INVALID_GRAPH;
+			let countStartedAt;
 			// Initialize a root context: graph (in-memory nodes by soul), next (child soul chains),
 			// event emitter, ask and dup. Applies options via .opt(), then wires the root 'in'/'out'
 			// events to universe() and 'put' to map(), and fires the global and local 'create' hooks.
-			Gun.create = function(at){
-				at.root = at.root || at;
-				at.graph = at.graph || Object.create(null);
-				at.next = at.next || Object.create(null);
-				at.on = at.on || Gun.on;
-				at.ask = at.ask || Gun.ask();
-				at.dup = at.dup || Gun.dup();
-				var gun = at.$.opt(at.opt);
-				if(!at.once){
-					at.on('in', universe, at);
-					at.on('out', universe, at);
-					at.on('put', map, at);
-					Gun.on('create', at);
-					at.on('create', at);
+			Gun.create = function (rootContext) {
+				rootContext.root = rootContext.root || rootContext;
+				rootContext.graph = rootContext.graph || Object.create(null);
+				rootContext.next = rootContext.next || Object.create(null);
+				rootContext.on = rootContext.on || Gun.on;
+				rootContext.ask = rootContext.ask || Gun.ask();
+				rootContext.dup = rootContext.dup || Gun.dup();
+				const gun = rootContext.$.opt(rootContext.opt);
+				if (!rootContext.once) {
+					rootContext.on('in', universe, rootContext);
+					rootContext.on('out', universe, rootContext);
+					rootContext.on('put', map, rootContext);
+					Gun.on('create', rootContext);
+					rootContext.on('create', rootContext);
 				}
-				at.once = 1;
+				rootContext.once = 1;
 				return gun;
-			}
+			};
 			// Root handler for every 'in' and 'out' message. Gives the message an id and drops
 			// duplicates (dup). Acks ('@') go to the waiting ask() callback. Puts go to put() (HAM
 			// merge, which relays when done); gets go to Gun.on.get. Other messages pass to the next
 			// listener and are then relayed on 'out' (to the mesh), tagged msg.out = universe so
 			// the root does not process them twice.
-			function universe(msg){
-				// TODO: BUG! msg.out = null being set!
-				//if(!F){ var eve = this; setTimeout(function(){ universe.call(eve, msg,1) },Math.random() * 100);return; } // ADD F TO PARAMS!
-				if(!msg){ return }
-				if(msg.out === universe){ this.to.next(msg); return }
-				var eve = this, as = eve.as, at = as.at || as, gun = at.$, dup = at.dup, tmp, DBG = msg.DBG;
-				if('string' != typeof (tmp = msg['#']) || !tmp || !obj_has(msg, '#')){ tmp = msg['#'] = text_rand(9) }
-				if(dup.check(tmp)){ return } dup.track(tmp);
-				tmp = msg._; msg._ = ('function' == typeof tmp)? tmp : function(){};
-				(msg.$ && (msg.$ === (msg.$._||'').$)) || (msg.$ = gun);
-				var graph = (tmp = msg.put) && has.call(msg, 'put') && tmp;
-				if(!graph && msg['@'] && has.call(msg, '@')){ ack(msg) }
-				if(!((tmp = msg['@']) && has.call(msg, '@') && at.ask(tmp, msg))){ // is this machine listening for an ack?
-					DBG && (DBG.u = +new Date);
-					if(graph){ put(msg); return } else
-					if(msg.get && has.call(msg, 'get')){ Gun.on.get(msg, gun) }
+			function universe(msg) {
+				// TODO: BUG! msg.out is sometimes set to null.
+				if (!msg) {
+					return;
 				}
-				DBG && (DBG.uc = +new Date);
-				eve.to.next(msg);
-				DBG && (DBG.ua = +new Date);
-				if(msg.nts || msg.NTS){ return } // TODO: This shouldn't be in core, but fast way to prevent NTS spread. Delete this line after all peers have upgraded to newer versions.
-				msg.out = universe; at.on('out', msg);
-				DBG && (DBG.ue = +new Date);
+				if (msg.out === universe) {
+					this.to.next(msg);
+					return;
+				}
+				const listener = this;
+				const listenerContext = listener.as;
+				const rootContext = listenerContext.at || listenerContext;
+				const gun = rootContext.$;
+				const dup = rootContext.dup;
+				let field;
+				const debug = msg.DBG;
+				field = msg['#'];
+				if (typeof field !== 'string' || !field || !objectHas(msg, '#')) {
+					field = msg['#'] = randomText(9);
+				}
+				if (dup.check(field)) {
+					return;
+				}
+				dup.track(field);
+				field = msg._;
+				msg._ = typeof field === 'function' ? field : function () {};
+				if (!(msg.$ && msg.$ === (msg.$._ || '').$)) {
+					msg.$ = gun;
+				}
+				field = msg.put;
+				const incomingGraph = field && hasOwn.call(msg, 'put') && field;
+				if (!incomingGraph && msg['@'] && hasOwn.call(msg, '@')) {
+					ack(msg);
+				}
+				field = msg['@'];
+				if (!(field && hasOwn.call(msg, '@') && rootContext.ask(field, msg))) {
+					// Not a reply that this machine was waiting for.
+					if (debug) {
+						debug.u = Date.now();
+					}
+					if (incomingGraph) {
+						put(msg);
+						return;
+					} else if (msg.get && hasOwn.call(msg, 'get')) {
+						Gun.on.get(msg, gun);
+					}
+				}
+				if (debug) {
+					debug.uc = Date.now();
+				}
+				listener.to.next(msg);
+				if (debug) {
+					debug.ua = Date.now();
+				}
+				// TODO: Not a core concern, but a quick way to stop old NTS messages from spreading.
+				// Delete this once all peers run newer versions.
+				if (msg.nts || msg.NTS) {
+					return;
+				}
+				msg.out = universe;
+				rootContext.on('out', msg);
+				if (debug) {
+					debug.ue = Date.now();
+				}
 			}
 			// Incoming graph write. Validates each node (meta, soul, state map) and each field
 			// (numeric state, valid value), dropping bad parts and reporting an error ack. Valid fields
 			// go to ham() one at a time, 9 per turn. ctx.stun counts outstanding work; fire(ctx)
-			// completes the batch once it reaches 0.
-			function put(msg){
-				if(!msg){ return }
-				var ctx = msg._||'', root = ctx.root = ((ctx.$ = msg.$||'')._||'').root;
-				if(msg['@'] && ctx.faith && !ctx.via && !ctx.miss && obj_has(msg, '@') && obj_has(ctx, 'faith')){ // TODO: AXE may split/route based on 'put' what should we do here? Detect @ in AXE? I think we don't have to worry, as DAM will route it on @.
+			// completes the batch once it reaches 0. Large graphs continue in later turns.
+			function put(msg) {
+				let meta;
+				let firstError;
+				let error;
+				let states;
+				let node;
+				let soul;
+				let keys;
+				let startedIndex;
+				if (!msg) {
+					return;
+				}
+				const ctx = msg._ || '';
+				const root = (ctx.root = ((ctx.$ = msg.$ || '')._ || '').root);
+				if (
+					msg['@'] &&
+					ctx.faith &&
+					!ctx.via &&
+					!ctx.miss &&
+					objectHas(msg, '@') &&
+					objectHas(ctx, 'faith')
+				) {
+					// A trusted local reply was already validated: only relay it. TODO: AXE may route on 'put' instead.
 					msg.out = universe;
 					root.on('out', msg);
 					return;
 				}
-				var put = msg.put;
-				if(!Object.plain(put)){ return }
-				ctx.latch = root.hatch; ctx.match = root.hatch = [];
-				var DBG = ctx.DBG = msg.DBG, S = +new Date; CT = CT || S;
-				if(put['#'] && put['.']){ /*root && root.on('put', msg);*/ return } // TODO: BUG! This needs to call HAM instead.
-				DBG && (DBG.p = S);
+				const graphUpdate = msg.put;
+				if (!Object.plain(graphUpdate)) {
+					return;
+				}
+				ctx.latch = root.hatch;
+				ctx.match = root.hatch = [];
+				const debug = (ctx.DBG = msg.DBG);
+				const startedAt = Date.now();
+				countStartedAt = countStartedAt || startedAt;
+				// TODO: BUG! A single-field update should go through ham() instead.
+				if (graphUpdate['#'] && graphUpdate['.']) {
+					return;
+				}
+				if (debug) {
+					debug.p = startedAt;
+				}
 				ctx['#'] = msg['#'];
 				ctx.msg = msg;
 				ctx.all = 0;
 				ctx.lag = 0;
 				ctx.stun = 1;
-				var nl = Object.keys(put);//.sort(); // TODO: This is unbounded operation, large graphs will be slower. Write our own CPU scheduled sort? Or somehow do it in below? Keys itself is not O(1) either, create ES5 shim over ?weak map? or custom which is constant.
-				console.STAT && console.STAT(S, ((DBG||ctx).pk = +new Date) - S, 'put sort');
-				var ni = 0, nj, kl, soul, node, states, err, bad, tmp;
-				(function pop(o){
-					if(nj != ni){ nj = ni;
-						if(!(soul = nl[ni])){
-							console.STAT && console.STAT(S, ((DBG||ctx).pd = +new Date) - S, 'put');
-							if(bad){
+				// TODO: PERF: Object.keys is unbounded work for very large graphs.
+				const souls = Object.keys(graphUpdate);
+				if (console.STAT) {
+					console.STAT(startedAt, ((debug || ctx).pk = Date.now()) - startedAt, 'put sort');
+				}
+				let soulIndex = 0;
+				(function processNext(fieldsThisTurn) {
+					if (startedIndex != soulIndex) {
+						startedIndex = soulIndex;
+						soul = souls[soulIndex];
+						if (!soul) {
+							if (console.STAT) {
+								console.STAT(startedAt, ((debug || ctx).pd = Date.now()) - startedAt, 'put');
+							}
+							if (firstError) {
 								delete msg['##'];
-								if(!ctx.all){ msg.err = bad; }
-								root.on('in', {'@': ctx['#'], err: bad});
+								if (!ctx.all) {
+									msg.err = firstError;
+								}
+								root.on('in', { '@': ctx['#'], err: firstError });
 							}
 							fire(ctx);
 							return;
 						}
-						if(!(node = put[soul]) || !Object.plain(node)){ err = ERR+cut(soul)+"no node." } else
-						if(!(tmp = node._) || !obj_has(node, '_') || !Object.plain(tmp)){ err = ERR+cut(soul)+"no meta." } else
-						if(soul !== tmp['#'] || !obj_has(tmp, '#')){ err = ERR+cut(soul)+"soul not same." } else
-						if(!(states = tmp['>']) || !obj_has(tmp, '>') || !Object.plain(states)){ err = ERR+cut(soul)+"no state." }
-						kl = Object.keys(node||{}); // TODO: .keys( is slow
+						node = graphUpdate[soul];
+						if (!node || !Object.plain(node)) {
+							error = INVALID_GRAPH + excerpt(soul) + 'no node.';
+						} else if (!(meta = node._) || !objectHas(node, '_') || !Object.plain(meta)) {
+							error = INVALID_GRAPH + excerpt(soul) + 'no meta.';
+						} else if (soul !== meta['#'] || !objectHas(meta, '#')) {
+							error = INVALID_GRAPH + excerpt(soul) + 'soul not same.';
+						} else if (!(states = meta['>']) || !objectHas(meta, '>') || !Object.plain(states)) {
+							error = INVALID_GRAPH + excerpt(soul) + 'no state.';
+						}
+						// TODO: PERF: Object.keys is slow
+						keys = Object.keys(node || {});
 					}
-					if(err){
-						bad = bad || err; err = u;
+					if (error) {
+						firstError = firstError || error;
+						error = undefined;
 						ctx.cut = 1;
-						delete put[soul];
-						++ni; kl = null; pop(o);
+						delete graphUpdate[soul];
+						++soulIndex;
+						keys = null;
+						processNext(fieldsThisTurn);
 						return;
 					}
-					var i = 0, key; o = o || 0;
-					while(o++ < 9 && (key = kl[i++])){
-						if('_' === key){ continue }
-						var val = node[key], state = states[key];
-						if(('number' !== typeof state) || (state - state !== 0) || !has.call(states, key)){ bad = bad || (ERR+cut(key)+"on"+cut(soul)+"no state."); delete node[key]; delete states[key]; continue }
-						if(!valid(val)){ bad = bad || (ERR+cut(key)+"on"+cut(soul)+"bad "+(typeof val)+cut(val)); delete node[key]; delete states[key]; continue }
-						//ctx.all++; //ctx.ack[soul+key] = '';
-						ham(val, key, soul, state, msg);
-						++C; // courtesy count;
+					let keyIndex = 0;
+					let key;
+					fieldsThisTurn = fieldsThisTurn || 0;
+					while (fieldsThisTurn++ < 9 && (key = keys[keyIndex++])) {
+						if (key === '_') {
+							continue;
+						}
+						const value = node[key];
+						const state = states[key];
+						if (typeof state !== 'number' || state - state !== 0 || !hasOwn.call(states, key)) {
+							firstError = firstError || INVALID_GRAPH + excerpt(key) + 'on' + excerpt(soul) + 'no state.';
+							delete node[key];
+							delete states[key];
+							continue;
+						}
+						if (!isValid(value)) {
+							firstError =
+								firstError ||
+								INVALID_GRAPH + excerpt(key) + 'on' + excerpt(soul) + 'bad ' + typeof value + excerpt(value);
+							delete node[key];
+							delete states[key];
+							continue;
+						}
+						ham(value, key, soul, state, msg);
+						++recordsMerged; // only used for the "syncing 1K+ records a second" warning
 					}
-					if(i < kl.length){ kl = kl.slice(i); turn(pop); return }
-					++ni; kl = null; pop(o);
-				}());
-			} Gun.on.put = put;
-			// TODO: MARK!!! clock below, reconnect sync, SEA certify wire merge, User.auth taking multiple times, // msg put, put, say ack, hear loop...
-			// WASIS BUG! local peer not ack. .off other people: .open
-			var gen = 0;
+					if (keyIndex < keys.length) {
+						keys = keys.slice(keyIndex);
+						runInTurn(processNext);
+						return;
+					}
+					++soulIndex;
+					keys = null;
+					processNext(fieldsThisTurn);
+				})();
+			}
+			Gun.on.put = put;
+			// Counts graph changes, so that map() can tell whether anything changed since ham() checked.
+			let graphGeneration = 0;
 			// HAM conflict resolution for one field (the CRDT core):
 			//  - state in the future: defer and retry when the clock reaches it (max ~24.8 days).
 			//  - state older than ours: ignore it (and let mesh.fix push our newer value back to that peer).
 			//  - same state: ignore unless the value wins the tie-break (larger JSON.stringify string).
 			// Otherwise emit root 'put' with a single-field update {'#', '.', ':', '>'} for map() and storage.
-			function ham(val, key, soul, state, msg){
-				var ctx = msg._||'', root = ctx.root, graph = root.graph, lot, tmp;
-				var vertex = graph[soul] || no, was = state_is(vertex, key, 1), known = (u !== (tmp = vertex[key]) && has.call(vertex, key)) ? tmp : u;
-				
-				var DBG = ctx.DBG; if(tmp = console.STAT){ if(!graph[soul] || !known){ tmp.has = (tmp.has || 0) + 1 } }
+			function ham(value, key, soul, state, msg) {
+				const ctx = msg._ || '';
+				const root = ctx.root;
+				const graph = root.graph;
+				const currentNode = graph[soul] || EMPTY;
+				const currentState = getState(currentNode, key, 1);
+				let scratch = currentNode[key];
+				const currentValue = scratch !== undefined && hasOwn.call(currentNode, key) ? scratch : undefined;
 
-				var now = State(), u;
-				if(state > now){
-					ctx.lag++; // TODO: verify SEA before HAM deferral so invalid future writes aren't relayed or timer-queued.
-					setTimeout(function(){ ham(val, key, soul, state, msg) }, (tmp = state - now) > MD? MD : tmp); // Max Defer 32bit. :(
-					console.STAT && console.STAT(((DBG||ctx).Hf = +new Date), tmp, 'future');
+				const debug = ctx.DBG;
+				scratch = console.STAT;
+				if (scratch) {
+					if (!graph[soul] || !currentValue) {
+						scratch.has = (scratch.has || 0) + 1;
+					}
+				}
+
+				const now = State();
+				if (state > now) {
+					// TODO: verify SEA before HAM deferral so invalid future writes aren't relayed or timer-queued.
+					ctx.lag++;
+					// setTimeout only supports 32-bit delays.
+					setTimeout(
+						() => {
+							ham(value, key, soul, state, msg);
+						},
+						(scratch = state - now) > MAX_TIMEOUT ? MAX_TIMEOUT : scratch
+					);
+					if (console.STAT) {
+						console.STAT(((debug || ctx).Hf = Date.now()), scratch, 'future');
+					}
 					return;
 				}
-				if(state < was){ if(ctx.via && msg['@'] && ctx.via.url && root.opt.mesh && root.opt.mesh.fix){ root.opt.mesh.fix(soul, key, was, known, ctx.via, msg['@']) } return }
-				if(state === was && !(ctx.faith && obj_has(ctx, 'faith'))){ // TODO: BUG? Can this be used for cache miss as well? // Yes this was a bug, need to check cache miss for RAD tests, but should we care about the faith check now? Probably not.
-					if(val === known || L(val) <= L(known)){ /*console.log("same");*/ /*same;*/ if(!(ctx.miss && obj_has(ctx, 'miss'))){ return } } // same
+				if (state < currentState) {
+					if (ctx.via && msg['@'] && ctx.via.url && root.opt.mesh && root.opt.mesh.fix) {
+						root.opt.mesh.fix(soul, key, currentState, currentValue, ctx.via, msg['@']);
+					}
+					return;
 				}
-				ctx.stun++; // TODO: 'forget' feature in SEA tied to this, bad approach, but hacked in for now. Any changes here must update there.
-				var aid = msg['#']+ctx.all++, id = {toString: function(){ return aid }, _: ctx}; id.toJSON = id.toString; // this *trick* makes it compatible between old & new versions.
-				root.dup.track(id)['#'] = msg['#']; // fixes new OK acks for RPC like RTC.
-				DBG && (DBG.ph = DBG.ph || +new Date);
-				root.on('put', {'#': id, '@': msg['@'], put: {'#': soul, '.': key, ':': val, '>': state}, ok: msg.ok, _: ctx, g: (state === was)? -1 : gen});
+				if (state === currentState && !(ctx.faith && objectHas(ctx, 'faith'))) {
+					// Same state: only a larger value wins, except for cache misses, which must still be delivered.
+					if (value === currentValue || stringify(value) <= stringify(currentValue)) {
+						if (!(ctx.miss && objectHas(ctx, 'miss'))) {
+							return;
+						}
+					}
+				}
+				// TODO: SEA's 'forget' feature depends on this counter. Change both together.
+				ctx.stun++;
+				// An id object that turns into a string when sent, but still leads back to ctx for local acks.
+				const ackId = msg['#'] + ctx.all++;
+				const id = {
+					toString: function () {
+						return ackId;
+					},
+					_: ctx
+				};
+				id.toJSON = id.toString;
+				root.dup.track(id)['#'] = msg['#']; // so that acks for RPC-style messages (such as WebRTC) find the original message
+				if (debug) {
+					debug.ph = debug.ph || Date.now();
+				}
+				root.on('put', {
+					'#': id,
+					'@': msg['@'],
+					put: { '#': soul, '.': key, ':': value, '>': state },
+					ok: msg.ok,
+					_: ctx,
+					g: state === currentState ? -1 : graphGeneration
+				});
 			}
 			// Root 'put' listener: applies an accepted field to root.graph. If the graph changed since
 			// ham() checked it (gen counter), re-checks staleness first. Also updates the outgoing message
 			// copy, notifies the soul's chain (root.next[soul]) with 'in', then passes on to storage adapters.
-			function map(msg){
-				var DBG; if(DBG = (msg._||'').DBG){ DBG.pa = +new Date; DBG.pm = DBG.pm || +new Date}
-      	var eve = this, root = eve.as, graph = root.graph, ctx = msg._, put = msg.put, soul = put['#'], key = put['.'], val = put[':'], state = put['>'], id = msg['#'], tmp;
-      	if(msg.g !== gen && stale(ctx, graph, soul, key, val, state)){ return fire(ctx) }
-      	if((tmp = bag(ctx, soul)) && (tmp[key] !== val || !tmp._ || !tmp._['>'] || tmp._['>'][key] !== state || !has.call(tmp, key))){ state_ify(tmp, key, state, val, soul) } // necessary! or else out messages do not get SEA transforms.
-      	//var bytes = ((graph[soul]||'')[key]||'').length||1;
-				graph[soul] = state_ify(graph[soul], key, state, val, soul);
-				++gen;
-				if(tmp = (root.next||no)[soul]){
-					//tmp.bytes = (tmp.bytes||0) + ((val||'').length||1) - bytes;
-					//if(tmp.bytes > 2**13){ Gun.log.once('byte-limit', "Note: In the future, GUN peers will enforce a ~4KB query limit. Please see https://gun.eco/docs/Page") }
-					tmp.on('in', msg)
+			function map(msg) {
+				const debug = (msg._ || '').DBG;
+				if (debug) {
+					debug.pa = Date.now();
+					debug.pm = debug.pm || Date.now();
+				}
+				const listener = this;
+				const root = listener.as;
+				const graph = root.graph;
+				const ctx = msg._;
+				const put = msg.put;
+				const soul = put['#'];
+				const key = put['.'];
+				const value = put[':'];
+				const state = put['>'];
+				if (msg.g !== graphGeneration && dropIfStale(ctx, graph, soul, key, value, state)) {
+					return fire(ctx);
+				}
+				// Needed so that outgoing messages contain SEA's transformed values.
+				let target = nodeInMessage(ctx, soul);
+				if (
+					target &&
+					(target[key] !== value ||
+						!target._ ||
+						!target._['>'] ||
+						target._['>'][key] !== state ||
+						!hasOwn.call(target, key))
+				) {
+					setState(target, key, state, value, soul);
+				}
+				graph[soul] = setState(graph[soul], key, state, value, soul);
+				++graphGeneration;
+				target = (root.next || EMPTY)[soul];
+				if (target) {
+					target.on('in', msg);
 				}
 				fire(ctx);
-				eve.to.next(msg);
+				listener.to.next(msg);
 			}
 			// Called as each unit of put work finishes; acts only when ctx.stun reaches 0 (or on error).
 			// Then runs the batch-end "hatch" callbacks queued by readers and relays the
 			// original put on 'out' to peers, unless it errored or nothing new was accepted.
-			function fire(ctx, msg){ var root;
-				if(ctx.stop){ return }
-				if(!ctx.err && 0 < --ctx.stun){ return } // TODO: 'forget' feature in SEA tied to this, bad approach, but hacked in for now. Any changes here must update there.
+			function fire(ctx, msg) {
+				if (ctx.stop) {
+					return;
+				}
+				// TODO: SEA's 'forget' feature depends on this counter. Change both together.
+				if (!ctx.err && --ctx.stun > 0) {
+					return;
+				}
 				ctx.stop = 1;
-				if(!(root = ctx.root)){ return }
-				var tmp = ctx.match; tmp.end = 1;
-				if(tmp === root.hatch){ if(!(tmp = ctx.latch) || tmp.end){ delete root.hatch } else { root.hatch = tmp } }
-				ctx.hatch && ctx.hatch(); // TODO: rename/rework how put & this interact.
-				setTimeout.each(ctx.match, function(cb){cb && cb()}); 
-				if(!(msg = ctx.msg) || ctx.err || msg.err){ return }
-				if((!ctx.all && !ctx.lag) || (ctx.cut && msg.put && Object.empty(msg.put))){ return }
+				const root = ctx.root;
+				if (!root) {
+					return;
+				}
+				const batch = ctx.match;
+				batch.end = 1;
+				if (batch === root.hatch) {
+					const previousBatch = ctx.latch;
+					if (!previousBatch || previousBatch.end) {
+						delete root.hatch;
+					} else {
+						root.hatch = previousBatch;
+					}
+				}
+				if (ctx.hatch) {
+					ctx.hatch();
+				} // TODO: rework how this and put interact.
+				setTimeout.each(ctx.match, (callback) => {
+					if (callback) {
+						callback();
+					}
+				});
+				msg = ctx.msg;
+				if (!msg || ctx.err || msg.err) {
+					return;
+				}
+				if ((!ctx.all && !ctx.lag) || (ctx.cut && msg.put && Object.empty(msg.put))) {
+					return;
+				}
 				msg.out = universe;
 				ctx.root.on('out', msg);
 
-				CF(); // courtesy check;
+				warnIfFlooded();
 			}
-			// Collects acks for the per-field ids that ham() created. back(ctx) sends a single combined
+			// Collects acks for the per-field ids that ham() created. sendCombinedAck(ctx) sends one
 			// ack ('@' = original put id) once all fields are acked and no work is pending.
-			function ack(msg){ // aggregate ACKs.
-				var tmp, id = ((tmp = msg['@']) && has.call(msg, '@') && tmp) || '', ctx, ok;
-				if(!(ctx = id._)){
-					if('string' != typeof id){ return }
-					var dup = (dup = msg.$) && (dup = dup._) && (dup = dup.root) && (dup = dup.dup);
-					if(!(dup = dup.check(id))){ return }
-					msg['@'] = dup['#'] || msg['@']; // This doesn't do anything anymore, backtrack it to something else?
+			function ack(msg) {
+				const ackedId = msg['@'];
+				const id = (ackedId && hasOwn.call(msg, '@') && ackedId) || '';
+				const ctx = id._;
+				if (!ctx) {
+					if (typeof id !== 'string') {
+						return;
+					}
+					let tracked = msg.$;
+					tracked = tracked && (tracked = tracked._) && (tracked = tracked.root) && (tracked = tracked.dup);
+					tracked = tracked.check(id);
+					if (!tracked) {
+						return;
+					}
+					// TODO: This no longer has any effect here. Remove?
+					msg['@'] = tracked['#'] || msg['@'];
 					return;
 				}
-				ctx.acks = (ctx.acks||0) + 1;
-				if(ctx.err = msg.err){
+				ctx.acks = (ctx.acks || 0) + 1;
+				if ((ctx.err = msg.err)) {
 					msg['@'] = ctx['#'];
-					fire(ctx); // TODO: BUG? How it skips/stops propagation of msg if any 1 item is error, this would assume a whole batch/resync has same malicious intent.
+					// TODO: BUG? One failing field stops the whole batch, as if all of it was malicious.
+					fire(ctx);
 				}
 				ctx.ok = msg.ok || ctx.ok;
-				if(!ctx.stop && !ctx.crack){ ctx.crack = ctx.match && ctx.match.push(function(){back(ctx)}) } // handle synchronous acks. NOTE: If a storage peer ACKs synchronously then the PUT loop has not even counted up how many items need to be processed, so ctx.STOP flags this and adds only 1 callback to the end of the PUT loop.
-				back(ctx);
+				// Storage may ack synchronously, before the put loop has counted its fields. In that case
+				// check again once, at the end of the loop.
+				if (!ctx.stop && !ctx.crack) {
+					ctx.crack =
+						ctx.match &&
+						ctx.match.push(() => {
+							sendCombinedAck(ctx);
+						});
+				}
+				sendCombinedAck(ctx);
 			}
-			function back(ctx){
-				if(!ctx || !ctx.root){ return }
-				if(ctx.stun || ctx.acks !== ctx.all){ return }
-				ctx.root.on('in', {'@': ctx['#'], err: ctx.err, ok: ctx.err? u : ctx.ok || {'':1}});
+			function sendCombinedAck(ctx) {
+				if (!ctx || !ctx.root) {
+					return;
+				}
+				if (ctx.stun || ctx.acks !== ctx.all) {
+					return;
+				}
+				ctx.root.on('in', { '@': ctx['#'], err: ctx.err, ok: ctx.err ? undefined : ctx.ok || { '': 1 } });
 			}
 
-			function bag(ctx, soul){ var tmp;
-				return (tmp = ctx.msg) && has.call(ctx, 'msg') && (tmp = tmp.put) && has.call(tmp, soul) && tmp[soul];
+			// The node with this soul in the message being processed, if any.
+			function nodeInMessage(ctx, soul) {
+				let source = ctx.msg;
+				return (
+					source &&
+					hasOwn.call(ctx, 'msg') &&
+					(source = source.put) &&
+					hasOwn.call(source, soul) &&
+					source[soul]
+				);
 			}
-			function strip(ctx, soul, key){
-				var lot = bag(ctx, soul);
-				if(!lot){ return } delete lot[key];
-				if(lot._ && lot._['>']){ delete lot._['>'][key] }
-				if(Object.keys(lot).length <= 1){ ctx.cut = 1; delete ctx.msg.put[soul] }
+			// Drop a rejected field from the message, so that it is not relayed.
+			function removeField(ctx, soul, key) {
+				const node = nodeInMessage(ctx, soul);
+				if (!node) {
+					return;
+				}
+				delete node[key];
+				if (node._ && node._['>']) {
+					delete node._['>'][key];
+				}
+				if (Object.keys(node).length <= 1) {
+					ctx.cut = 1;
+					delete ctx.msg.put[soul];
+				}
 			}
-			function stale(ctx, graph, soul, key, val, state){
-				var vertex = graph[soul] || no, was = state_is(vertex, key, 1), tmp;
-				var known = (u !== (tmp = vertex[key]) && has.call(vertex, key)) ? tmp : u;
-				if(state < was || (state === was && !(ctx.faith && obj_has(ctx, 'faith')) && (val === known || L(val) <= L(known)) && !(ctx.miss && obj_has(ctx, 'miss')))){
-					strip(ctx, soul, key);
+			// Same rules as ham(). Removes the field from the message and returns true if it lost.
+			function dropIfStale(ctx, graph, soul, key, value, state) {
+				const currentNode = graph[soul] || EMPTY;
+				const currentState = getState(currentNode, key, 1);
+				const storedValue = currentNode[key];
+				const currentValue =
+					storedValue !== undefined && hasOwn.call(currentNode, key) ? storedValue : undefined;
+				if (
+					state < currentState ||
+					(state === currentState &&
+						!(ctx.faith && objectHas(ctx, 'faith')) &&
+						(value === currentValue || stringify(value) <= stringify(currentValue)) &&
+						!(ctx.miss && objectHas(ctx, 'miss')))
+				) {
+					removeField(ctx, soul, key);
 					return true;
 				}
 			}
 
-			var ERR = "Error: Invalid graph!";
-			var cut = function(s){ return " '"+(''+s).slice(0,9)+"...' " }
-			var L = JSON.stringify, MD = 2147483647, State = Gun.state;
-			var C = 0, CT, CF = function(){if(C>999 && (C/-(CT - (CT = +new Date))>1)){Gun.window && console.log("Warning: You're syncing 1K+ records a second, faster than DOM can update - consider limiting query.");CF=function(){C=0}}};
+			INVALID_GRAPH = 'Error: Invalid graph!';
+			excerpt = function (value) {
+				return " '" + ('' + value).slice(0, 9) + "...' ";
+			};
+			stringify = JSON.stringify;
+			MAX_TIMEOUT = 2147483647;
+			State = Gun.state;
+			recordsMerged = 0;
+			// Warn once when records come in faster than 1000 a second in a browser, then only reset the counter.
+			warnIfFlooded = function () {
+				if (recordsMerged > 999 && recordsMerged / -(countStartedAt - (countStartedAt = Date.now())) > 1) {
+					if (Gun.window) {
+						console.log(
+							"Warning: You're syncing 1K+ records a second, faster than DOM can update - consider limiting query."
+						);
+					}
+					warnIfFlooded = function () {
+						recordsMerged = 0;
+					};
+				}
+			};
+		})();
 
-		}());
-
-		;(function(){
+		(function () {
 			// Answer a GET from the in-memory graph. If the node (or requested field) is in memory,
 			// reply via ack(). In every case also emit root 'get' so storage adapters and peers can
 			// respond, because what is in memory may only be a local, unmerged copy.
-			Gun.on.get = function(msg, gun){
-				var root = gun._, get = msg.get;
-				if(!Object.plain(get)){ return }
-				var soul = get['#'], has = get['.'];
-				if('string' != typeof soul){ return root.on('get', msg) }
-				var node = root.graph[soul], next = root.next || (root.next = Object.create(null)), at = next[soul];
-
-				// TODO: Azarattum bug, what is in graph is not same as what is in next. Fix!
-
-				// queue concurrent GETs?
-				// TODO: consider tagging original message into dup for DAM.
-				// TODO: ^ above? In chat app, 12 messages resulted in same peer asking for `#user.pub` 12 times. (same with #user GET too, yipes!) // DAM note: This also resulted in 12 replies from 1 peer which all had same ##hash but none of them deduped because each get was different.
-				// TODO: Moving quick hacks fixing these things to axe for now.
-				// TODO: a lot of GET #foo then GET #foo."" happening, why?
-				// TODO: DAM's ## hash check, on same get ACK, producing multiple replies still, maybe JSON vs YSON?
-				// TMP note for now: viMZq1slG was chat LEX query #.
-				/*if(gun !== (tmp = msg.$) && (tmp = (tmp||'')._)){
-					if(tmp.Q){ tmp.Q[msg['#']] = ''; return } // chain does not need to ask for it again.
-					tmp.Q = {};
-				}*/
-				/*if(u === has){
-					if(at.Q){
-						//at.Q[msg['#']] = '';
-						//return;
-					}
-					at.Q = {};
-				}*/
-				var ctx = msg._||{}, DBG = ctx.DBG = msg.DBG;
-				DBG && (DBG.g = +new Date);
-				//console.log("GET:", get, node, has, at);
-				//if(!node && !at){ return root.on('get', msg) }
-				//if(has && node){ // replace 2 below lines to continue dev?
-				if(!node){ return root.on('get', msg) }
-				var own;
-				if(has){
-					own = 'string' == typeof has && u !== node[has] && obj_has(node, has);
-					if(!own){
-						if('string' != typeof has || !((at||no).next||no)[has]){ root.on('get', msg); return }
-					}
-					node = state_ify({}, has, own ? state_is(node, has) : u, own ? node[has] : u, soul);
-					// If we have a key in-memory, do we really need to fetch?
-					// Maybe... in case the in-memory key we have is a local write
-					// we still need to trigger a pull/merge from peers.
+			Gun.on.get = function (msg, gun) {
+				const root = gun._;
+				const query = msg.get;
+				if (!Object.plain(query)) {
+					return;
 				}
-				//Gun.window? Gun.obj.copy(node) : node; // HNPERF: If !browser bump Performance? Is this too dangerous to reference root graph? Copy / shallow copy too expensive for big nodes. Gun.obj.to(node); // 1 layer deep copy // Gun.obj.copy(node); // too slow on big nodes
-				node && ack(msg, node, !has || own);
-				root.on('get', msg); // send GET to storage adapters.
-			}
+				const soul = query['#'];
+				const key = query['.'];
+				if (typeof soul !== 'string') {
+					return root.on('get', msg);
+				}
+				let node = root.graph[soul];
+				const next = root.next || (root.next = Object.create(null));
+				const soulContext = next[soul];
+
+				// TODO: BUG (reported by Azarattum): the graph and root.next can disagree.
+
+				// TODO: Queue concurrent GETs for the same data? One peer has been seen asking 12 times for the
+				// same soul and getting 12 replies with the same hash, not deduplicated because each GET had
+				// its own id. AXE currently works around some of this.
+				const ctx = msg._ || {};
+				const debug = (ctx.DBG = msg.DBG);
+				if (debug) {
+					debug.g = Date.now();
+				}
+				if (!node) {
+					return root.on('get', msg);
+				}
+				let hasField;
+				if (key) {
+					hasField = typeof key === 'string' && node[key] !== undefined && objectHas(node, key);
+					if (!hasField) {
+						if (typeof key !== 'string' || !((soulContext || EMPTY).next || EMPTY)[key]) {
+							root.on('get', msg);
+							return;
+						}
+					}
+					node = setState(
+						{},
+						key,
+						hasField ? getState(node, key) : undefined,
+						hasField ? node[key] : undefined,
+						soul
+					);
+					// Even with the field in memory a request must go out, because the local copy may be a
+					// local write that still has to be merged with the peers' data.
+				}
+				if (node) {
+					ack(msg, node, !key || hasField);
+				}
+				root.on('get', msg);
+			};
 			// Stream a node back as 'in' replies to a GET, 9 fields per turn. '%' marks that more
 			// chunks follow. Replies from RAM carry a `faith` flag so they can skip re-validation.
 			// Gun.on.get.ack is the public form used by storage adapters (e.g. localStorage below).
-			function ack(msg, node, ram){
-				var S = +new Date, ctx = msg._||{}, DBG = ctx.DBG = msg.DBG;
-				var to = msg['#'], id = text_rand(9), keys = Object.keys(node||'').sort(), soul = ((node||'')._||'')['#'], kl = keys.length, j = 0, root = msg.$._.root, F = ram || (node === root.graph[soul]);
-				console.STAT && console.STAT(S, ((DBG||ctx).gk = +new Date) - S, 'got keys');
-				// PERF: Consider commenting this out to force disk-only reads for perf testing? // TODO: .keys( is slow
-				node && (function go(){
-					S = +new Date;
-					var i = 0, k, put = {}, tmp;
-					while(i < 9 && (k = keys[i++])){
-						state_ify(put, k, state_is(node, k), node[k], soul);
-					}
-					(tmp = (i < keys.length) ? (keys = keys.slice(i)).length : 0);
-					(i = Object.create(null))[soul] = put; put = i;
-					var faith; if(F){ faith = function(){}; faith.ram = faith.faith = true; } // HNPERF: We're testing performance improvement by skipping going through security again, but this should be audited.
-					console.STAT && console.STAT(S, -(S - (S = +new Date)), 'got copied some');
-					DBG && (DBG.ga = +new Date);
-					root.on('in', {'@': to, '#': id, put: put, '%': (tmp? (id = text_rand(9)) : u), $: root.$, _: faith, DBG: DBG});
-					console.STAT && console.STAT(S, +new Date - S, 'got in');
-					if(!tmp){ return }
-					setTimeout.turn(go);
-				}());
-				if(!node){ root.on('in', {'@': msg['#']}) } // TODO: I don't think I like this, the default lS adapter uses this but "not found" is a sensitive issue, so should probably be handled more carefully/individually.
-			} Gun.on.get.ack = function(msg, node){ return ack(msg, node) };
-		}());
+			function ack(msg, node, fromMemory) {
+				let startedAt = Date.now();
+				const ctx = msg._ || {};
+				const debug = (ctx.DBG = msg.DBG);
+				const requestId = msg['#'];
+				let replyId = randomText(9);
+				let keys = Object.keys(node || '').sort();
+				const soul = ((node || '')._ || '')['#'];
+				const root = msg.$._.root;
+				const isTrusted = fromMemory || node === root.graph[soul];
+				if (console.STAT) {
+					console.STAT(startedAt, ((debug || ctx).gk = Date.now()) - startedAt, 'got keys');
+				}
+				// TODO: PERF: Object.keys is slow
+				if (node) {
+					(function sendChunk() {
+						startedAt = Date.now();
+						let chunk = 0;
+						let key;
+						let fields = {};
+						while (chunk < 9 && (key = keys[chunk++])) {
+							setState(fields, key, getState(node, key), node[key], soul);
+						}
+						const keysLeft = chunk < keys.length ? (keys = keys.slice(chunk)).length : 0;
+						chunk = Object.create(null);
+						chunk[soul] = fields;
+						fields = chunk;
+						// PERF: data from RAM skips the security checks. This should be audited.
+						let faith;
+						if (isTrusted) {
+							faith = function () {};
+							faith.ram = faith.faith = true;
+						}
+						if (console.STAT) {
+							console.STAT(startedAt, -(startedAt - (startedAt = Date.now())), 'got copied some');
+						}
+						if (debug) {
+							debug.ga = Date.now();
+						}
+						root.on('in', {
+							'@': requestId,
+							'#': replyId,
+							put: fields,
+							'%': keysLeft ? (replyId = randomText(9)) : undefined,
+							$: root.$,
+							_: faith,
+							DBG: debug
+						});
+						if (console.STAT) {
+							console.STAT(startedAt, Date.now() - startedAt, 'got in');
+						}
+						if (!keysLeft) {
+							return;
+						}
+						setTimeout.turn(sendChunk);
+					})();
+				}
+				// TODO: "Not found" is a sensitive answer; storage adapters should handle it individually.
+				if (!node) {
+					root.on('in', { '@': msg['#'] });
+				}
+			}
+			Gun.on.get.ack = function (msg, node) {
+				return ack(msg, node);
+			};
+		})();
 
-		;(function(){
+		(function () {
 			// Merge options into root.opt. A string or array of peer URLs becomes the opt.peers map
 			// keyed by URL. Fires the global Gun.on('opt') hook, where plugins (websocket, server, ...)
 			// attach themselves, and sets a default opt.uuid soul generator.
-			Gun.chain.opt = function(opt){
+			Gun.chain.opt = function (opt) {
 				opt = opt || {};
-				var gun = this, at = gun._, tmp = opt.peers || opt;
-				if(!Object.plain(opt)){ opt = {} }
-				if(!Object.plain(at.opt)){ at.opt = opt }
-				if('string' == typeof tmp){ tmp = [tmp] }
-				if(!Object.plain(at.opt.peers)){ at.opt.peers = Object.create(null) }
-				if(tmp instanceof Array){
-					opt.peers = Object.create(null);
-					tmp.forEach(function(url){ if(!url){ return }
-						var p = {}; p.id = p.url = url;
-						opt.peers[url] = at.opt.peers[url] = at.opt.peers[url] || p;
-						if(at.opt.mesh && at.opt.mesh.fix && at.opt.mesh.fix.up){ at.opt.mesh.fix.up() }
-					})
+				const gun = this;
+				const context = gun._;
+				let peers = opt.peers || opt;
+				if (!Object.plain(opt)) {
+					opt = {};
 				}
-				obj_each(opt, function each(k){ var v = this[k];
-					if((this && this.hasOwnProperty(k)) || 'string' == typeof v || Object.empty(v)){ this[k] = v; return }
-					if(v && v.constructor !== Object && !(v instanceof Array)){ return }
-					obj_each(v, each);
+				if (!Object.plain(context.opt)) {
+					context.opt = opt;
+				}
+				if (typeof peers === 'string') {
+					peers = [peers];
+				}
+				if (!Object.plain(context.opt.peers)) {
+					context.opt.peers = Object.create(null);
+				}
+				if (peers instanceof Array) {
+					opt.peers = Object.create(null);
+					peers.forEach((url) => {
+						if (!url) {
+							return;
+						}
+						const peer = {};
+						peer.id = peer.url = url;
+						opt.peers[url] = context.opt.peers[url] = context.opt.peers[url] || peer;
+						if (context.opt.mesh && context.opt.mesh.fix && context.opt.mesh.fix.up) {
+							context.opt.mesh.fix.up();
+						}
+					});
+				}
+				// Drop non-plain option values (class instances) from nested options.
+				eachKey(opt, function each(key) {
+					const value = this[key];
+					if ((this && this.hasOwnProperty(key)) || typeof value === 'string' || Object.empty(value)) {
+						this[key] = value;
+						return;
+					}
+					if (value && value.constructor !== Object && !(value instanceof Array)) {
+						return;
+					}
+					eachKey(value, each);
 				});
-				at.opt.from = opt;
-				Gun.on('opt', at);
-				at.opt.uuid = at.opt.uuid || function uuid(l){ return Gun.state().toString(36).replace('.','') + String.random(l||12) }
+				context.opt.from = opt;
+				Gun.on('opt', context);
+				context.opt.uuid =
+					context.opt.uuid ||
+					function uuid(length) {
+						return Gun.state().toString(36).replace('.', '') + String.random(length || 12);
+					};
 				return gun;
+			};
+		})();
+
+		eachKey = function (object, visit) {
+			Object.keys(object).forEach(visit, object);
+		};
+		hasOwn = Object.prototype.hasOwnProperty;
+		objectHas = Object.has;
+		randomText = String.random;
+		runInTurn = setTimeout.turn;
+		isValid = Gun.valid;
+		getState = Gun.state.is;
+		setState = Gun.state.ify;
+		EMPTY = Object.create(null);
+
+		// Gun.log(...): console.log unless Gun.log.off is set; returns the message text.
+		// Gun.log.once(topic, message): log a message only the first time.
+		Gun.log = function () {
+			if (!Gun.log.off) {
+				logger.log.apply(logger, arguments);
 			}
-		}());
+			return [].slice.call(arguments).join(' ');
+		};
+		Gun.log.once = function (topic, message, counts) {
+			counts = Gun.log.once;
+			counts[topic] = counts[topic] || 0;
+			return counts[topic]++ || Gun.log(message);
+		};
 
-		var obj_each = function(o,f){ Object.keys(o).forEach(f,o) }, has = Object.prototype.hasOwnProperty, obj_has = Object.has, text_rand = String.random, turn = setTimeout.turn, valid = Gun.valid, state_is = Gun.state.is, state_ify = Gun.state.ify, u, no = Object.create(null), C;
-
-		Gun.log = function(){ return (!Gun.log.off && C.log.apply(C, arguments)), [].slice.call(arguments).join(' ') };
-		Gun.log.once = function(w,s,o){ return (o = Gun.log.once)[w] = o[w] || 0, o[w]++ || Gun.log(s) };
-
-		if(typeof window !== "undefined"){ (window.GUN = window.Gun = Gun).window = window }
-		try{ if(typeof MODULE !== "undefined"){ MODULE.exports = Gun } }catch(e){}
+		if (typeof window !== 'undefined') {
+			(window.GUN = window.Gun = Gun).window = window;
+		}
+		try {
+			if (typeof moduleRef !== 'undefined') {
+				moduleRef.exports = Gun;
+			}
+		} catch (e) {}
 		module.exports = Gun;
-		
-		(Gun.window||{}).console = (Gun.window||{}).console || {log: function(){}};
-		(C = console).only = function(i, s){ return (C.only.i && i === C.only.i && C.only.i++) && (C.log.apply(C, arguments) || s) };
 
-		;"Please do not remove welcome log unless you are paying for a monthly sponsorship, thanks!";
-		Gun.log.once("welcome", "Hello wonderful person! :) Thanks for using GUN, please ask for help on http://chat.gun.eco if anything takes you longer than 5min to figure out!");
+		(Gun.window || {}).console = (Gun.window || {}).console || { log: function () {} };
+		logger = console;
+		// Debug helper: logs only while console.only.i equals `level`, which then goes up by one.
+		logger.only = function (level, result) {
+			return (
+				logger.only.i &&
+				level === logger.only.i &&
+				logger.only.i++ &&
+				(logger.log.apply(logger, arguments) || result)
+			);
+		};
+
+		('Please do not remove welcome log unless you are paying for a monthly sponsorship, thanks!');
+		Gun.log.once(
+			'welcome',
+			'Hello wonderful person! :) Thanks for using GUN, please ask for help on http://chat.gun.eco if anything takes you longer than 5min to figure out!'
+		);
 	})(USE, './root');
 
 	// ============================================================
 	// SECTION: back — chain navigation toward the root
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root');
+	USE((module) => {
+		let EMPTY;
+		const Gun = USE('./root');
 		// back() / back(1): parent chain. back(-1) or back(Infinity): root. back(n): n levels up.
 		// back('a.b') or back([...]): walk up and return the first context with that property path.
 		// back(fn): walk up calling fn(ctx) until it returns something other than undefined.
-		Gun.chain.back = function(n, opt){ var tmp;
-			n = n || 1;
-			if(-1 === n || Infinity === n){
+		Gun.chain.back = function (target, option) {
+			let current;
+			target = target || 1;
+			if (target === -1 || Infinity === target) {
 				return this._.root.$;
-			} else
-			if(1 === n){
+			} else if (target === 1) {
 				return (this._.back || this._).$;
 			}
-			var gun = this, at = gun._;
-			if(typeof n === 'string'){
-				n = n.split('.');
+			const gun = this;
+			const context = gun._;
+			if (typeof target === 'string') {
+				target = target.split('.');
 			}
-			if(n instanceof Array){
-				var i = 0, l = n.length, tmp = at;
-				for(i; i < l; i++){
-					tmp = (tmp||no)[n[i]];
+			if (target instanceof Array) {
+				let index = 0;
+				const pathLength = target.length;
+				current = context;
+				for (index; index < pathLength; index++) {
+					current = (current || EMPTY)[target[index]];
 				}
-				if(u !== tmp){
-					return opt? gun : tmp;
-				} else
-				if((tmp = at.back)){
-					return tmp.$.back(n, opt);
+				if (current !== undefined) {
+					return option ? gun : current;
+				} else if ((current = context.back)) {
+					return current.$.back(target, option);
 				}
 				return;
 			}
-			if('function' == typeof n){
-				var yes, tmp = {back: at};
-				while((tmp = tmp.back)
-				&& u === (yes = n(tmp, opt))){}
-				return yes;
+			if (typeof target === 'function') {
+				let result;
+				current = { back: context };
+				while ((current = current.back) && (result = target(current, option)) === undefined) {}
+				return result;
 			}
-			if('number' == typeof n){
-				return (at.back || at).$.back(n - 1);
+			if (typeof target === 'number') {
+				return (context.back || context).$.back(target - 1);
 			}
 			return this;
-		}
-		var no = Object.create(null), u;
+		};
+		EMPTY = Object.create(null);
 	})(USE, './back');
 
 	// ============================================================
 	// SECTION: chain — chain contexts and their core 'in'/'out' handlers (linking, caching, unlinking)
 	// ============================================================
-	;USE(function(module){
+	USE((module) => {
+		let setState;
+		let isValid;
+		let EMPTY;
+		let getState;
+		let objectHas;
+		let randomText;
 		// WARNING: GUN is very simple, but the JavaScript chaining API around GUN
 		// is complicated and was extremely hard to build. If you port GUN to another
 		// language, consider implementing an easier API to build.
-		var Gun = USE('./root');
+		const Gun = USE('./root');
 		// Create a child chain context (id, root, back = parent) whose
 		// 'in'/'out' events go through Gun.on.in and Gun.on.out.
-		Gun.chain.chain = function(sub){
-			var gun = this, at = gun._, chain = new (sub || gun).constructor(gun), cat = chain._, root;
-			cat.root = root = at.root;
-			cat.id = ++root.once;
-			cat.back = gun._;
-			cat.on = Gun.on;
-			cat.on('in', Gun.on.in, cat); // For 'in' if I add my own listeners to each then I MUST do it before in gets called. If I listen globally for all incoming data instead though, regardless of individual listeners, I can transform the data there and then as well.
-			cat.on('out', Gun.on.out, cat); // However for output, there isn't really the global option. I must listen by adding my own listener individually BEFORE this one is ever called.
+		Gun.chain.chain = function (parentChain) {
+			const gun = this;
+			const parentContext = gun._;
+			const chain = new (parentChain || gun).constructor(gun);
+			const context = chain._;
+			let root;
+			context.root = root = parentContext.root;
+			context.id = ++root.once;
+			context.back = gun._;
+			context.on = Gun.on;
+			// 'in' listeners meant to see data first must be added before this one. To transform all
+			// incoming data, listen on the root instead.
+			context.on('in', Gun.on.in, context);
+			// 'out' has no such global hook: add a listener on the chain before this one is called.
+			context.on('out', Gun.on.out, context);
 			return chain;
-		}
+		};
 
 		// Chain 'out' handler. Turns a GET at this chain's position into a soul/key lookup:
 		// answer from the cache when possible, else send it up the chain (to the root, which
 		// registers ack() via root.ask). Sets 'ask' flags so that link() knows what child chains
 		// are waiting for once a link resolves.
-		function output(msg){
-			var put, get, at = this.as, back = at.back, root = at.root, tmp;
-			if(!msg.$){ msg.$ = at.$ }
+		function output(msg) {
+			let query;
+			const context = this.as;
+			const parentContext = context.back;
+			const root = context.root;
+			if (!msg.$) {
+				msg.$ = context.$;
+			}
 			this.to.next(msg);
-			if(at.err){ at.on('in', {put: at.put = u, $: at.$}); return }
-			if(get = msg.get){
-				/*if(u !== at.put){
-					at.on('in', at);
-					return;
-				}*/
-				if(root.pass){ root.pass[at.id] = at; } // will this make for buggy behavior elsewhere?
-				if(at.lex){
-					tmp = Object.assign(Object.create(null), msg.get, at.lex);
-					get = msg.get = tmp;
+			if (context.err) {
+				context.on('in', { put: (context.put = undefined), $: context.$ });
+				return;
+			}
+			query = msg.get;
+			if (query) {
+				// TODO: could this cause bugs elsewhere?
+				if (root.pass) {
+					root.pass[context.id] = context;
 				}
-				if(get['#'] || at.soul){
-					get['#'] = get['#'] || at.soul;
-					//root.graph[get['#']] = root.graph[get['#']] || {_:{'#':get['#'],'>':{}}};
-					msg['#'] || (msg['#'] = text_rand(9)); // A3120 ?
-					back = (root.$.get(get['#'])._);
-					if(!(get = get['.'])){ // soul
-						tmp = (tmp = back.ask) && (tmp = tmp['']) && obj_has(back.ask, '') && tmp; // check if we have already asked for the full node
-						(back.ask || (back.ask = Object.create(null)))[''] = back; // add a flag that we are now.
-						if(u !== back.put){ // if we already have data,
-							back.on('in', back); // send what is cached down the chain
-							if(tmp){ return } // and don't ask for it again.
-						}
-						msg.$ = back.$;
-					} else
-					if(obj_has(back.put, get)){ // TODO: support #LEX !
-						tmp = (tmp = back.ask) && (tmp = tmp[get]) && obj_has(back.ask, get) && tmp;
-						(back.ask || (back.ask = Object.create(null)))[get] = back.$.get(get)._;
-						back.on('in', {get: get, put: {'#': back.soul, '.': get, ':': back.put[get], '>': state_is(root.graph[back.soul], get)}});
-						if(tmp){ return }
+				if (context.lex) {
+					const lexQuery = Object.assign(Object.create(null), msg.get, context.lex);
+					query = msg.get = lexQuery;
+				}
+				if (query['#'] || context.soul) {
+					query['#'] = query['#'] || context.soul;
+					if (!msg['#']) {
+						msg['#'] = randomText(9);
 					}
-						/*put = (back.$.get(get)._);
-						if(!(tmp = put.ack)){ put.ack = -1 }
-						back.on('in', {
-							$: back.$,
-							put: Gun.state.ify({}, get, Gun.state(back.put, get), back.put[get]),
-							get: back.get
+					const soulContext = root.$.get(query['#'])._;
+					query = query['.'];
+					if (!query) {
+						// the whole node
+						// Was the full node already asked for? Either way, mark it as asked.
+						let alreadyAsked = soulContext.ask;
+						alreadyAsked =
+							alreadyAsked &&
+							(alreadyAsked = alreadyAsked['']) &&
+							objectHas(soulContext.ask, '') &&
+							alreadyAsked;
+						(soulContext.ask || (soulContext.ask = Object.create(null)))[''] = soulContext;
+						if (soulContext.put !== undefined) {
+							// Send cached data down the chain, and do not ask for it twice.
+							soulContext.on('in', soulContext);
+							if (alreadyAsked) {
+								return;
+							}
+						}
+						msg.$ = soulContext.$;
+					} else if (objectHas(soulContext.put, query)) {
+						// One field that is cached. TODO: support LEX here
+						let alreadyAsked = soulContext.ask;
+						alreadyAsked =
+							alreadyAsked &&
+							(alreadyAsked = alreadyAsked[query]) &&
+							objectHas(soulContext.ask, query) &&
+							alreadyAsked;
+						(soulContext.ask || (soulContext.ask = Object.create(null)))[query] = soulContext.$.get(query)._;
+						soulContext.on('in', {
+							get: query,
+							put: {
+								'#': soulContext.soul,
+								'.': query,
+								':': soulContext.put[query],
+								'>': getState(root.graph[soulContext.soul], query)
+							}
 						});
-						if(tmp){ return }
-					} else
-					if('string' != typeof get){
-						var put = {}, meta = (back.put||{})._;
-						Gun.obj.map(back.put, function(v,k){
-							if(!Gun.text.match(k, get)){ return }
-							put[k] = v;
-						})
-						if(!Gun.obj.empty(put)){
-							put._ = meta;
-							back.on('in', {$: back.$, put: put, get: back.get})
-						}
-						if(tmp = at.lex){
-							tmp = (tmp._) || (tmp._ = function(){});
-							if(back.ack < tmp.ask){ tmp.ask = back.ack }
-							if(tmp.ask){ return }
-							tmp.ask = 1;
+						if (alreadyAsked) {
+							return;
 						}
 					}
-					*/
-					root.ask(ack, msg); // A3120 ?
+					root.ask(ack, msg);
 					return root.on('in', msg);
 				}
-				//if(root.now){ root.now[at.id] = root.now[at.id] || true; at.pass = {} }
-				if(get['.']){
-					if(at.get){
-						msg = {get: {'.': at.get}, $: at.$};
-						(back.ask || (back.ask = Object.create(null)))[at.get] = msg.$._; // TODO: PERFORMANCE? More elegant way?
-						return back.on('out', msg);
+				if (query['.']) {
+					if (context.get) {
+						msg = { get: { '.': context.get }, $: context.$ };
+						// TODO: PERF: more elegant way?
+						(parentContext.ask || (parentContext.ask = Object.create(null)))[context.get] = msg.$._;
+						return parentContext.on('out', msg);
 					}
-					msg = {get: at.lex? msg.get : {}, $: at.$};
-					return back.on('out', msg);
+					msg = { get: context.lex ? msg.get : {}, $: context.$ };
+					return parentContext.on('out', msg);
 				}
-				(at.ask || (at.ask = Object.create(null)))[''] = at;	 //at.ack = at.ack || -1;
-				if(at.get){
-					get['.'] = at.get;
-					(back.ask || (back.ask = Object.create(null)))[at.get] = msg.$._; // TODO: PERFORMANCE? More elegant way?
-					return back.on('out', msg);
+				(context.ask || (context.ask = Object.create(null)))[''] = context;
+				if (context.get) {
+					query['.'] = context.get;
+					// TODO: PERF: more elegant way?
+					(parentContext.ask || (parentContext.ask = Object.create(null)))[context.get] = msg.$._;
+					return parentContext.on('out', msg);
 				}
 			}
-			return back.on('out', msg);
-		}; Gun.on.out = output;
+			return parentContext.on('out', msg);
+		}
+		Gun.on.out = output;
 
 		// Chain 'in' handler: data arriving at a chain. Converts the legacy message format, avoids loops
 		// (msg.seen), switches the message to this chain when needed, handles unlinks, updates the
-		// chain caches if the state is not older than the root graph, calls listeners (cat.any = get/on
-		// callbacks, cat.echo = linked chains), passes it to the matching child chain, then calls link().
-		function input(msg, cat){ cat = cat || this.as; // TODO: V8 may not be able to optimize functions with different parameter calls, so try to do benchmark to see if there is any actual difference.
-			var root = cat.root, gun = msg.$ || (msg.$ = cat.$), at = (gun||'')._ || no, tmp = msg.put||'', soul = tmp['#'], key = tmp['.'], change = (u !== tmp['='])? tmp['='] : tmp[':'], state = tmp['>'] || -Infinity, sat, cur; // eve = event, at = data at, cat = chain at, sat = sub at (children chains).
-			if(u !== msg.put && (u === tmp['#'] || u === tmp['.'] || (u === tmp[':'] && u === tmp['=']) || u === tmp['>'])){ // convert from old format
-				if(!valid(tmp)){
-					if(!(soul = ((tmp||'')._||'')['#'])){ console.log("chain not yet supported for", tmp, '...', msg, cat); return; }
-					gun = cat.root.$.get(soul);
-					return setTimeout.each(Object.keys(tmp).sort(), function(k){ // TODO: .keys( is slow // BUG? ?Some re-in logic may depend on this being sync?
-						if('_' == k || u === (state = state_is(tmp, k))){ return }
-						cat.on('in', {$: gun, put: {'#': soul, '.': k, '=': tmp[k], '>': state}, VIA: msg});
+		// chain caches if the state is not older than the root graph, calls listeners (context.any = get/on
+		// callbacks, context.echo = linked chains), passes it to the matching child chain, then calls link().
+		function input(msg, context) {
+			let soul;
+			let update;
+			let gun;
+			context = context || this.as;
+			const root = context.root;
+			gun = msg.$ || (msg.$ = context.$);
+			const dataContext = (gun || '')._ || EMPTY;
+			update = msg.put || '';
+			soul = update['#'];
+			let key = update['.'];
+			const change = update['='] !== undefined ? update['='] : update[':'];
+			let state = update['>'] || -Infinity;
+			let childContext;
+			let currentState;
+			if (
+				msg.put !== undefined &&
+				(update['#'] === undefined ||
+					update['.'] === undefined ||
+					(update[':'] === undefined && update['='] === undefined) ||
+					update['>'] === undefined)
+			) {
+				// Legacy format: put holds a value or a node instead of one field update. Convert and re-send.
+				if (!isValid(update)) {
+					soul = ((update || '')._ || '')['#'];
+					if (!soul) {
+						console.log('chain not yet supported for', update, '...', msg, context);
+						return;
+					}
+					gun = context.root.$.get(soul);
+					return setTimeout.each(Object.keys(update).sort(), (key) => {
+						// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
+						if (key == '_' || (state = getState(update, key)) === undefined) {
+							return;
+						}
+						context.on('in', {
+							$: gun,
+							put: { '#': soul, '.': key, '=': update[key], '>': state },
+							VIA: msg
+						});
 					});
 				}
-				cat.on('in', {$: at.back.$, put: {'#': soul = at.back.soul, '.': key = at.has || at.get, '=': tmp, '>': state_is(at.back.put, key)}, via: msg}); // TODO: This could be buggy! It assumes/approxes data, other stuff could have corrupted it.
+				// TODO: This could be buggy: it approximates the update from cached data that may have changed.
+				context.on('in', {
+					$: dataContext.back.$,
+					put: {
+						'#': (soul = dataContext.back.soul),
+						'.': (key = dataContext.has || dataContext.get),
+						'=': update,
+						'>': getState(dataContext.back.put, key)
+					},
+					via: msg
+				});
 				return;
 			}
-			if((msg.seen||'')[cat.id]){ return } (msg.seen || (msg.seen = function(){}))[cat.id] = cat; // help stop some infinite loops
+			// Stop messages that loop back to a chain they have visited.
+			if ((msg.seen || '')[context.id]) {
+				return;
+			}
+			(msg.seen || (msg.seen = function () {}))[context.id] = context;
 
-			if(cat !== at){ // don't worry about this when first understanding the code, it handles changing contexts on a message. A soul chain will never have a different context.
-				tmp = Object.assign(Object.create(null), msg); // make copy of message
-				tmp.get = cat.get || tmp.get;
-				if(!cat.soul && !cat.has){ // if we do not recognize the chain type
-					tmp.$$$ = tmp.$$$ || cat.$; // make a reference to wherever it came from.
-				} else
-				if(at.soul){ // a has (property) chain will have a different context sometimes if it is linked (to a soul chain). Anything that is not a soul or has chain, will always have different contexts.
-					tmp.$ = cat.$;
-					tmp.$$ = tmp.$$ || at.$;
+			if (context !== dataContext) {
+				// The message comes from another chain: pass on a copy with this chain as its context.
+				// (Soul chains never have a different context.)
+				update = Object.assign(Object.create(null), msg);
+				update.get = context.get || update.get;
+				if (!context.soul && !context.has) {
+					// Unknown (non-core) chain type: keep a reference to where the message came from.
+					update.$$$ = update.$$$ || context.$;
+				} else if (dataContext.soul) {
+					// A key chain that is linked to a soul chain: `$` is this chain, `$$` the linked one.
+					update.$ = context.$;
+					update.$$ = update.$$ || dataContext.$;
 				}
-				msg = tmp; // use the message with the new context instead;
+				msg = update;
 			}
-			unlink(msg, cat);
+			unlink(msg, context);
 
-			if(((cat.soul/* && (cat.ask||'')['']*/) || msg.$$) && state >= (cur = state_is(root.graph[soul], key))){ // The root has an in-memory cache of the graph, but if our peer has asked for the data then we want a per deduplicated chain copy of the data that might have local edits on it.
-				(tmp = root.$.get(soul)._).put = state_ify(tmp.put, key, state, change, soul);
+			if ((context.soul || msg.$$) && state >= (currentState = getState(root.graph[soul], key))) {
+				// Cache for this peer's own chains. It may hold local edits that the root graph does not have.
+				update = root.$.get(soul)._;
+				update.put = setState(update.put, key, state, change, soul);
 			}
-			if(!at.soul /*&& (at.ask||'')['']*/ && state >= (u === cur ? state_is(root.graph[soul], key) : cur) && (sat = (root.$.get(soul)._.next||no)[key])){ // Same as above here, but for other types of chains. // TODO: Improve perf by preventing echoes recaching.
-				sat.put = change; // update cache
-				if('string' == typeof (tmp = valid(change))){
-					sat.put = root.$.get(tmp)._.put || change; // share same cache as what we're linked to.
+			if (
+				!dataContext.soul &&
+				state >= (currentState === undefined ? getState(root.graph[soul], key) : currentState) &&
+				(childContext = (root.$.get(soul)._.next || EMPTY)[key])
+			) {
+				// The same for the key chain of this field. TODO: PERF: avoid re-caching on echoes.
+				childContext.put = change;
+				update = isValid(change);
+				if (typeof update === 'string') {
+					childContext.put = root.$.get(update)._.put || change; // share the cache of the node it links to
 				}
 			}
 
-			this.to && this.to.next(msg); // 1st API job is to call all chain listeners.
-			// TODO: Make input more reusable by only doing these (some?) calls if we are a chain we recognize? This means each input listener would be responsible for when listeners need to be called, which makes sense, as they might want to filter.
-			cat.any && setTimeout.each(Object.keys(cat.any), function(any){ (any = cat.any[any]) && any(msg) },0,99); // 1st API job is to call all chain listeners. // TODO: .keys( is slow // BUG: Some re-in logic may depend on this being sync.
-			cat.echo && setTimeout.each(Object.keys(cat.echo), function(lat){ (lat = cat.echo[lat]) && lat.on('in', msg) },0,99); // & linked at chains // TODO: .keys( is slow // BUG: Some re-in logic may depend on this being sync.
+			// Call listeners in order: this event, the chain's read callbacks, then linked chains.
+			if (this.to) {
+				this.to.next(msg);
+			}
+			// TODO: Only do this for chain types we recognize? Other listeners could then filter for themselves.
+			// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
+			if (context.any) {
+				setTimeout.each(
+					Object.keys(context.any),
+					(listener) => {
+						listener = context.any[listener];
+						if (listener) {
+							listener(msg);
+						}
+					},
+					0,
+					99
+				);
+			}
+			// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
+			if (context.echo) {
+				setTimeout.each(
+					Object.keys(context.echo),
+					(linkedContext) => {
+						linkedContext = context.echo[linkedContext];
+						if (linkedContext) {
+							linkedContext.on('in', msg);
+						}
+					},
+					0,
+					99
+				);
+			}
 
-			if(((msg.$$||'')._||at).soul){ // comments are linear, but this line of code is non-linear, so if I were to comment what it does, you'd have to read 42 other comments first... but you can't read any of those comments until you first read this comment. What!? // shouldn't this match link's check?
-				// is there cases where it is a $$ that we do NOT want to do the following? 
-				if((sat = cat.next) && (sat = sat[key])){ // TODO: possible trick? Maybe have `ionmap` code set a sat? // TODO: Maybe we should do `cat.ask` instead? I guess does not matter.
-					tmp = Object.assign(Object.create(null), msg);
-					tmp.$ = (msg.$$||msg.$).get(tmp.get = key); delete tmp.$$; delete tmp.$$$;
-					sat.on('in', tmp);
+			if (((msg.$$ || '')._ || dataContext).soul) {
+				// Data of a node: also pass it to the child chain of the changed key.
+				// TODO: Should this match the check in link()? Are there cases with `$$` that should be skipped?
+				childContext = context.next;
+				if (childContext && (childContext = childContext[key])) {
+					// TODO: use context.ask instead?
+					update = Object.assign(Object.create(null), msg);
+					update.$ = (msg.$$ || msg.$).get((update.get = key));
+					delete update.$$;
+					delete update.$$$;
+					childContext.on('in', update);
 				}
 			}
 
-			link(msg, cat);
-		}; Gun.on.in = input;
+			link(msg, context);
+		}
+		Gun.on.in = input;
 
 		// If the incoming value is a link {'#': soul}, subscribe this chain to the linked soul's
 		// chain (via 'echo') so updates on that node flow here, then request whatever child
 		// chains asked for (whole node or specific keys).
-		function link(msg, cat){ cat = cat || this.as || msg.$._;
-			if(msg.$$ && this !== Gun.on){ return } // $$ means we came from a link, so we are at the wrong level, thus ignore it unless overruled manually by being called directly.
-			if(!msg.put || cat.soul){ return } // But you cannot overrule being linked to nothing, or trying to link a soul chain - that must never happen.
-			var put = msg.put||'', link = put['=']||put[':'], tmp;
-			var root = cat.root, tat = root.$.get(put['#']).get(put['.'])._;
-			if('string' != typeof (link = valid(link))){
-				if(this === Gun.on){ (tat.echo || (tat.echo = {}))[cat.id] = cat } // allow some chain to explicitly force linking to simple data.
-				return; // by default do not link to data that is not a link.
+		function link(msg, context) {
+			context = context || this.as || msg.$._;
+			// `$$` means we came from a link and are at the wrong level, unless called directly by map().
+			if (msg.$$ && this !== Gun.on) {
+				return;
 			}
-			if((tat.echo || (tat.echo = {}))[cat.id] // we've already linked ourselves so we do not need to do it again. Except... (annoying implementation details)
-				&& !(root.pass||'')[cat.id]){ return } // if a new event listener was added, we need to make a pass through for it. The pass will be on the chain, not always the chain passed down. 
-			if(tmp = root.pass){ if(tmp[link+cat.id]){ return } tmp[link+cat.id] = 1 } // But the above edge case may "pass through" on a circular graph causing infinite passes, so we hackily add a temporary check for that.
-
-			(tat.echo||(tat.echo={}))[cat.id] = cat; // set ourself up for the echo! // TODO: BUG? Echo to self no longer causes problems? Confirm.
-
-			if(cat.has){ cat.link = link }
-			var sat = root.$.get(tat.link = link)._; // grab what we're linking to.
-			(sat.echo || (sat.echo = {}))[tat.id] = tat; // link it.
-			var tmp = cat.ask||''; // ask the chain for what needs to be loaded next!
-			if(tmp[''] || cat.lex){ // we might need to load the whole thing // TODO: cat.lex probably has edge case bugs to it, need more test coverage.
-				sat.on('out', {get: {'#': link}});
+			// Never link to nothing, and never link a soul chain.
+			if (!msg.put || context.soul) {
+				return;
 			}
-			setTimeout.each(Object.keys(tmp), function(get, sat){ // if sub chains are asking for data. // TODO: .keys( is slow // BUG? ?Some re-in logic may depend on this being sync?
-				if(!get || !(sat = tmp[get])){ return }
-				sat.on('out', {get: {'#': link, '.': get}}); // go get it.
-			},0,99);
-		}; Gun.on.link = link;
+			const put = msg.put || '';
+			let linkedSoul = put['='] || put[':'];
+			const root = context.root;
+			const linkingContext = root.$.get(put['#']).get(put['.'])._;
+			linkedSoul = isValid(linkedSoul);
+			if (typeof linkedSoul !== 'string') {
+				// map() links to simple data on purpose.
+				if (this === Gun.on) {
+					(linkingContext.echo || (linkingContext.echo = {}))[context.id] = context;
+				}
+				return; // otherwise only links can be linked
+			}
+			if (
+				(linkingContext.echo || (linkingContext.echo = {}))[context.id] && // already linked
+				!(root.pass || '')[context.id]
+			) {
+				return;
+			} // ...unless a new listener was added, which needs one pass through the existing links.
+			// A circular graph would make that pass endless, so allow each link only once per pass.
+			let passes = root.pass;
+			if (passes) {
+				if (passes[linkedSoul + context.id]) {
+					return;
+				}
+				passes[linkedSoul + context.id] = 1;
+			}
+
+			// TODO: BUG? Confirm that echoing to itself no longer causes problems.
+			(linkingContext.echo || (linkingContext.echo = {}))[context.id] = context;
+
+			if (context.has) {
+				context.link = linkedSoul;
+			}
+			const linkedContext = root.$.get((linkingContext.link = linkedSoul))._;
+			(linkedContext.echo || (linkedContext.echo = {}))[linkingContext.id] = linkingContext;
+			passes = context.ask || ''; // which data the child chains are waiting for
+			if (passes[''] || context.lex) {
+				// They need the whole node. TODO: LEX probably has edge case bugs here; needs more tests.
+				linkedContext.on('out', { get: { '#': linkedSoul } });
+			}
+			setTimeout.each(
+				Object.keys(passes),
+				(key, childContext) => {
+					// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
+					if (!key || !(childContext = passes[key])) {
+						return;
+					}
+					childContext.on('out', { get: { '#': linkedSoul, '.': key } });
+				},
+				0,
+				99
+			);
+		}
+		Gun.on.link = link;
 
 		// When a value becomes undefined (not found) or changes to a different link, clear this
 		// chain's cache and echo subscription and tell child chains their data is gone (put: undefined).
-		function unlink(msg, cat){ // ugh, so much code for seemingly edge case behavior.
-			var put = msg.put||'', change = (u !== put['='])? put['='] : put[':'], root = cat.root, link, tmp;
-			if(u === change){ // 1st edge case: If we have a brand new database, no data will be found.
-				// TODO: BUG! because emptying cache could be async from below, make sure we are not emptying a newer cache. So maybe pass an Async ID to check against?
-				// TODO: BUG! What if this is a map? // Warning! Clearing things out needs to be robust against sync/async ops, or else you'll see `map val get put` test catastrophically fail because map attempts to link when parent graph is streamed before child value gets set. Need to differentiate between lack acks and force clearing.
-				if(cat.soul && u !== cat.put){ return } // data may not be found on a soul, but if a soul already has data, then nothing can clear the soul as a whole.
-				//if(!cat.has){ return }
-				tmp = (msg.$$||msg.$||'')._||'';
-				if(msg['@'] && (u !== tmp.put || u !== cat.put)){ return } // a "not found" from other peers should not clear out data if we have already found it.
-				//if(cat.has && u === cat.put && !(root.pass||'')[cat.id]){ return } // if we are already unlinked, do not call again, unless edge case. // TODO: BUG! This line should be deleted for "unlink deeply nested".
-				if(link = cat.link || msg.linked){
-					delete (root.$.get(link)._.echo||'')[cat.id];
+		function unlink(msg, context) {
+			let linkedSoul;
+			const put = msg.put || '';
+			const change = put['='] !== undefined ? put['='] : put[':'];
+			const root = context.root;
+			let source;
+			if (change === undefined) {
+				// Not found, for example in a brand new database.
+				// TODO: BUG! Clearing could happen late and empty a newer cache. Pass an id to check against?
+				// TODO: BUG! What if this is a map? Clearing must be robust against synchronous and asynchronous
+				// replies: map links while the parent is streamed, before the child value is set (see the
+				// `map val get put` test). "No reply" and "force clear" need to be told apart.
+				// A field may be missing, but nothing can clear a soul that has data.
+				if (context.soul && context.put !== undefined) {
+					return;
 				}
-				if(cat.has){ // TODO: Empty out links, maps, echos, acks/asks, etc.?
-					cat.link = null;
+				source = (msg.$$ || msg.$ || '')._ || '';
+				// Another peer's "not found" must not clear data that we have.
+				if (msg['@'] && (source.put !== undefined || context.put !== undefined)) {
+					return;
 				}
-				cat.put = u; // empty out the cache if, for example, alice's car's color no longer exists (relative to alice) if alice no longer has a car.
-				// TODO: BUG! For maps, proxy this so the individual sub is triggered, not all subs.
-				setTimeout.each(Object.keys(cat.next||''), function(get, sat){ // empty out all sub chains. // TODO: .keys( is slow // BUG? ?Some re-in logic may depend on this being sync? // TODO: BUG? This will trigger deeper put first, does put logic depend on nested order? // TODO: BUG! For map, this needs to be the isolated child, not all of them.
-					if(!(sat = cat.next[get])){ return }
-					//if(cat.has && u === sat.put && !(root.pass||'')[sat.id]){ return } // if we are already unlinked, do not call again, unless edge case. // TODO: BUG! This line should be deleted for "unlink deeply nested".
-					if(link){ delete (root.$.get(link).get(get)._.echo||'')[sat.id] }
-					sat.on('in', msg['@'] ? {get: get, put: u, $: sat.$, '@': msg['@']} : {get: get, put: u, $: sat.$}); // TODO: BUG? Add recursive seen check?
-				},0,99);
+				linkedSoul = context.link || msg.linked;
+				if (linkedSoul) {
+					delete (root.$.get(linkedSoul)._.echo || '')[context.id];
+				}
+				if (context.has) {
+					// TODO: Also empty links, maps, echoes, acks and asks?
+					context.link = null;
+				}
+				// For example: Alice no longer has a car, so the color of Alice's car is gone too.
+				context.put = undefined;
+				// TODO: BUG! For maps, only the child concerned should be triggered, not all of them.
+				setTimeout.each(
+					Object.keys(context.next || ''),
+					(key, childContext) => {
+						// Empty the child chains. TODO: PERF: Object.keys is slow.
+						// TODO: BUG? This triggers deeper chains first; does put depend on that order?
+						childContext = context.next[key];
+						if (!childContext) {
+							return;
+						}
+						if (linkedSoul) {
+							delete (root.$.get(linkedSoul).get(key)._.echo || '')[childContext.id];
+						}
+						// TODO: BUG? Add a check against endless recursion?
+						childContext.on(
+							'in',
+							msg['@']
+								? { get: key, put: undefined, $: childContext.$, '@': msg['@'] }
+								: { get: key, put: undefined, $: childContext.$ }
+						);
+					},
+					0,
+					99
+				);
 				return;
 			}
-			if(cat.soul){ return } // a soul cannot unlink itself.
-			if(msg.$$){ return } // a linked chain does not do the unlinking, the sub chain does. // TODO: BUG? Will this cancel maps?
-			link = valid(change); // need to unlink anytime we are not the same link, though only do this once per unlink (and not on init).
-			tmp = msg.$._||'';
-			if(link === tmp.link || (cat.has && !tmp.link)){
-				if((root.pass||'')[cat.id] && 'string' !== typeof link){
-
+			// A soul cannot unlink itself.
+			if (context.soul) {
+				return;
+			}
+			// The child chain unlinks, not the linked chain. TODO: BUG? Does this cancel maps?
+			if (msg.$$) {
+				return;
+			}
+			// Unlink whenever the link changed, but only once, and not when it is first set.
+			linkedSoul = isValid(change);
+			source = msg.$._ || '';
+			if (linkedSoul === source.link || (context.has && !source.link)) {
+				if ((root.pass || '')[context.id] && typeof linkedSoul !== 'string') {
 				} else {
 					return;
 				}
 			}
-			delete (tmp.echo||'')[cat.id];
-			unlink({get: cat.get, put: u, $: msg.$, linked: msg.linked = msg.linked || tmp.link}, cat); // unlink our sub chains.
-		}; Gun.on.unlink = unlink;
+			delete (source.echo || '')[context.id];
+			unlink(
+				{ get: context.get, put: undefined, $: msg.$, linked: (msg.linked = msg.linked || source.link) },
+				context
+			);
+		}
+		Gun.on.unlink = unlink;
 
 		// Reply handler for a GET sent from output(). A not-found is sent down the chain as
 		// 'in' with put: undefined (only for soul/key chains with no cached data). Data is marked
 		// 'miss' and merged through Gun.on.put (HAM).
-		function ack(msg, ev){
-			//if(!msg['%'] && (this||'').off){ this.off() } // do NOT memory leak, turn off listeners! Now handled by .ask itself
-			// manhattan:
-			var as = this.as, at = as.$._, root = at.root, get = as.get||'', tmp = (msg.put||'')[get['#']]||'';
-			if(!msg.put || ('string' == typeof get['.'] && u === tmp[get['.']])){
-				if(u !== at.put){ return }
-				if(!at.soul && !at.has){ return } // TODO: BUG? For now, only core-chains will handle not-founds, because bugs creep in if non-core chains are used as $ but we can revisit this later for more powerful extensions.
-				at.ack = (at.ack || 0) + 1;
-				at.on('in', {
-					get: at.get,
-					put: at.put = u,
-					$: at.$,
+		function ack(msg, event) {
+			const request = this.as;
+			const context = request.$._;
+			const query = request.get || '';
+			const node = (msg.put || '')[query['#']] || '';
+			if (!msg.put || (typeof query['.'] === 'string' && node[query['.']] === undefined)) {
+				if (context.put !== undefined) {
+					return;
+				}
+				// TODO: Only core chains handle "not found" for now, because other chain types caused bugs.
+				if (!context.soul && !context.has) {
+					return;
+				}
+				context.ack = (context.ack || 0) + 1;
+				context.on('in', {
+					get: context.get,
+					put: (context.put = undefined),
+					$: context.$,
 					'@': msg['@']
 				});
-				/*(tmp = at.Q) && setTimeout.each(Object.keys(tmp), function(id){ // TODO: Temporary testing, not integrated or being used, probably delete.
-					Object.keys(msg).forEach(function(k){ tmp[k] = msg[k] }, tmp = {}); tmp['@'] = id; // copy message
-					root.on('in', tmp);
-				}); delete at.Q;*/
 				return;
 			}
-			(msg._||{}).miss = 1;
+			(msg._ || {}).miss = 1;
 			Gun.on.put(msg);
-			return; // eom
 		}
 
-		var no = Object.create(null), u, text_rand = String.random, valid = Gun.valid, obj_has = Object.has, state = Gun.state, state_is = state.is, state_ify = state.ify;
+		EMPTY = Object.create(null);
+		randomText = String.random;
+		isValid = Gun.valid;
+		objectHas = Object.has;
+		const State = Gun.state;
+		getState = State.is;
+		setState = State.ify;
 	})(USE, './chain');
 
 	// ============================================================
 	// SECTION: get — gun.get(): child chains, read subscriptions and soul lookup
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root');
+	USE((module) => {
+		let isValid;
+		let EMPTY;
+		const Gun = USE('./root');
 		// get(string): return the cached child chain for key (root children are soul chains, children
 		// of soul or key chains are key "has" chains). get(fn, opt): internal read subscription used
-		// by on/once (adds `any` to cat.any and sends a GET 'out'). get(fn, true): resolve the soul.
+		// by on/once (adds the callback to context.any and sends a GET 'out'). get(fn, true): resolve the soul.
 		// Numbers become strings, link objects become their soul, plain objects go to get.next (LEX).
-		Gun.chain.get = function(key, cb, as){
-			var gun, tmp;
-			if(typeof key === 'string'){
-				if(key.length == 0) {	
-					(gun = this.chain())._.err = {err: Gun.log('0 length key!', key)};
-					if(cb){ cb.call(gun, gun._.err) }
+		Gun.chain.get = function (key, callback, options) {
+			let batchPerContext;
+			let listenerId;
+			let root;
+			let readOptions;
+			let context;
+			let gun;
+			let scratch;
+			if (typeof key === 'string') {
+				if (key.length == 0) {
+					gun = this.chain();
+					gun._.err = { err: Gun.log('0 length key!', key) };
+					if (callback) {
+						callback.call(gun, gun._.err);
+					}
 					return gun;
 				}
-				var back = this, cat = back._;
-				var next = cat.next || no;
-				if(!(gun = next[key])){
-					gun = key && cache(key, back);
+				const parent = this;
+				context = parent._;
+				const children = context.next || EMPTY;
+				gun = children[key];
+				if (!gun) {
+					gun = key && cache(key, parent);
 				}
 				gun = gun && gun.$;
-			} else
-			if('function' == typeof key){
-				if(true === cb){ return soul(this, key, cb, as), this }
+			} else if (typeof key === 'function') {
+				if (callback === true) {
+					soul(this, key, callback, options);
+					return this;
+				}
 				gun = this;
-				var cat = gun._, opt = cb || {}, root = cat.root, id;
-				opt.at = cat;
-				opt.ok = key;
-				var wait = {}; // can we assign this to the at instead, like in once?
-				//var path = []; cat.$.back(at => { at.get && path.push(at.get.slice(0,9))}); path = path.reverse().join('.');
+				context = gun._;
+				readOptions = callback || {};
+				root = context.root;
+				readOptions.at = context;
+				readOptions.ok = key;
+				// chain id -> the write batch it is already waiting for
+				batchPerContext = {};
 				// Core read callback. Resolves links to the linked node's cached data. Waits while a put
 				// on this chain started before this listener is still running ("stun"), and batches
-				// until the end of the current write ("hatch"). Then calls opt.ok in on() style
-				// (data, key, msg, eve), v2020 style (msg, eve), or legacy style (msg with put=data).
-				function any(msg, eve, f){
-					if(any.stun){ return }
-					if((tmp = root.pass) && !tmp[id]){ return }
-					var at = msg.$._, sat = (msg.$$||'')._, data = (sat||at).put, odd = (!at.has && !at.soul), test = {}, link, tmp;
-					if(odd || u === data){ // handles non-core
-						data = (u === ((tmp = msg.put)||'')['='])? (u === (tmp||'')[':'])? tmp : tmp[':'] : tmp['='];
+				// until the end of the current write ("hatch"). Then calls the callback in on() style
+				// (data, key, msg, listener), v2020 style (msg, listener), or legacy style (msg with put = data).
+				function any(msg, listener, isFinal) {
+					let scratch;
+					if (any.stun) {
+						return;
 					}
-					if(link = ('string' == typeof (tmp = Gun.valid(data)))){
-						data = (u === (tmp = root.$.get(tmp)._.put))? opt.not? u : data : tmp;
+					scratch = root.pass;
+					if (scratch && !scratch[listenerId]) {
+						return;
 					}
-					if(opt.not && u === data){ return }
-					if(u === opt.stun){
-						if((tmp = root.stun) && tmp.on){
-							cat.$.back(function(a){ // our chain stunned?
-								tmp.on(''+a.id, test = {});
-								if(test.run && test.run < any.id){ return test } // if there is an earlier stun on gapless parents/self.
-							});
-							!test.run && tmp.on(''+at.id, test = {}); // this node stunned?
-							!test.run && sat && tmp.on(''+sat.id, test = {}); // linked node stunned?
-							if(any.id > test.run){
-								if(!test.stun || test.stun.end){
-									test.stun = tmp.on('stun');
-									test.stun = test.stun && test.stun.last;
+					const dataContext = msg.$._;
+					const linkingContext = (msg.$$ || '')._;
+					let data = (linkingContext || dataContext).put;
+					const isNonCoreChain = !dataContext.has && !dataContext.soul;
+					let stunCheck = {};
+					if (isNonCoreChain || data === undefined) {
+						// Non-core chains and uncached data: read the value from the message itself.
+						scratch = msg.put;
+						data =
+							(scratch || '')['='] === undefined
+								? (scratch || '')[':'] === undefined
+									? scratch
+									: scratch[':']
+								: scratch['='];
+					}
+					scratch = Gun.valid(data);
+					const isLink = typeof scratch === 'string';
+					if (isLink) {
+						scratch = root.$.get(scratch)._.put;
+						data = scratch === undefined ? (readOptions.not ? undefined : data) : scratch;
+					}
+					if (readOptions.not && data === undefined) {
+						return;
+					}
+					if (readOptions.stun === undefined) {
+						scratch = root.stun;
+						if (scratch && scratch.on) {
+							context.$.back((ancestor) => {
+								// Is this chain, or a parent, being written by a put that started before this listener?
+								scratch.on('' + ancestor.id, (stunCheck = {}));
+								if (stunCheck.run && stunCheck.run < any.id) {
+									return stunCheck;
 								}
-								if(test.stun && !test.stun.end){
-									//if(odd && u === data){ return }
-									//if(u === msg.put){ return } // "not found" acks will be found if there is stun, so ignore these.
-									(test.stun.add || (test.stun.add = {}))[id + at.id] = function(){ any(msg,eve,1) } // add ourself to the stun callback list that is called at end of the write.
+							});
+							// or the chain the data came from?
+							if (!stunCheck.run) {
+								scratch.on('' + dataContext.id, (stunCheck = {}));
+							}
+							// or the chain that linked to it?
+							if (!stunCheck.run && linkingContext) {
+								scratch.on('' + linkingContext.id, (stunCheck = {}));
+							}
+							if (any.id > stunCheck.run) {
+								if (!stunCheck.stun || stunCheck.stun.end) {
+									stunCheck.stun = scratch.on('stun');
+									stunCheck.stun = stunCheck.stun && stunCheck.stun.last;
+								}
+								if (stunCheck.stun && !stunCheck.stun.end) {
+									// Try again when that write ends.
+									(stunCheck.stun.add || (stunCheck.stun.add = {}))[listenerId + dataContext.id] =
+										function () {
+											any(msg, listener, 1);
+										};
 									return;
 								}
 							}
 						}
-						if(/*odd &&*/ u === data){ f = 0 } // if data not found, keep waiting/trying.
-						/*if(f && u === data){
-							cat.on('out', opt.out);
+						// Not found: keep waiting for the end of the batch.
+						if (data === undefined) {
+							isFinal = 0;
+						}
+						scratch = root.hatch;
+						if (scratch && !scratch.end && readOptions.hatch === undefined && !isFinal) {
+							// Data arrives one field at a time, but developers want one callback per batch. So
+							// queue this call, once per chain, for when the root finishes the batch (see fire()).
+							if (batchPerContext[dataContext.$._.id] === scratch) {
+								return;
+							}
+							batchPerContext[dataContext.$._.id] = scratch;
+							scratch.push(() => {
+								any(msg, listener, 1);
+							});
 							return;
-						}*/
-						if((tmp = root.hatch) && !tmp.end && u === opt.hatch && !f){ // quick hack! // What's going on here? Because data is streamed, we get things one by one, but a lot of developers would rather get a callback after each batch instead, so this does that by creating a wait list per chain id that is then called at the end of the batch by the hatch code in the root put listener.
-							if(wait[at.$._.id] === tmp){ return } wait[at.$._.id] = tmp;
-							tmp.push(function(){any(msg,eve,1)});
-							return;
-						}; wait = {}; // end quick hack.
+						}
+						batchPerContext = {};
 					}
-					// call:
-					if(root.pass){ if(root.pass[id+at.id]){ return } root.pass[id+at.id] = 1 }
-					if(opt.on){ opt.ok.call(at.$, data, at.get, msg, eve || any); return } // TODO: Also consider breaking `this` since a lot of people do `=>` these days and `.call(` has slower performance.
-					if(opt.v2020){ opt.ok(msg, eve || any); return }
-					msg = Object.assign(Object.create(null), msg); msg.put = data; // 2019 COMPATIBILITY! TODO: GET RID OF THIS!
-					opt.ok.call(opt.as, msg, eve || any); // is this the right
+					// Within one pass, call this listener only once per chain.
+					if (root.pass) {
+						if (root.pass[listenerId + dataContext.id]) {
+							return;
+						}
+						root.pass[listenerId + dataContext.id] = 1;
+					}
+					// TODO: PERF: .call() is slower; consider no longer setting `this`.
+					if (readOptions.on) {
+						readOptions.ok.call(dataContext.$, data, dataContext.get, msg, listener || any);
+						return;
+					}
+					if (readOptions.v2020) {
+						readOptions.ok(msg, listener || any);
+						return;
+					}
+					// TODO: 2019 compatibility. Remove.
+					msg = Object.assign(Object.create(null), msg);
+					msg.put = data;
+					readOptions.ok.call(readOptions.as, msg, listener || any);
+				}
+				any.at = context;
+				(context.any || (context.any = {}))[(listenerId = String.random(7))] = any;
+				any.off = function () {
+					any.stun = 1;
+					if (!context.any) {
+						return;
+					}
+					delete context.any[listenerId];
 				};
-				any.at = cat;
-				//(cat.any||(cat.any=function(msg){ setTimeout.each(Object.keys(cat.any||''), function(act){ (act = cat.any[act]) && act(msg) },0,99) }))[id = String.random(7)] = any; // maybe switch to this in future?
-				(cat.any||(cat.any={}))[id = String.random(7)] = any;
-				any.off = function(){ any.stun = 1; if(!cat.any){ return } delete cat.any[id] }
-				any.rid = rid; // logic from old version, can we clean it up now?
-				any.id = opt.run || ++root.once; // used in callback to check if we are earlier than a write. // will this ever cause an integer overflow?
-				tmp = root.pass; (root.pass = {})[id] = 1; // Explanation: test trade-offs want to prevent recursion so we add/remove pass flag as it gets fulfilled to not repeat, however map map needs many pass flags - how do we reconcile?
-				opt.out = opt.out || {get: {}};
-				cat.on('out', opt.out);
-				root.pass = tmp;
+				any.rid = ridOf; // logic from the old version. TODO: clean up
+				// Compared with a put's run number to see which one started first.
+				any.id = readOptions.run || ++root.once;
+				// root.pass marks which listeners a request is for, so that existing listeners are not called again.
+				// Nested maps would need several of these flags. TODO
+				scratch = root.pass;
+				(root.pass = {})[listenerId] = 1;
+				readOptions.out = readOptions.out || { get: {} };
+				context.on('out', readOptions.out);
+				root.pass = scratch;
 				return gun;
-			} else
-			if('number' == typeof key){
-				return this.get(''+key, cb, as);
-			} else
-			if('string' == typeof (tmp = valid(key))){
-				return this.get(tmp, cb, as);
-			} else
-			if(tmp = this.get.next){
-				gun = tmp(this, key);
+			} else if (typeof key === 'number') {
+				return this.get('' + key, callback, options);
+			} else if (typeof (scratch = isValid(key)) === 'string') {
+				return this.get(scratch, callback, options);
+			} else if ((scratch = this.get.next)) {
+				gun = scratch(this, key);
 			}
-			if(!gun){
-				(gun = this.chain())._.err = {err: Gun.log('Invalid get request!', key)}; // CLEAN UP
-				if(cb){ cb.call(gun, gun._.err) }
+			if (!gun) {
+				// Nothing above handled the key.
+				gun = this.chain();
+				gun._.err = { err: Gun.log('Invalid get request!', key) };
+				if (callback) {
+					callback.call(gun, gun._.err);
+				}
 				return gun;
 			}
-			if(cb && 'function' == typeof cb){
-				gun.get(cb, as);
+			if (callback && typeof callback === 'function') {
+				gun.get(callback, options);
 			}
 			return gun;
-		}
-		function cache(key, back){
-			var cat = back._, next = cat.next, gun = back.chain(), at = gun._;
-			if(!next){ next = cat.next = Object.create(null) }
-			next[at.get = key] = at;
-			if(back === cat.root.$){
-				at.soul = key;
-				//at.put = {};
-			} else
-			if(cat.soul || cat.has){
-				at.has = key;
-				//if(obj_has(cat.put, key)){
-					//at.put = cat.put[key];
-				//}
+		};
+		// Create the child chain for `key` and remember it in the parent's `next`.
+		function cache(key, parent) {
+			const parentContext = parent._;
+			let children = parentContext.next;
+			const gun = parent.chain();
+			const childContext = gun._;
+			if (!children) {
+				children = parentContext.next = Object.create(null);
 			}
-			return at;
+			children[(childContext.get = key)] = childContext;
+			if (parent === parentContext.root.$) {
+				childContext.soul = key;
+			} else if (parentContext.soul || parentContext.has) {
+				childContext.has = key;
+			}
+			return childContext;
 		}
-		// Resolve a chain's soul and call cb(soul). Concurrent callers are queued on cat.jam.
+		// Resolve a chain's soul and call callback(soul). Concurrent callers are queued on `jam`.
 		// Without opt.super, not-found replies are skipped until there have been more of them than
 		// configured peers.
-		function soul(gun, cb, opt, as){
-			var cat = gun._, acks = 0, tmp;
-			if(tmp = cat.soul || cat.link){ return cb(tmp, as, cat) }
-			if(cat.jam){ return cat.jam.push([cb, as]) }
-			cat.jam = [[cb,as]];
-			gun.get(function go(msg, eve){
-				if(u === msg.put && !cat.root.opt.super && (tmp = Object.keys(cat.root.opt.peers).length) && ++acks <= tmp){ // TODO: super should not be in core code, bring AXE up into core instead to fix? // TODO: .keys( is slow
-					return;
-				}
-				eve.rid(msg);
-				var at = ((at = msg.$) && at._) || {}, i = 0, as;
-				tmp = cat.jam; delete cat.jam; // tmp = cat.jam.splice(0, 100);
-				//if(tmp.length){ process.nextTick(function(){ go(msg, eve) }) }
-				while(as = tmp[i++]){ //Gun.obj.map(tmp, function(as, cb){
-					var cb = as[0], id; as = as[1];
-					cb && cb(id = at.link || at.soul || Gun.valid(msg.put) || ((msg.put||{})._||{})['#'], as, msg, eve);
-				} //);
-			}, {out: {get: {'.':true}}});
+		function soul(gun, callback, options, context) {
+			const chainContext = gun._;
+			let notFoundCount = 0;
+			let scratch = chainContext.soul || chainContext.link;
+			if (scratch) {
+				return callback(scratch, context, chainContext);
+			}
+			if (chainContext.jam) {
+				return chainContext.jam.push([callback, context]);
+			}
+			chainContext.jam = [[callback, context]];
+			gun.get(
+				(msg, listener) => {
+					let resolvedSoul;
+
+					if (
+						msg.put === undefined &&
+						!chainContext.root.opt.super &&
+						(scratch = Object.keys(chainContext.root.opt.peers).length) &&
+						++notFoundCount <= scratch
+					) {
+						// TODO: `super` does not belong in core code. PERF: Object.keys is slow.
+						return;
+					}
+					listener.rid(msg);
+					let source = msg.$;
+					source = (source && source._) || {};
+					let index = 0;
+					let waiting;
+					scratch = chainContext.jam;
+					delete chainContext.jam;
+					while ((waiting = scratch[index++])) {
+						const waitingCallback = waiting[0];
+						waiting = waiting[1];
+						if (waitingCallback) {
+							waitingCallback(
+								(resolvedSoul =
+									source.link || source.soul || Gun.valid(msg.put) || ((msg.put || {})._ || {})['#']),
+								waiting,
+								msg,
+								listener
+							);
+						}
+					}
+				},
+				{ out: { get: { '.': true } } }
+			);
 			return gun;
 		}
-		function rid(at){
-			var cat = this.at || this.on;
-			if(!at || cat.soul || cat.has){ return this.off() }
-			if(!(at = (at = (at = at.$ || at)._ || at).id)){ return }
-			var map = cat.map, tmp, seen;
-			//if(!map || !(tmp = map[at]) || !(tmp = tmp.at)){ return }
-			if(tmp = (seen = this.seen || (this.seen = {}))[at]){ return true }
-			seen[at] = true;
-			//tmp.echo[cat.id] = {}; // TODO: Warning: This unsubscribes ALL of this chain's listeners from this link, not just the one callback event.
-			//obj.del(map, at); // TODO: Warning: This unsubscribes ALL of this chain's listeners from this link, not just the one callback event.
-			return;
+		// listener.rid(msg): unsubscribe from a chain. A mapped chain only remembers the chain it was
+		// asked about, and returns true if it was asked before.
+		function ridOf(source) {
+			const context = this.at || this.on;
+			if (!source || context.soul || context.has) {
+				return this.off();
+			}
+			source = source.$ || source;
+			source = source._ || source;
+			source = source.id;
+			if (!source) {
+				return;
+			}
+			const seen = this.seen || (this.seen = {});
+			const alreadySeen = seen[source];
+			if (alreadySeen) {
+				return true;
+			}
+			seen[source] = true;
+			// TODO: The old version removed ALL listeners of this chain from the link at this point.
 		}
-		var no = Object.create(null), valid = Gun.valid, u;
+		EMPTY = Object.create(null);
+		isValid = Gun.valid;
 	})(USE, './get');
 
 	// ============================================================
 	// SECTION: put — gun.put(): turn nested JS objects into graph nodes and send them
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root');
-		// Walks the data depth-first (as.todo). Each nested object becomes its own node, stored by
+	USE((module) => {
+		let noop;
+		let setState;
+		let isValid;
+		let runInTurn;
+		const Gun = USE('./root');
+		// Walks the data depth-first (job.todo). Each nested object becomes its own node, stored by
 		// link, with every field stamped with one shared state. Each node needs a soul: an existing
 		// one, a path-derived "parent/key" soul for new data, or a uuid. Chains with no soul are
-		// wrapped via get(as). Once all souls are known, ran() sends as.graph out and routes acks to cb.
-		Gun.chain.put = function(data, cb, as){ // I rewrote it :)
-			var gun = this, at = gun._, root = at.root;
-			as = as || {};
-			as.root = at.root;
-			as.run || (as.run = root.once);
-			stun(as, at.id); // set a flag for reads to check if this chain is writing.
-			as.ack = as.ack || cb;
-			as.via = as.via || gun;
-			as.data = as.data || data;
-			as.soul || (as.soul = at.soul || ('string' == typeof cb && cb));
-			var s = as.state = as.state || Gun.state();
-			if('function' == typeof data){ data(function(d){ as.data = d; gun.put(u,u,as) }); return gun }
-			if(!as.soul){ return get(as), gun }
-			as.$ = root.$.get(as.soul); // TODO: This may not allow user chaining and similar?
-			as.todo = [{it: as.data, ref: as.$}];
-			as.turn = as.turn || turn;
-			as.ran = as.ran || ran;
-			//var path = []; as.via.back(at => { at.get && path.push(at.get.slice(0,9)) }); path = path.reverse().join('.');
-			// TODO: Perf! We only need to stun chains that are being modified, not necessarily written to.
-			(function walk(){
-				var to = as.todo, at = to.pop(), d = at.it, cid = at.ref && at.ref._.id, v, k, cat, tmp, g;
-				stun(as, at.ref);
-				if(tmp = at.todo){
-					k = tmp.pop(); d = d[k];
-					if(tmp.length){ to.push(at) }
-				}
-				k && (to.path || (to.path = [])).push(k);
-				if(!(v = valid(d)) && !(g = Gun.is(d))){
-					if(!Object.plain(d)){ ran.err(as, "Invalid data: "+ check(d) +" at " + (as.via.back(function(at){at.get && tmp.push(at.get)}, tmp = []) || tmp.join('.'))+'.'+(to.path||[]).join('.')); return }
-					var seen = as.seen || (as.seen = []), i = seen.length;
-					while(i--){ if(d === (tmp = seen[i]).it){ v = d = tmp.link; break } }
-				}
-				if(k && v){ at.node = state_ify(at.node, k, s, d) } // handle soul later.
-				else {
-					if(!as.seen){ ran.err(as, "Data at root of graph must be a node (an object)."); return }
-					as.seen.push(cat = {it: d, link: {}, todo: g? [] : Object.keys(d).sort().reverse(), path: (to.path||[]).slice(), up: at}); // Any perf reasons to CPU schedule this .keys( ?
-					at.node = state_ify(at.node, k, s, cat.link);
-					!g && cat.todo.length && to.push(cat);
-					// ---------------
-					var id = as.seen.length;
-					(as.wait || (as.wait = {}))[id] = '';
-					tmp = (cat.ref = (g? d : k? at.ref.get(k) : at.ref))._;
-					if(!g && k && at.link['#'] && at.ref._.soul !== at.link['#'] && at.ref._.link !== at.link['#']){
-						cat.ref = root.$.get(at.link['#']).get(k);
-						tmp = cat.ref._;
+		// wrapped via get(job). Once all souls are known, ran() sends job.graph out and routes acks to the callback.
+		Gun.chain.put = function (data, callback, job) {
+			const gun = this;
+			const context = gun._;
+			const root = context.root;
+			job = job || {};
+			job.root = context.root;
+			if (!job.run) {
+				job.run = root.once;
+			}
+			stun(job, context.id); // tell reads that this chain is being written
+			job.ack = job.ack || callback;
+			job.via = job.via || gun;
+			job.data = job.data || data;
+			if (!job.soul) {
+				job.soul = context.soul || (typeof callback === 'string' && callback);
+			}
+			const state = (job.state = job.state || Gun.state());
+			if (typeof data === 'function') {
+				data((resolvedData) => {
+					job.data = resolvedData;
+					gun.put(undefined, undefined, job);
+				});
+				return gun;
+			}
+			if (!job.soul) {
+				get(job);
+				return gun;
+			}
+			job.$ = root.$.get(job.soul); // TODO: This may not allow user-defined chain types.
+			job.todo = [{ it: job.data, ref: job.$ }];
+			job.turn = job.turn || runInTurn;
+			job.ran = job.ran || ran;
+			// TODO: PERF: only chains that are really modified need to be held back.
+			(function walk() {
+				let waitId;
+				let isChain;
+				let scratch;
+				let child;
+				let key;
+				let parent;
+				const todo = job.todo;
+				parent = todo.pop();
+				let value = parent.it;
+				parent.ref && parent.ref._.id;
+				let validity;
+				stun(job, parent.ref);
+				scratch = parent.todo;
+				if (scratch) {
+					key = scratch.pop();
+					value = value[key];
+					if (scratch.length) {
+						todo.push(parent);
 					}
-					if(tmp = (d && (d._||'')['#']) || tmp.soul || tmp.link){
-						stun(as, cat.ref);
-						got({soul: tmp});
-					} else if(g){
-						cat.ref.get(got, {run: as.run, /*hatch: 0,*/ v2020:1, out:{get:{'.':' '}}});
-					} else if(at.fresh){
-						cat.fresh = 1;
-						stun(as, cat.ref);
-						got({soul: at.link['#'] + '/' + k});
-					} else if(k && !at.link['#']){
-						(at.wait || (at.wait = [])).push(function kid(){
-							var ref, l;
-							if(at.fresh){
-								cat.fresh = 1;
-								stun(as, cat.ref);
-								got({soul: at.link['#'] + '/' + k});
+				}
+				if (key) {
+					(todo.path || (todo.path = [])).push(key);
+				}
+				validity = isValid(value);
+				if (!validity && !(isChain = Gun.is(value))) {
+					if (!Object.plain(value)) {
+						ran.err(
+							job,
+							'Invalid data: ' +
+								describeType(value) +
+								' at ' +
+								(job.via.back(
+									(ancestor) => {
+										if (ancestor.get) {
+											scratch.push(ancestor.get);
+										}
+									},
+									(scratch = [])
+								) || scratch.join('.')) +
+								'.' +
+								(todo.path || []).join('.')
+						);
+						return;
+					}
+					const seen = job.seen || (job.seen = []);
+					let index = seen.length;
+					while (index--) {
+						if (value === (scratch = seen[index]).it) {
+							value = scratch.link;
+							validity = value;
+							break;
+						}
+					}
+				}
+				if (key && validity) {
+					parent.node = setState(parent.node, key, state, value);
+				} else {
+					if (!job.seen) {
+						ran.err(job, 'Data at root of graph must be a node (an object).');
+						return;
+					}
+					job.seen.push(
+						(child = {
+							it: value,
+							link: {},
+							todo: isChain ? [] : Object.keys(value).sort().reverse(),
+							path: (todo.path || []).slice(),
+							up: parent
+						})
+					);
+					parent.node = setState(parent.node, key, state, child.link);
+					if (!isChain && child.todo.length) {
+						todo.push(child);
+					}
+					// Find out which soul this object gets; got() is called as soon as it is known.
+					waitId = job.seen.length;
+					(job.wait || (job.wait = {}))[waitId] = '';
+					scratch = (child.ref = isChain ? value : key ? parent.ref.get(key) : parent.ref)._;
+					if (
+						!isChain &&
+						key &&
+						parent.link['#'] &&
+						parent.ref._.soul !== parent.link['#'] &&
+						parent.ref._.link !== parent.link['#']
+					) {
+						child.ref = root.$.get(parent.link['#']).get(key);
+						scratch = child.ref._;
+					}
+					scratch = (value && (value._ || '')['#']) || scratch.soul || scratch.link;
+					if (scratch) {
+						stun(job, child.ref);
+						got({ soul: scratch });
+					} else if (isChain) {
+						child.ref.get(got, { run: job.run, v2020: 1, out: { get: { '.': ' ' } } });
+					} else if (parent.fresh) {
+						child.fresh = 1;
+						stun(job, child.ref);
+						got({ soul: parent.link['#'] + '/' + key });
+					} else if (key && !parent.link['#']) {
+						(parent.wait || (parent.wait = [])).push(() => {
+							let childRef;
+							if (parent.fresh) {
+								child.fresh = 1;
+								stun(job, child.ref);
+								got({ soul: parent.link['#'] + '/' + key });
 								return;
 							}
-							cat.ref = ref = root.$.get(at.link['#']).get(k);
-							stun(as, ref);
-							(l = ref._.link)? got({soul: l}) : ref.get(got, {run: as.run, /*hatch: 0,*/ v2020:1, out:{get:{'.':' '}}});
+							child.ref = childRef = root.$.get(parent.link['#']).get(key);
+							stun(job, childRef);
+							const linkedSoul = childRef._.link;
+							if (linkedSoul) {
+								got({ soul: linkedSoul });
+							} else {
+								childRef.get(got, { run: job.run, v2020: 1, out: { get: { '.': ' ' } } });
+							}
 						});
 					} else {
-						cat.ref.get(got, {run: as.run, /*hatch: 0,*/ v2020:1, out:{get:{'.':' '}}}); // TODO: BUG! This should be got ONLY soul to prevent full data from being loaded. // Fixed now?
+						// TODO: This should fetch only the soul, not the full data.
+						child.ref.get(got, { run: job.run, v2020: 1, out: { get: { '.': ' ' } } });
 					}
-					//setTimeout(function(){ if(F){ return } console.log("I HAVE NOT BEEN CALLED!", path, id, cat.ref._.id, k) }, 9000); var F; // MAKE SURE TO ADD F = 1 below!
-					function got(msg, eve){
-						var end = cat.link['#'];
-						if(eve){ eve.off(); eve.rid(msg) } // TODO: Too early! Check all peers ack not found.
-						// TODO: BUG maybe? Make sure this does not pick up a link change wipe, that it uses the changing link instead.
-						var soul = end || msg.soul || (tmp = (msg.$$||msg.$)._||'').soul || tmp.link || ((tmp = tmp.put||'')._||'')['#'] || tmp['#'] || (((tmp = msg.put||'') && msg.$$)? tmp['#'] : (tmp['=']||tmp[':']||'')['#']);
-						!end && stun(as, msg.$);
-						if(!soul && !at.link['#']){ // check soul link above us
-							(at.wait || (at.wait = [])).push(function(){ got(msg, eve) }) // wait
+					function got(msg, listener) {
+						let soul;
+						const knownSoul = child.link['#'];
+						// TODO: Too early! Check that all peers replied "not found".
+						if (listener) {
+							listener.off();
+							listener.rid(msg);
+						}
+						// TODO: BUG? Make sure this does not pick up a cleared link instead of the changing one.
+						soul =
+							knownSoul ||
+							msg.soul ||
+							(scratch = (msg.$$ || msg.$)._ || '').soul ||
+							scratch.link ||
+							((scratch = scratch.put || '')._ || '')['#'] ||
+							scratch['#'] ||
+							((scratch = msg.put || '') && msg.$$
+								? scratch['#']
+								: (scratch['='] || scratch[':'] || '')['#']);
+						if (!knownSoul) {
+							stun(job, msg.$);
+						}
+						if (!soul && !parent.link['#']) {
+							// The parent's soul is not known yet: wait for it.
+							(parent.wait || (parent.wait = [])).push(() => {
+								got(msg, listener);
+							});
 							return;
 						}
-						if(!soul){
+						// Nothing exists there yet: derive a soul from the path.
+						if (!soul) {
 							soul = [];
-							(msg.$$||msg.$).back(function(at){
-								if(tmp = at.soul || at.link){ return soul.push(tmp) }
-								soul.push(at.get);
+							(msg.$$ || msg.$).back((ancestor) => {
+								scratch = ancestor.soul || ancestor.link;
+								if (scratch) {
+									return soul.push(scratch);
+								}
+								soul.push(ancestor.get);
 							});
 							soul = soul.reverse().join('/');
-							cat.fresh = 1;
+							child.fresh = 1;
 						}
-						cat.link['#'] = soul;
-						!g && (((as.graph || (as.graph = Object.create(null)))[soul] = (cat.node || (cat.node = {_:{}})))._['#'] = soul);
-						delete as.wait[id];
-						cat.wait && setTimeout.each(cat.wait, function(cb){ cb && cb() });
-						as.ran(as);
-					};
-					// ---------------
+						child.link['#'] = soul;
+						if (!isChain) {
+							((job.graph || (job.graph = Object.create(null)))[soul] =
+								child.node || (child.node = { _: {} }))._['#'] = soul;
+						}
+						delete job.wait[waitId];
+						if (child.wait) {
+							setTimeout.each(child.wait, (resume) => {
+								if (resume) {
+									resume();
+								}
+							});
+						}
+						job.ran(job);
+					}
 				}
-				if(!to.length){ return as.ran(as) }
-				as.turn(walk);
-			}());
+				if (!todo.length) {
+					return job.ran(job);
+				}
+				job.turn(walk);
+			})();
 			return gun;
-		}
+		};
 
-		// Mark chain `id` as being written by this put run (root.stun registry). Reads that started
-		// later on that chain (see `any` in get) wait until the write finishes, then run.
-		function stun(as, id){
-			if(!id){ return } id = (id._||'').id||id;
-			var run = as.root.stun || (as.root.stun = {on: Gun.on}), test = {}, tmp;
-			as.stun || (as.stun = run.on('stun', function(){ }));
-			if(tmp = run.on(''+id)){ tmp.the.last.next(test) }
-			if(test.run >= as.run){ return }
-			run.on(''+id, function(test){
-				if(as.stun.end){
+		// Mark a chain as being written by this put (root.stun registry). Reads that started
+		// later on that chain (see any() in get) wait until the write finishes, then run.
+		function stun(job, chainOrId) {
+			if (!chainOrId) {
+				return;
+			}
+			chainOrId = (chainOrId._ || '').id || chainOrId;
+			const registry = job.root.stun || (job.root.stun = { on: Gun.on });
+			const probe = {};
+			if (!job.stun) {
+				job.stun = registry.on('stun', () => {});
+			}
+			const existing = registry.on('' + chainOrId);
+			if (existing) {
+				existing.the.last.next(probe);
+			}
+			if (probe.run >= job.run) {
+				return;
+			}
+			registry.on('' + chainOrId, function (check) {
+				if (job.stun.end) {
 					this.off();
-					this.to.next(test);
+					this.to.next(check);
 					return;
 				}
-				test.run = test.run || as.run;
-				test.stun = test.stun || as.stun; return;
-				if(this.to.to){
-					this.the.last.next(test);
-					return;
-				}
-				test.stun = as.stun;
+				check.run = check.run || job.run;
+				check.stun = check.stun || job.stun;
 			});
 		}
 
-		// Finish a put once nothing is pending: register an ask() for acks (cb called per ack, stops
-		// after opt.acks), then emit 'out' with the assembled graph. The message's `_` hatch
+		// Finish a put once nothing is pending: register an ask() for acks (the callback runs per ack, until
+		// opt.acks is exceeded), then emit 'out' with the assembled graph. The message's `_` hatch
 		// function ends the stun and resumes reads that were held. ran.err reports invalid data.
-		function ran(as){
-			if(as.err){ ran.end(as.stun, as.root); return } // move log handle here.
-			if(as.todo.length || as.end || !Object.empty(as.wait)){ return } as.end = 1;
-			//(as.retry = function(){ as.acks = 0;
-			var cat = (as.$.back(-1)._), root = cat.root, ask = cat.ask(function(ack){
+		function ran(job) {
+			let ackCount;
+			if (job.err) {
+				ran.end(job.stun, job.root);
+				return;
+			}
+			if (job.todo.length || job.end || !Object.empty(job.wait)) {
+				return;
+			}
+			job.end = 1;
+			const rootContext = job.$.back(-1)._;
+			const root = rootContext.root;
+			const askId = rootContext.ask(function (ack) {
 				root.on('ack', ack);
-				if(ack.err && !ack.lack){ Gun.log(ack) }
-				if(++acks > (as.acks || 0)){ this.off() } // Adjustable ACKs! Only 1 by default.
-				if(!as.ack){ return }
-				as.ack(ack, this);
-			}, as.opt), acks = 0, stun = as.stun, tmp;
-			(tmp = function(){ // this is not official yet, but quick solution to hack in for now.
-				if(!stun){ return }
-				ran.end(stun, root);
-				setTimeout.each(Object.keys(stun = stun.add||''), function(cb){ if(cb = stun[cb]){cb()} }); // resume the stunned reads // Any perf reasons to CPU schedule this .keys( ?
-			}).hatch = tmp; // this is not official yet ^
-			//console.log(1, "PUT", as.run, as.graph);
-			if(as.ack && !as.ok){ as.ok = as.acks || 9 } // TODO: In future! Remove this! This is just old API support.
-			(as.via._).on('out', {put: as.out = as.graph, ok: as.ok && {'@': as.ok+1}, opt: as.opt, '#': ask, _: tmp});
-			//})();
-		}; ran.end = function(stun,root){
-			stun.end = noop; // like with the earlier id, cheaper to make this flag a function so below callbacks do not have to do an extra type check.
-			if(stun.the.to === stun && stun === stun.the.last){ delete root.stun }
-			stun.off();
-		}; ran.err = function(as, err){
-			(as.ack||noop).call(as, as.out = { err: as.err = Gun.log(err) });
-			as.ran(as);
+				if (ack.err && !ack.lack) {
+					Gun.log(ack);
+				}
+				// By default only the first ack is reported.
+				if (++ackCount > (job.acks || 0)) {
+					this.off();
+				}
+				if (!job.ack) {
+					return;
+				}
+				job.ack(ack, this);
+			}, job.opt);
+			ackCount = 0;
+			let heldReads = job.stun;
+			const finish = function () {
+				// Runs when the batch ends: release the reads that were held back.
+				if (!heldReads) {
+					return;
+				}
+				ran.end(heldReads, root);
+				setTimeout.each(Object.keys((heldReads = heldReads.add || '')), (resume) => {
+					resume = heldReads[resume];
+					if (resume) {
+						resume();
+					}
+				});
+			};
+			finish.hatch = finish; // read by fire(). TODO: not an official API yet
+			// TODO: Only for old API support. Remove in future.
+			if (job.ack && !job.ok) {
+				job.ok = job.acks || 9;
+			}
+			job.via._.on('out', {
+				put: (job.out = job.graph),
+				ok: job.ok && { '@': job.ok + 1 },
+				opt: job.opt,
+				'#': askId,
+				_: finish
+			});
 		}
+		ran.end = function (stunHandle, root) {
+			// a function is truthy too, and can still be called like the listener it replaces
+			stunHandle.end = noop;
+			if (stunHandle.the.to === stunHandle && stunHandle === stunHandle.the.last) {
+				delete root.stun;
+			}
+			stunHandle.off();
+		};
+		ran.err = function (job, message) {
+			(job.ack || noop).call(job, (job.out = { err: (job.err = Gun.log(message)) }));
+			job.ran(job);
+		};
 
 		// For puts on a chain without a soul (e.g. gun.get("a").get("b").put(x)): wrap the data in
 		// {key: data} for each level up to the nearest soul chain (or a new uuid), then put there.
-		function get(as){
-			var at = as.via._, tmp;
-			as.via = as.via.back(function(at){
-				if(at.soul || !at.get){ return at.$ }
-				tmp = as.data; (as.data = {})[at.get] = tmp;
+		function get(job) {
+			let innerData;
+			const context = job.via._;
+			job.via = job.via.back((ancestor) => {
+				if (ancestor.soul || !ancestor.get) {
+					return ancestor.$;
+				}
+				innerData = job.data;
+				(job.data = {})[ancestor.get] = innerData;
 			});
-			if(!as.via || !as.via._.soul){
-				as.via = at.root.$.get(((as.data||'')._||'')['#'] || at.$.back('opt.uuid')())
+			if (!job.via || !job.via._.soul) {
+				job.via = context.root.$.get(((job.data || '')._ || '')['#'] || context.$.back('opt.uuid')());
 			}
-			as.via.put(as.data, as.ack, as);
-			
-
-			return;
-			if(at.get && at.back.soul){
-				tmp = as.data;
-				as.via = at.back.$;
-				(as.data = {})[at.get] = tmp; 
-				as.via.put(as.data, as.ack, as);
-				return;
-			}
+			job.via.put(job.data, job.ack, job);
 		}
-		function check(d, tmp){ return ((d && (tmp = d.constructor) && tmp.name) || typeof d) }
+		// Name of a value's type for error messages, e.g. "Array".
+		function describeType(value, constructorFn) {
+			return (value && (constructorFn = value.constructor) && constructorFn.name) || typeof value;
+		}
 
-		var u, empty = {}, noop = function(){}, turn = setTimeout.turn, valid = Gun.valid, state_ify = Gun.state.ify;
-		var iife = function(fn,as){fn.call(as||empty)}
+		noop = function () {};
+		runInTurn = setTimeout.turn;
+		isValid = Gun.valid;
+		setState = Gun.state.ify;
 	})(USE, './put');
 
 	// ============================================================
 	// SECTION: core / index — module assembly: core chain modules, then the full default bundle
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root');
+	USE((module) => {
+		const Gun = USE('./root');
 		USE('./chain');
 		USE('./back');
 		USE('./put');
@@ -1627,8 +3048,8 @@
 		module.exports = Gun;
 	})(USE, './core');
 
-	;USE(function(module){
-		var Gun = USE('./root');
+	USE((module) => {
+		const Gun = USE('./root');
 		USE('./shim');
 		USE('./onto');
 		USE('./book');
@@ -1649,1228 +3070,2168 @@
 	// ============================================================
 	// SECTION: on / once / off — public subscription API
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root');
+	USE((module) => {
+		const Gun = USE('./root');
 		// on("event", fn): raw listener on this chain's event emitter. on(fn, opt): persistent
-		// subscription, which is gun.get(fn, {on:1, not:1}), so it is called with (data, key, msg, eve)
+		// subscription, which is gun.get(fn, {on:1, not:1}), so it is called with (data, key, msg, listener)
 		// and undefined (not found) data is skipped. on(fn, true) is shorthand for {change: true}.
-		Gun.chain.on = function(tag, arg, eas, as){ // don't rewrite!
-			var gun = this, cat = gun._, root = cat.root, act, off, id, tmp;
-			if(typeof tag === 'string'){
-				if(!arg){ return cat.on(tag) }
-				act = cat.on(tag, arg, eas || cat, as);
-				if(eas && eas.$){
-					(eas.subs || (eas.subs = [])).push(act);
+		Gun.chain.on = function (tag, callbackOrOptions, listenerContext, options) {
+			const gun = this;
+			const context = gun._;
+			if (typeof tag === 'string') {
+				if (!callbackOrOptions) {
+					return context.on(tag);
+				}
+				const handle = context.on(tag, callbackOrOptions, listenerContext || context, options);
+				if (listenerContext && listenerContext.$) {
+					(listenerContext.subs || (listenerContext.subs = [])).push(handle);
 				}
 				return gun;
 			}
-			var opt = arg;
-			(opt = (true === opt)? {change: true} : opt || {}).not = 1; opt.on = 1;
-			//opt.at = cat;
-			//opt.ok = tag;
-			//opt.last = {};
-			var wait = {}; // can we assign this to the at instead, like in once?
-			gun.get(tag, opt);
-			/*gun.get(function on(data,key,msg,eve){ var $ = this;
-				if(tmp = root.hatch){ // quick hack!
-					if(wait[$._.id]){ return } wait[$._.id] = 1;
-					tmp.push(function(){on.call($, data,key,msg,eve)});
-					return;
-				}; wait = {}; // end quick hack.
-				tag.call($, data,key,msg,eve);
-			}, opt); // TODO: PERF! Event listener leak!!!?*/
-			/*
-			function one(msg, eve){
-				if(one.stun){ return }
-				var at = msg.$._, data = at.put, tmp;
-				if(tmp = at.link){ data = root.$.get(tmp)._.put }
-				if(opt.not===u && u === data){ return }
-				if(opt.stun===u && (tmp = root.stun) && (tmp = tmp[at.id] || tmp[at.back.id]) && !tmp.end){ // Remember! If you port this into `.get(cb` make sure you allow stun:0 skip option for `.put(`.
-					tmp[id] = function(){one(msg,eve)};
-					return;
-				}
-				//tmp = one.wait || (one.wait = {}); console.log(tmp[at.id] === ''); if(tmp[at.id] !== ''){ tmp[at.id] = tmp[at.id] || setTimeout(function(){tmp[at.id]='';one(msg,eve)},1); return } delete tmp[at.id];
-				// call:
-				if(opt.as){
-					opt.ok.call(opt.as, msg, eve || one);
-				} else {
-					opt.ok.call(at.$, data, msg.get || at.get, msg, eve || one);
-				}
-			};
-			one.at = cat;
-			(cat.act||(cat.act={}))[id = String.random(7)] = one;
-			one.off = function(){ one.stun = 1; if(!cat.act){ return } delete cat.act[id] }
-			cat.on('out', {get: {}});*/
+			let readOptions = callbackOrOptions;
+			readOptions = readOptions === true ? { change: true } : readOptions || {};
+			readOptions.not = 1;
+			readOptions.on = 1;
+			gun.get(tag, readOptions);
 			return gun;
-		}
-		// Rules:
-		// 1. If cached, should be fast, but not read while write.
-		// 2. Should not retrigger other listeners, should get triggered even if nothing found.
-		// 3. If the same callback passed to many different once chains, each should resolve - an unsubscribe from the same callback should not effect the state of the other resolving chains, if you do want to cancel them all early you should mutate the callback itself with a flag & check for it at top of callback
-		// once(cb): wait opt.wait ms (default 99) after the latest data, following links, then call
-		// cb(data, key) one time and unsubscribe (soul/key chains). once() with no cb returns a chain.
-		Gun.chain.once = function(cb, opt){ opt = opt || {}; // avoid rewriting
-			if(!cb){ return none(this,opt) }
-			var gun = this, cat = gun._, root = cat.root, data = cat.put, id = String.random(7), one, tmp;
-			gun.get(function(data,key,msg,eve){
-				var $ = this, at = $._, one = (at.one||(at.one={}));
-				if(eve.stun){ return } if('' === one[id]){ return }
-				if(true === (tmp = Gun.valid(data))){ once(); return }
-				if('string' == typeof tmp){ return } // TODO: BUG? Will this always load?
-				clearTimeout((cat.one||'')[id]); // clear "not found" since they only get set on cat.
-				clearTimeout(one[id]); one[id] = setTimeout(once, opt.wait||99); // TODO: Bug? This doesn't handle plural chains.
-				function once(f){
-					if(!at.has && !at.soul){ at = {put: data, get: key} } // handles non-core messages.
-					if(u === (tmp = at.put)){ tmp = ((msg.$$||'')._||'').put }
-					if('string' == typeof Gun.valid(tmp)){
-						tmp = root.$.get(tmp)._.put;
-						if(tmp === u && !f){
-							one[id] = setTimeout(function(){ once(1) }, opt.wait||99); // TODO: Quick fix. Maybe use ack count for more predictable control?
-							return
-						}
+		};
+		// Rules for once():
+		// 1. If cached, be fast, but never read during a write.
+		// 2. Do not trigger other listeners. Do get called, even if nothing is found.
+		// 3. One callback may be passed to many once() chains and each must resolve. To cancel them all
+		//    early, check a flag of your own at the top of the callback.
+		// once(callback): wait opt.wait ms (default 99) after the latest data, following links, then call
+		// callback(data, key) one time and unsubscribe (soul/key chains). Without a callback it returns a chain.
+		Gun.chain.once = function (callback, options) {
+			let current;
+			options = options || {};
+			if (!callback) {
+				return chainableOnce(this, options);
+			}
+			const gun = this;
+			const context = gun._;
+			const root = context.root;
+			const onceId = String.random(7);
+			gun.get(
+				function (data, key, msg, listener) {
+					const dataChain = this;
+					let dataContext = dataChain._;
+					const timers = dataContext.one || (dataContext.one = {});
+					if (listener.stun) {
+						return;
 					}
-					//console.log("AND VANISHED", data);
-					if(eve.stun){ return } if('' === one[id]){ return } one[id] = '';
-					if(cat.soul || cat.has){ eve.off() } // TODO: Plural chains? // else { ?.off() } // better than one check?
-					cb.call($, tmp, at.get);
-					clearTimeout(one[id]); // clear "not found" since they only get set on cat. // TODO: This was hackily added, is it necessary or important? Probably not, in future try removing this. Was added just as a safety for the `&& !f` check.
-				};
-			}, {on: 1});
+					if (timers[onceId] === '') {
+						return;
+					}
+					current = Gun.valid(data);
+					if (current === true) {
+						fireOnce();
+						return;
+					}
+					// A link: wait for the linked node. TODO: BUG? Will that always load?
+					if (typeof current === 'string') {
+						return;
+					}
+					clearTimeout((context.one || '')[onceId]); // "not found" timers are only set on this context
+					// TODO: BUG? This does not handle chains with several items.
+					clearTimeout(timers[onceId]);
+					timers[onceId] = setTimeout(fireOnce, options.wait || 99);
+					function fireOnce(isRetry) {
+						// Non-core chain types.
+						if (!dataContext.has && !dataContext.soul) {
+							dataContext = { put: data, get: key };
+						}
+						current = dataContext.put;
+						if (current === undefined) {
+							current = ((msg.$$ || '')._ || '').put;
+						}
+						if (typeof Gun.valid(current) === 'string') {
+							current = root.$.get(current)._.put;
+							if (current === undefined && !isRetry) {
+								// TODO: Quick fix. Counting acks might be more predictable.
+								timers[onceId] = setTimeout(() => {
+									fireOnce(1);
+								}, options.wait || 99);
+								return;
+							}
+						}
+						if (listener.stun) {
+							return;
+						}
+						if (timers[onceId] === '') {
+							return;
+						}
+						timers[onceId] = '';
+						// TODO: What about chains with several items (maps)?
+						if (context.soul || context.has) {
+							listener.off();
+						}
+						callback.call(dataChain, current, dataContext.get);
+						// TODO: Added as a safety net for the retry above. Probably not needed; try to remove it.
+						clearTimeout(timers[onceId]);
+					}
+				},
+				{ on: 1 }
+			);
 			return gun;
-		}
-		function none(gun,opt,chain){
-			Gun.log.once("valonce", "Chainable val is experimental, its behavior and API may change moving forward. Please play with it and report bugs and ideas on how to improve it.");
-			(chain = gun.chain())._.nix = gun.once(function(data, key){ chain._.on('in', this._) });
-			chain._.lex = gun._.lex; // TODO: Better approach in future? This is quick for now.
+		};
+		function chainableOnce(gun, options, chain) {
+			Gun.log.once(
+				'valonce',
+				'Chainable val is experimental, its behavior and API may change moving forward. Please play with it and report bugs and ideas on how to improve it.'
+			);
+			chain = gun.chain();
+			chain._.nix = gun.once(function (data, key) {
+				chain._.on('in', this._);
+			});
+			chain._.lex = gun._.lex; // TODO: find a better approach
 			return chain;
 		}
 
 		// Unsubscribe aggressively: remove this chain from its parent, clear listeners, asks and cached
 		// data (including root.graph for a soul chain), off() linked and child chains, emit 'off'.
-		Gun.chain.off = function(){
-			// make off more aggressive. Warning, it might backfire!
-			var gun = this, at = gun._, tmp;
-			var cat = at.back;
-			if(!cat){ return }
-			at.ack = 0; // so can resubscribe.
-			if(tmp = cat.next){
-				if(tmp[at.get]){
-					delete tmp[at.get];
+		Gun.chain.off = function () {
+			const gun = this;
+			const context = gun._;
+			const parentContext = context.back;
+			if (!parentContext) {
+				return;
+			}
+			context.ack = 0; // so that it can subscribe again
+			let field = parentContext.next;
+			if (field) {
+				if (field[context.get]) {
+					delete field[context.get];
 				} else {
-
 				}
 			}
-			// TODO: delete cat.one[map.id]?
-			if (tmp = cat.any) {
-				delete cat.any;
-				cat.any = {};
+			// TODO: also delete the once() timers of this chain?
+			field = parentContext.any;
+			if (field) {
+				delete parentContext.any;
+				parentContext.any = {};
 			}
-			if((tmp = cat.ask) && 'function' != typeof tmp){
-				delete tmp[at.get];
+			field = parentContext.ask;
+			if (field && typeof field !== 'function') {
+				delete field[context.get];
 			}
-			if(tmp = cat.put){
-				delete tmp[at.get];
+			field = parentContext.put;
+			if (field) {
+				delete field[context.get];
 			}
-			if(tmp = at.soul){
-				delete cat.root.graph[tmp];
+			field = context.soul;
+			if (field) {
+				delete parentContext.root.graph[field];
 			}
-			if(tmp = at.map){
-				Object.keys(tmp).forEach(function(i,at){ at = tmp[i]; //obj_map(tmp, function(at){
-					if(at.link){
-						cat.root.$.get(at.link).off();
+			field = context.map;
+			if (field) {
+				Object.keys(field).forEach((id, mapped) => {
+					mapped = field[id];
+					if (mapped.link) {
+						parentContext.root.$.get(mapped.link).off();
 					}
 				});
 			}
-			if(tmp = at.next){
-				Object.keys(tmp).forEach(function(i,neat){ neat = tmp[i]; //obj_map(tmp, function(neat){
-					neat.$.off();
+			field = context.next;
+			if (field) {
+				Object.keys(field).forEach((key, child) => {
+					child = field[key];
+					child.$.off();
 				});
 			}
-			at.on('off', {});
+			context.on('off', {});
 			return gun;
-		}
-		var empty = {}, noop = function(){}, u;
+		};
 	})(USE, './on');
 
 	// ============================================================
 	// SECTION: map / LEX — iterate over a node's children and lexical key filters
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root'), next = Gun.chain.get.next;
+	USE((module) => {
+		let noop;
+		const Gun = USE('./root');
+		const previousNext = Gun.chain.get.next;
 		// get({...}) with a LEX query: {'#': soul} gets that soul; otherwise return a child chain
 		// that only receives 'in' events whose key matches the query (String.match).
-		Gun.chain.get.next = function(gun, lex){ var tmp;
-			if(!Object.plain(lex)){ return (next||noop)(gun, lex) }
-			if(tmp = ((tmp = lex['#'])||'')['='] || tmp){ return gun.get(tmp) }
-			(tmp = gun.chain()._).lex = lex; // LEX!
-			gun.on('in', function(eve){
-				if(String.match(eve.get|| (eve.put||'')['.'], lex['.'] || lex['#'] || lex)){
-					tmp.on('in', eve);
+		Gun.chain.get.next = function (gun, lex) {
+			if (!Object.plain(lex)) {
+				return (previousNext || noop)(gun, lex);
+			}
+			let target = lex['#'];
+			target = (target || '')['='] || target;
+			if (target) {
+				return gun.get(target);
+			}
+			target = gun.chain()._;
+			target.lex = lex;
+			gun.on('in', function (msg) {
+				if (String.match(msg.get || (msg.put || '')['.'], lex['.'] || lex['#'] || lex)) {
+					target.on('in', msg);
 				}
-				this.to.next(eve);
+				this.to.next(msg);
 			});
-			return tmp.$;
-		}
-		// map(): child chain (cached as cat.each) that links to every child node of this node, optionally
+			return target.$;
+		};
+		// map(): child chain (cached as context.each) that links to every child node of this node, optionally
 		// filtered by a LEX. map(fn): experimental transform: fn's return value replaces each item
 		// (undefined skips it).
-		Gun.chain.map = function(cb, opt, t){
-			var gun = this, cat = gun._, lex, chain;
-			if(Object.plain(cb)){ lex = cb['.']? cb : {'.': cb}; cb = u }
-			if(!cb){
-				if(chain = cat.each){ return chain }
-				(cat.each = chain = gun.chain())._.lex = lex || chain._.lex || cat.lex;
+		Gun.chain.map = function (callbackOrLex, options, unusedArg) {
+			let chain;
+			const gun = this;
+			const context = gun._;
+			let lex;
+			if (Object.plain(callbackOrLex)) {
+				lex = callbackOrLex['.'] ? callbackOrLex : { '.': callbackOrLex };
+				callbackOrLex = undefined;
+			}
+			if (!callbackOrLex) {
+				chain = context.each;
+				if (chain) {
+					return chain;
+				}
+				(context.each = chain = gun.chain())._.lex = lex || chain._.lex || context.lex;
 				chain._.nix = gun.back('nix');
-				gun.on('in', map, chain._);
+				gun.on('in', linkMatchingChild, chain._);
 				return chain;
 			}
-			Gun.log.once("mapfn", "Map functions are experimental, their behavior and API may change moving forward. Please play with it and report bugs and ideas on how to improve it.");
+			Gun.log.once(
+				'mapfn',
+				'Map functions are experimental, their behavior and API may change moving forward. Please play with it and report bugs and ideas on how to improve it.'
+			);
 			chain = gun.chain();
-			gun.map().on(function(data, key, msg, eve){
-				var next = (cb||noop).call(this, data, key, msg, eve);
-				if(u === next){ return }
-				if(data === next){ return chain._.on('in', msg) }
-				if(Gun.is(next)){ return chain._.on('in', next._) }
-				var tmp = Object.assign(Object.create(null), msg.put); tmp['='] = next; 
-				chain._.on('in', {get: key, put: tmp});
+			gun.map().on(function (data, key, msg, eve) {
+				const mapped = (callbackOrLex || noop).call(this, data, key, msg, eve);
+				if (mapped === undefined) {
+					return;
+				}
+				if (data === mapped) {
+					return chain._.on('in', msg);
+				}
+				if (Gun.is(mapped)) {
+					return chain._.on('in', mapped._);
+				}
+				const update = Object.assign(Object.create(null), msg.put);
+				update['='] = mapped;
+				chain._.on('in', { get: key, put: update });
 			});
 			return chain;
+		};
+		function linkMatchingChild(msg) {
+			this.to.next(msg);
+			const mapContext = this.as;
+			const gun = msg.$;
+			const dataContext = gun._;
+			const put = msg.put;
+			// Only map over nodes. If the data is not a node there is nothing to map. (This relies on link()
+			// filtering out the chains above.)
+			if (!dataContext.soul && !msg.$$) {
+				return;
+			}
+			const filter = mapContext.lex;
+			if (filter && !String.match(msg.get || (put || '')['.'], filter['.'] || filter['#'] || filter)) {
+				return;
+			}
+			Gun.on.link(msg, mapContext);
 		}
-		function map(msg){ this.to.next(msg);
-			var cat = this.as, gun = msg.$, at = gun._, put = msg.put, tmp;
-			if(!at.soul && !msg.$$){ return } // this line took hundreds of tries to figure out. It only works if core checks to filter out above chains during link tho. This says "only bother to map on a node" for this layer of the chain. If something is not a node, map should not work.
-			if((tmp = cat.lex) && !String.match(msg.get|| (put||'')['.'], tmp['.'] || tmp['#'] || tmp)){ return }
-			Gun.on.link(msg, cat);
-		}
-		var noop = function(){}, event = {stun: noop, off: noop}, u;
+		noop = function () {};
 	})(USE, './map');
 
 	// ============================================================
 	// SECTION: set — add items to an unordered set by linking them under their soul
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root');
+	USE((module) => {
+		const Gun = USE('./root');
 		// Nodes/links are linked as {soul: {"#": soul}}; plain objects are first put under a new uuid
 		// soul and then linked; gun chains are linked by their resolved soul. Returns the item chain.
-		Gun.chain.set = function(item, cb, opt){
-			var gun = this, root = gun.back(-1), soul, tmp;
-			cb = cb || function(){};
-			opt = opt || {}; opt.item = opt.item || item;
-			if(soul = ((item||'')._||'')['#']){ (item = {})['#'] = soul } // check if node, make link.
-			if('string' == typeof (tmp = Gun.valid(item))){ return gun.get(soul = tmp).put(item, cb, opt) } // check if link
-			if(!Gun.is(item)){
-				if(Object.plain(item)){
-					item = root.get(soul = gun.back('opt.uuid')()).put(item);
-				}
-				return gun.get(soul || root.back('opt.uuid')(7)).put(item, cb, opt);
+		Gun.chain.set = function (item, callback, options) {
+			const gun = this;
+			const root = gun.back(-1);
+			callback = callback || function () {};
+			options = options || {};
+			options.item = options.item || item;
+			// An existing node: store a link to it.
+			let soul = ((item || '')._ || '')['#'];
+			if (soul) {
+				item = {};
+				item['#'] = soul;
 			}
-			gun.put(function(go){
-				item.get(function(soul, o, msg){ // TODO: BUG! We no longer have this option? & go error not handled?
-					if(!soul){ return cb.call(gun, {err: Gun.log('Only a node can be linked! Not "' + msg.put + '"!')}) }
-					(tmp = {})[soul] = {'#': soul}; go(tmp);
-				},true);
-			})
+			let link = Gun.valid(item);
+			if (typeof link === 'string') {
+				return gun.get((soul = link)).put(item, callback, options);
+			}
+			if (!Gun.is(item)) {
+				if (Object.plain(item)) {
+					item = root.get((soul = gun.back('opt.uuid')())).put(item);
+				}
+				return gun.get(soul || root.back('opt.uuid')(7)).put(item, callback, options);
+			}
+			gun.put((putLink) => {
+				item.get((itemSoul, unusedContext, msg) => {
+					// TODO: BUG! Is this case still possible? The error is not passed on to the put.
+					if (!itemSoul) {
+						return callback.call(gun, { err: Gun.log('Only a node can be linked! Not "' + msg.put + '"!') });
+					}
+					link = {};
+					link[itemSoul] = { '#': itemSoul };
+					putLink(link);
+				}, true);
+			});
 			return item;
-		}
+		};
 	})(USE, './set');
 
 	// ============================================================
 	// SECTION: mesh (DAM) — peer networking: parse, dedup, route acks, batch, relay
 	// ============================================================
-	;USE(function(module){
+	USE((module) => {
+		let hasOwn;
+		let noop;
 		USE('./shim');
 
 		// Transport-agnostic peer mesh. Transports call mesh.hi(peer) / mesh.hear(raw, peer) / mesh.bye(peer);
 		// the root's 'out' events are sent via mesh.say. opt.max limits message size, opt.pack sets
 		// the batch size, opt.puff the messages handled per turn and opt.gap the batching delay.
-		function Mesh(root){
-			var mesh = function(){};
-			var opt = root.opt || {};
+		function Mesh(root) {
+			let hear;
+			let stringify;
+			const mesh = function () {};
+			const opt = root.opt || {};
 			opt.log = opt.log || console.log;
 			opt.gap = opt.gap || opt.wait || 0;
-			opt.max = opt.max || (opt.memory? (opt.memory * 999 * 999) : 300000000) * 0.3;
-			opt.pack = opt.pack || (opt.max * 0.01 * 0.01);
-			opt.puff = opt.puff || 9; // IDEA: do a start/end benchmark, divide ops/result.
-			var puff = setTimeout.turn || setTimeout;
-			var parse = opt.parseAsync || JSON.parseAsync || function(t,cb,r){ var u, d = +new Date; try{ cb(u, JSON.parse(t,r), json.sucks(+new Date - d)) }catch(e){ cb(e) } }, json = opt.stringifyAsync || JSON.stringifyAsync || function(v,cb,r,s){ var u, d = +new Date; try{ cb(u, JSON.stringify(v,r,s), json.sucks(+new Date - d)) }catch(e){ cb(e) } }; json.sucks = function(d){ if(d > 99){ console.log("Warning: JSON blocking CPU detected. Add `gun/lib/yson.js` to fix."); json.sucks = noop } };
+			opt.max = opt.max || (opt.memory ? opt.memory * 999 * 999 : 300000000) * 0.3;
+			opt.pack = opt.pack || opt.max * 0.01 * 0.01;
+			opt.puff = opt.puff || 9; // TODO: benchmark at start and choose this automatically.
+			const runInTurn = setTimeout.turn || setTimeout;
+			const parse =
+				opt.parseAsync ||
+				JSON.parseAsync ||
+				function (text, callback, reviver) {
+					const startedAt = Date.now();
+					try {
+						callback(undefined, JSON.parse(text, reviver), stringify.sucks(Date.now() - startedAt));
+					} catch (e) {
+						callback(e);
+					}
+				};
+			stringify =
+				opt.stringifyAsync ||
+				JSON.stringifyAsync ||
+				function (value, callback, replacer, space) {
+					const startedAt = Date.now();
+					try {
+						callback(
+							undefined,
+							JSON.stringify(value, replacer, space),
+							stringify.sucks(Date.now() - startedAt)
+						);
+					} catch (e) {
+						callback(e);
+					}
+				};
+			stringify.sucks = function (elapsedMs) {
+				if (elapsedMs > 99) {
+					console.log('Warning: JSON blocking CPU detected. Add `gun/lib/yson.js` to fix.');
+					stringify.sucks = noop;
+				}
+			};
 
-			var dup = root.dup, dup_check = dup.check, dup_track = dup.track;
-
-			var ST = +new Date, LT = ST;
+			const dup = root.dup;
+			const checkDuplicate = dup.check;
+			const trackMessage = dup.track;
 
 			// Raw input from a peer. Rejects oversized messages. A JSON array is a batch, handled
 			// opt.puff messages per turn. An object or JSON object string goes to hear.one.
-			var hear = mesh.hear = function(raw, peer){
-				if(!raw){ return }
-				if(opt.max <= raw.length){ return mesh.say({dam: '!', err: "Message too big!"}, peer) }
-				if(mesh === this){
-					/*if('string' == typeof raw){ try{
-						var stat = console.STAT || {};
-						//console.log('HEAR:', peer.id, (raw||'').slice(0,250), ((raw||'').length / 1024 / 1024).toFixed(4));
-						
-						//console.log(setTimeout.turn.s.length, 'stacks', parseFloat((-(LT - (LT = +new Date))/1000).toFixed(3)), 'sec', parseFloat(((LT-ST)/1000 / 60).toFixed(1)), 'up', stat.peers||0, 'peers', stat.has||0, 'has', stat.memhused||0, stat.memused||0, stat.memax||0, 'heap mem max');
-					}catch(e){ console.log('DBG err', e) }}*/
-					hear.d += raw.length||0 ; ++hear.c } // STATS!
-				var S = peer.SH = +new Date;
-				var tmp = raw[0], msg;
-				//raw && raw.slice && console.log("hear:", ((peer.wire||'').headers||'').origin, raw.length, raw.slice && raw.slice(0,50)); //tc-iamunique-tc-package-ds1
-				if('[' === tmp){
-					parse(raw, function(err, msg){
-						if(err || !msg){ return mesh.say({dam: '!', err: "DAM JSON parse error."}, peer) }
-						console.STAT && console.STAT(+new Date, msg.length, '# on hear batch');
-						var P = opt.puff;
-						(function go(){
-							var S = +new Date;
-							var i = 0, m; while(i < P && (m = msg[i++])){ mesh.hear(m, peer) }
-							msg = msg.slice(i); // slicing after is faster than shifting during.
-							console.STAT && console.STAT(S, +new Date - S, 'hear loop');
+			hear = mesh.hear = function (raw, peer) {
+				if (!raw) {
+					return;
+				}
+				if (opt.max <= raw.length) {
+					return mesh.say({ dam: '!', err: 'Message too big!' }, peer);
+				}
+				if (mesh === this) {
+					hear.d += raw.length || 0;
+					++hear.c;
+				} // statistics
+				const heardAt = (peer.SH = Date.now());
+				const firstChar = raw[0];
+				let msg;
+				if (firstChar === '[') {
+					parse(raw, (err, messages) => {
+						if (err || !messages) {
+							return mesh.say({ dam: '!', err: 'DAM JSON parse error.' }, peer);
+						}
+						if (console.STAT) {
+							console.STAT(Date.now(), messages.length, '# on hear batch');
+						}
+						const messagesPerTurn = opt.puff;
+						(function hearNext() {
+							const turnStartedAt = Date.now();
+							let index = 0;
+							let message;
+							while (index < messagesPerTurn && (message = messages[index++])) {
+								mesh.hear(message, peer);
+							}
+							messages = messages.slice(index); // slicing after is faster than shifting during.
+							if (console.STAT) {
+								console.STAT(turnStartedAt, Date.now() - turnStartedAt, 'hear loop');
+							}
 							flush(peer); // force send all synchronously batched acks.
-							if(!msg.length){ return }
-							puff(go, 0);
-						}());
+							if (!messages.length) {
+								return;
+							}
+							runInTurn(hearNext, 0);
+						})();
 					});
-					raw = ''; // 
+					raw = ''; // let the text be garbage collected
 					return;
 				}
-				if('{' === tmp || ((raw['#'] || Object.plain(raw)) && (msg = raw))){
-					if(msg){ return hear.one(msg, peer, S) }
-					parse(raw, function(err, msg){
-						if(err || !msg){ return mesh.say({dam: '!', err: "DAM JSON parse error."}, peer) }
-						hear.one(msg, peer, S);
+				if (firstChar === '{' || ((raw['#'] || Object.plain(raw)) && (msg = raw))) {
+					if (msg) {
+						return hear.one(msg, peer, heardAt);
+					}
+					parse(raw, (err, msg) => {
+						if (err || !msg) {
+							return mesh.say({ dam: '!', err: 'DAM JSON parse error.' }, peer);
+						}
+						hear.one(msg, peer, heardAt);
 					});
-					return;
 				}
-			}
+			};
 			// Handle one message: assign or keep its id, drop duplicates (also by ack+hash), record the
 			// peer it came from (msg._.via) and the peers it was already sent to ('><'). DAM control
 			// messages (msg.dam) go to mesh.hear[dam] handlers; everything else goes to root 'in'.
-			hear.one = function(msg, peer, S){ // S here is temporary! Undo.
-				var id, hash, tmp, ash, DBG;
-				if(msg.DBG){ msg.DBG = DBG = {DBG: msg.DBG} }
-				DBG && (DBG.h = S);
-				DBG && (DBG.hp = +new Date);
-				if('string' != typeof (id = msg['#']) || !id || !has.call(msg, '#')){ id = msg['#'] = String.random(9) }
-				if(u !== msg['@'] && 'string' != typeof msg['@'] && has.call(msg, '@')){ delete msg['@'] }
-				if(tmp = dup_check(id)){ return }
-				// DAM logic:
-				if(!(hash = msg['##']) && false && u !== msg.put){ /*hash = msg['##'] = Type.obj.hash(msg.put)*/ } // disable hashing for now // TODO: impose warning/penalty instead (?)
-				if(hash && (tmp = msg['@'] || (msg.get && id)) && dup.check(ash = tmp+hash)){ return } // Imagine A <-> B <=> (C & D), C & D reply with same ACK but have different IDs, B can use hash to dedup. Or if a GET has a hash already, we shouldn't ACK if same.
-				(msg._ = function(){}).via = mesh.leap = peer;
-				if('string' == typeof (tmp = msg['><']) && tmp && has.call(msg, '><')){ tmp.slice(0,99).split(',').forEach(function(k){ this[k] = 1 }, (msg._).yo = Object.create(null)) } // Peers already sent to, do not resend.
-				// DAM ^
-				if((tmp = msg.dam) && has.call(msg, 'dam')){
-					(dup_track(id)||{}).via = peer;
-					if('string' == typeof tmp && 'function' == typeof (tmp = mesh.hear[tmp]) && has.call(mesh.hear, msg.dam)){
-						tmp(msg, peer, root);
+			// Note that `startedAt` is only used for debug statistics.
+			hear.one = function (msg, peer, startedAt) {
+				let id;
+				let ackHash;
+				let debug;
+				if (msg.DBG) {
+					msg.DBG = debug = { DBG: msg.DBG };
+				}
+				if (debug) {
+					debug.h = startedAt;
+				}
+				if (debug) {
+					debug.hp = Date.now();
+				}
+				id = msg['#'];
+				if (typeof id !== 'string' || !id || !hasOwn.call(msg, '#')) {
+					id = msg['#'] = String.random(9);
+				}
+				if (msg['@'] !== undefined && typeof msg['@'] !== 'string' && hasOwn.call(msg, '@')) {
+					delete msg['@'];
+				}
+				let field = checkDuplicate(id);
+				if (field) {
+					return;
+				}
+				// TODO: Hashing unhashed puts here is disabled. Add a warning or penalty instead?
+				const hash = msg['##'];
+				if (!hash && false && msg.put !== undefined) {
+				}
+				// When C and D both reply to B with the same data their message ids differ, but the hash is
+				// the same, so B can drop the second. Also skip a GET whose sender already has this data.
+				if (hash && (field = msg['@'] || (msg.get && id)) && dup.check((ackHash = field + hash))) {
+					return;
+				}
+				(msg._ = function () {}).via = mesh.leap = peer;
+				// Peers it was already sent to.
+				field = msg['><'];
+				if (typeof field === 'string' && field && hasOwn.call(msg, '><')) {
+					field
+						.slice(0, 99)
+						.split(',')
+						.forEach(
+							function (peerId) {
+								this[peerId] = 1;
+							},
+							(msg._.yo = Object.create(null))
+						);
+				}
+				// DAM control message: handled here, never passed on.
+				field = msg.dam;
+				if (field && hasOwn.call(msg, 'dam')) {
+					(trackMessage(id) || {}).via = peer;
+					if (
+						typeof field === 'string' &&
+						typeof (field = mesh.hear[field]) === 'function' &&
+						hasOwn.call(mesh.hear, msg.dam)
+					) {
+						field(msg, peer, root);
 					}
 					return;
 				}
-				if(tmp = msg.ok){ msg._.near = tmp['/'] }
-				var S = +new Date;
-				DBG && (DBG.is = S); peer.SI = id;
-				dup_track.ed = function(d){
-					if(id !== d){ return }
-					dup_track.ed = 0;
-					if(!(d = dup.s[id])){ return }
-					d.via = peer;
-					if(msg.get){ d.it = msg }
+				field = msg.ok;
+				if (field) {
+					msg._.near = field['/'];
 				}
-				root.on('in', mesh.last = msg);
-				mesh.fix && mesh.fix.hear && mesh.fix.hear(msg, peer);
-				DBG && (DBG.hd = +new Date);
-				console.STAT && console.STAT(S, +new Date - S, msg.get? 'msg get' : msg.put? 'msg put' : 'msg');
-				dup_track(id); // in case 'in' does not call track.
-				if(ash){ dup_track(ash) } //dup.track(tmp+hash, true).it = it(msg);
-				mesh.leap = mesh.last = null; // warning! mesh.leap could be buggy.
-			}
-			var tomap = function(k,i,m){m(k,true)};
+				startedAt = Date.now();
+				if (debug) {
+					debug.is = startedAt;
+				}
+				peer.SI = id;
+				trackMessage.ed = function (trackedId) {
+					if (id !== trackedId) {
+						return;
+					}
+					trackMessage.ed = 0;
+					trackedId = dup.s[id];
+					if (!trackedId) {
+						return;
+					}
+					trackedId.via = peer;
+					if (msg.get) {
+						trackedId.it = msg;
+					}
+				};
+				root.on('in', (mesh.last = msg));
+				if (mesh.fix && mesh.fix.hear) {
+					mesh.fix.hear(msg, peer);
+				}
+				if (debug) {
+					debug.hd = Date.now();
+				}
+				if (console.STAT) {
+					console.STAT(startedAt, Date.now() - startedAt, msg.get ? 'msg get' : msg.put ? 'msg put' : 'msg');
+				}
+				trackMessage(id); // in case the 'in' handlers did not track it
+				if (ackHash) {
+					trackMessage(ackHash);
+				}
+				mesh.leap = mesh.last = null; // WARNING: mesh.leap could be buggy.
+			};
 			hear.c = hear.d = 0;
 
-			;(function(){
-				var SMIA = 0;
-				var loop;
-				mesh.hash = function(msg, peer){ var h, s, t;
-					var S = +new Date;
-					json(msg.put, function hash(err, text){
-						var ss = (s || (s = t = text||'')).slice(0, 32768); // 1024 * 32
-					  h = String.hash(ss, h); s = s.slice(32768);
-					  if(s){ puff(hash, 0); return }
-						console.STAT && console.STAT(S, +new Date - S, 'say json+hash');
-					  msg._.$put = t;
-					  msg['##'] = h;
-					  mesh.say(msg, peer);
-					  delete msg._.$put;
-					}, sort);
+			(function () {
+				let isBroadcasting;
+				let lostAckCount = 0;
+
+				// Hash the message's data (keys sorted, 32KB per turn), store it as '##' and then send the message.
+				mesh.hash = function (msg, peer) {
+					let fullText;
+					let remaining;
+					let hashSoFar;
+					const startedAt = Date.now();
+					stringify(
+						msg.put,
+						function hashChunk(err, text) {
+							const chunk = (remaining || (remaining = fullText = text || '')).slice(0, 32768); // 32KB
+							hashSoFar = String.hash(chunk, hashSoFar);
+							remaining = remaining.slice(32768);
+							if (remaining) {
+								runInTurn(hashChunk, 0);
+								return;
+							}
+							if (console.STAT) {
+								console.STAT(startedAt, Date.now() - startedAt, 'say json+hash');
+							}
+							msg._.$put = fullText;
+							msg['##'] = hashSoFar;
+							mesh.say(msg, peer);
+							delete msg._.$put;
+						},
+						sortKeys
+					);
+				};
+				function sortKeys(key, value) {
+					let sorted;
+					if (!value || typeof value !== 'object' || Array.isArray(value)) {
+						return value;
+					}
+					Object.keys(value)
+						.sort()
+						.forEach(copyKey, { to: (sorted = Object.create(null)), on: value });
+					return sorted;
 				}
-				function sort(k, v){ var tmp;
-					if(!v || 'object' != typeof v || Array.isArray(v)){ return v }
-					Object.keys(v).sort().forEach(sorta, {to: tmp = Object.create(null), on: v});
-					return tmp;
-				} function sorta(k){ this.to[k] = this.on[k] }
+				function copyKey(key) {
+					this.to[key] = this.on[key];
+				}
 
 				// Send a message. Acks carrying data are hashed first (mesh.hash). Acks go back to the peer the
 				// request came from (via dup); lost acks are dropped. Serializes once (meta.raw). With no peer,
 				// it broadcasts to all opt.peers 9 per turn. It skips a peer that just got it, sent it, or is
 				// listed in '><'. Sends the first message straight away, then batches until flush.
-				var say = mesh.say = function(msg, peer){ var tmp;
-					if((tmp = this) && (tmp = tmp.to) && tmp.next){ tmp.next(msg) } // compatible with middleware adapters.
-					if(!msg){ return false }
-					var id, hash, raw, ack = msg['@'];
-//if(opt.super && (!ack || !msg.put)){ return } // TODO: MANHATTAN STUB //OBVIOUSLY BUG! But squelch relay. // :( get only is 100%+ CPU usage :(
-					var meta = msg._||(msg._=function(){});
-					var DBG = msg.DBG, S = +new Date; meta.y = meta.y || S; if(!peer){ DBG && (DBG.y = S) }
-					if(!(id = msg['#'])){ id = msg['#'] = String.random(9) }
-					if(!loop){ var dt = dup_track(id); if(!meta.via && dt && mesh.fix && mesh.fix.say){ mesh.fix.say(id, msg, dt, ack) } }
-					//if(msg.put && (msg.err || (dup.s[id]||'').err)){ return false } // TODO: in theory we should not be able to stun a message, but for now going to check if it can help network performance preventing invalid data to relay.
-					if(!(hash = msg['##']) && u !== msg.put && !meta.via && ack){ mesh.hash(msg, peer); return } // TODO: Should broadcasts be hashed?
-					if(!peer && ack){ peer = ((tmp = dup.s[ack]) && (tmp.via || ((tmp = tmp.it) && (tmp = tmp._) && tmp.via))) || ((tmp = mesh.last) && ack === tmp['#'] && mesh.leap) } // warning! mesh.leap could be buggy! mesh last check reduces this. // TODO: CLEAN UP THIS LINE NOW? `.it` should be reliable.
-					if(!peer && ack){ // still no peer, then ack daisy chain 'tunnel' got lost.
-						if(dup.s[ack]){ return } // in dups but no peer hints that this was ack to ourself, ignore.
-						console.STAT && console.STAT(+new Date, ++SMIA, 'total no peer to ack to'); // TODO: Delete this now. Dropping lost ACKs is protocol fine now.
+				mesh.say = function (msg, peer) {
+					let scratch;
+					// When called as a listener of root 'out', pass the message on first.
+					scratch = this;
+					if (scratch && (scratch = scratch.to) && scratch.next) {
+						scratch.next(msg);
+					}
+					if (!msg) {
 						return false;
-					} // TODO: Temporary? If ack via trace has been lost, acks will go to all peers, which trashes browser bandwidth. Not relaying the ack will force sender to ask for ack again. Note, this is technically wrong for mesh behavior.
-					if(ack && !msg.put && !hash && ((dup.s[ack]||'').it||'')['##']){ return false } // If we're saying 'not found' but a relay had data, do not bother sending our not found. // Is this correct, return false? // NOTE: ADD PANIC TEST FOR THIS!
-					if(!peer && mesh.way){ return mesh.way(msg) }
-					DBG && (DBG.yh = +new Date);
-					if(!(raw = meta.raw)){ mesh.raw(msg, peer); return }
-					DBG && (DBG.yr = +new Date);
-					if(!peer || !peer.id){
-						if(!Object.plain(peer || opt.peers)){ return false }
-						var S = +new Date;
-						var P = opt.puff, ps = opt.peers, pl = Object.keys(peer || opt.peers || {}); // TODO: .keys( is slow
-						console.STAT && console.STAT(S, +new Date - S, 'peer keys');
-						;(function go(){
-							var S = +new Date;
-							//Type.obj.map(peer || opt.peers, each); // in case peer is a peer list.
-							loop = 1; var wr = meta.raw; meta.raw = raw; // quick perf hack
-							var i = 0, p; while(i < 9 && (p = (pl||'')[i++])){
-								if(!(p = ps[p] || (peer||'')[p])){ continue }
-								mesh.say(msg, p);
-							}
-							meta.raw = wr; loop = 0;
-							pl = pl.slice(i); // slicing after is faster than shifting during.
-							console.STAT && console.STAT(S, +new Date - S, 'say loop');
-							if(!pl.length){ return }
-							puff(go, 0);
-							ack && dup_track(ack); // keep for later
-						}());
+					}
+					let id;
+					const ack = msg['@'];
+					const meta = msg._ || (msg._ = function () {});
+					const debug = msg.DBG;
+					let startedAt = Date.now();
+					meta.y = meta.y || startedAt;
+					if (!peer) {
+						if (debug) {
+							debug.y = startedAt;
+						}
+					}
+					id = msg['#'];
+					if (!id) {
+						id = msg['#'] = String.random(9);
+					}
+					if (!isBroadcasting) {
+						const tracked = trackMessage(id);
+						if (!meta.via && tracked && mesh.fix && mesh.fix.say) {
+							mesh.fix.say(id, msg, tracked, ack);
+						}
+					}
+					// TODO: Should broadcasts be hashed too?
+					const hash = msg['##'];
+					if (!hash && msg.put !== undefined && !meta.via && ack) {
+						mesh.hash(msg, peer);
 						return;
 					}
-					// TODO: PERF: consider splitting function here, so say loops do less work.
-					if(!peer.wire && mesh.wire){ mesh.wire(peer) }
-					if(id === peer.last){ return } peer.last = id;  // was it just sent?
-					if(peer === meta.via){ return false } // don't send back to self.
-					if((tmp = meta.yo) && (tmp[peer.url] || tmp[peer.pid] || tmp[peer.id]) /*&& !o*/){ return false }
-					console.STAT && console.STAT(S, ((DBG||meta).yp = +new Date) - (meta.y || S), 'say prep');
-					!loop && ack && dup_track(ack); // streaming long responses needs to keep alive the ack.
-					if(peer.batch){
-						peer.tail = (tmp = peer.tail || 0) + raw.length;
-						if(peer.tail <= opt.pack){
-							peer.batch += (tmp?',':'')+raw;
+					// An ack goes back to the peer that asked. WARNING: the mesh.leap fallback could be buggy.
+					// TODO: `.it` should be reliable now, so clean this up.
+					if (!peer && ack) {
+						scratch = dup.s[ack];
+						peer =
+							(scratch &&
+								(scratch.via || ((scratch = scratch.it) && (scratch = scratch._) && scratch.via))) ||
+							((scratch = mesh.last) && ack === scratch['#'] && mesh.leap);
+					}
+					if (!peer && ack) {
+						// Still no peer, so the route back got lost.
+						// We asked this ourselves: nothing to send.
+						if (dup.s[ack]) {
+							return;
+						}
+						if (console.STAT) {
+							console.STAT(Date.now(), ++lostAckCount, 'total no peer to ack to');
+						}
+						return false;
+						// Sending it to all peers would waste bandwidth. Dropping it makes the sender ask again. (Strictly
+						// speaking that is wrong for a mesh.)
+					}
+					// Our "not found" is useless if a relay already had data. TODO: add a PANIC test.
+					if (ack && !msg.put && !hash && ((dup.s[ack] || '').it || '')['##']) {
+						return false;
+					}
+					if (!peer && mesh.way) {
+						return mesh.way(msg);
+					}
+					if (debug) {
+						debug.yh = Date.now();
+					}
+					const raw = meta.raw;
+					if (!raw) {
+						mesh.raw(msg, peer);
+						return;
+					}
+					if (debug) {
+						debug.yr = Date.now();
+					}
+					if (!peer || !peer.id) {
+						if (!Object.plain(peer || opt.peers)) {
+							return false;
+						}
+						startedAt = Date.now();
+						// TODO: PERF: Object.keys is slow
+						const allPeers = opt.peers;
+						let peerKeys = Object.keys(peer || opt.peers || {});
+						if (console.STAT) {
+							console.STAT(startedAt, Date.now() - startedAt, 'peer keys');
+						}
+						(function sayNext() {
+							const turnStartedAt = Date.now();
+							isBroadcasting = 1;
+							const previousRaw = meta.raw;
+							meta.raw = raw; // PERF: reuse the serialized text for every peer
+							let index = 0;
+							let target;
+							while (index < 9 && (target = (peerKeys || '')[index++])) {
+								target = allPeers[target] || (peer || '')[target];
+								if (!target) {
+									continue;
+								}
+								mesh.say(msg, target);
+							}
+							meta.raw = previousRaw;
+							isBroadcasting = 0;
+							peerKeys = peerKeys.slice(index); // slicing after is faster than shifting during.
+							if (console.STAT) {
+								console.STAT(turnStartedAt, Date.now() - turnStartedAt, 'say loop');
+							}
+							if (!peerKeys.length) {
+								return;
+							}
+							runInTurn(sayNext, 0);
+							if (ack) {
+								trackMessage(ack);
+							} // keep the route back alive
+						})();
+						return;
+					}
+					// TODO: PERF: split this function here, so that the broadcast loop does less work.
+					if (!peer.wire && mesh.wire) {
+						mesh.wire(peer);
+					}
+					// just sent to this peer
+					if (id === peer.last) {
+						return;
+					}
+					peer.last = id;
+					// never send a message back to where it came from
+					if (peer === meta.via) {
+						return false;
+					}
+					scratch = meta.yo;
+					if (scratch && (scratch[peer.url] || scratch[peer.pid] || scratch[peer.id])) {
+						return false;
+					}
+					if (console.STAT) {
+						console.STAT(startedAt, ((debug || meta).yp = Date.now()) - (meta.y || startedAt), 'say prep');
+					}
+					if (!isBroadcasting && ack) {
+						trackMessage(ack);
+					} // a long streamed reply must keep its request alive
+					if (peer.batch) {
+						peer.tail = (scratch = peer.tail || 0) + raw.length;
+						if (peer.tail <= opt.pack) {
+							peer.batch += (scratch ? ',' : '') + raw;
 							return;
 						}
 						flush(peer);
 					}
-					peer.batch = '['; // Prevents double JSON!
-					var ST = +new Date;
-					setTimeout(function(){
-						console.STAT && console.STAT(ST, +new Date - ST, '0ms TO');
+					peer.batch = '['; // marks the batch as open
+					const batchedAt = Date.now();
+					setTimeout(() => {
+						if (console.STAT) {
+							console.STAT(batchedAt, Date.now() - batchedAt, '0ms TO');
+						}
 						flush(peer);
-					}, opt.gap); // TODO: queuing/batching might be bad for low-latency video game performance! Allow opt out?
+					}, opt.gap); // TODO: Batching may add latency that hurts games. Allow turning it off?
 					send(raw, peer);
-					console.STAT && (ack === peer.SI) && console.STAT(S, +new Date - peer.SH, 'say ack');
-				}
+					if (console.STAT && ack === peer.SI) {
+						console.STAT(startedAt, Date.now() - peer.SH, 'say ack');
+					}
+				};
 				mesh.say.c = mesh.say.d = 0;
-				// TODO: this caused a out-of-memory crash!
+				// TODO: This once caused an out-of-memory crash.
 				// Serialize msg to JSON (cached in meta.raw), then call say again. Drops duplicate acks by hash,
 				// adds a '><' list of up to ~7 peers for broadcasts and lowers the ok['@'] hop count.
 				// If the put was already stringified it is spliced in rather than encoded again.
-				mesh.raw = function(msg, peer){ // TODO: Clean this up / delete it / move logic out!
-					if(!msg){ return '' }
-					var meta = (msg._) || {}, put, tmp;
-					if(tmp = meta.raw){ return tmp }
-					if('string' == typeof msg){ return msg }
-					var hash = msg['##'], ack = msg['@'];
-					if(hash && ack){
-						if(!meta.via && dup_check(ack+hash)){ return false } // for our own out messages, memory & storage may ack the same thing, so dedup that. Tho if via another peer, we already tracked it upon hearing, so this will always trigger false positives, so don't do that!
-						if(tmp = (dup.s[ack]||'').it){
-							if(hash === tmp['##']){ return false } // if ask has a matching hash, acking is optional.
-							if(!tmp['##']){ tmp['##'] = hash } // if none, add our hash to ask so anyone we relay to can dedup. // NOTE: May only check against 1st ack chunk, 2nd+ won't know and still stream back to relaying peers which may then dedup. Any way to fix this wasted bandwidth? I guess force rate limiting breaking change, that asking peer has to ask for next lexical chunk.
+				mesh.raw = function (msg, peer) {
+					let scratch;
+					if (!msg) {
+						return '';
+					}
+					const meta = msg._ || {};
+					scratch = meta.raw;
+					if (scratch) {
+						return scratch;
+					}
+					if (typeof msg === 'string') {
+						return msg;
+					}
+					const hash = msg['##'];
+					const ack = msg['@'];
+					if (hash && ack) {
+						// Memory and storage may both answer the same request: drop the duplicate. Not for messages
+						// from other peers, because those were already tracked when they were heard.
+						if (!meta.via && checkDuplicate(ack + hash)) {
+							return false;
+						}
+						scratch = (dup.s[ack] || '').it;
+						if (scratch) {
+							// The asker already has this exact data.
+							if (hash === scratch['##']) {
+								return false;
+							}
+							// Tell later repliers what was already answered. NOTE: only works for the first chunk of a
+							// streamed reply; later chunks are still sent and deduplicated by the receiver.
+							if (!scratch['##']) {
+								scratch['##'] = hash;
+							}
 						}
 					}
-					if(!msg.dam && !msg['@']){
-						var i = 0, to = []; tmp = opt.peers;
-						for(var k in tmp){ var p = tmp[k]; // TODO: Make it up peers instead!
-							to.push(p.url || p.pid || p.id);
-							if(++i > 6){ break }
+					if (!msg.dam && !msg['@']) {
+						let count = 0;
+						const peerIds = [];
+						scratch = opt.peers;
+						// TODO: only list peers that are connected.
+						for (const key in scratch) {
+							const candidate = scratch[key];
+							peerIds.push(candidate.url || candidate.pid || candidate.id);
+							if (++count > 6) {
+								break;
+							}
 						}
-						if(i > 1){ msg['><'] = to.join() } // TODO: BUG! This gets set regardless of peers sent to! Detect?
+						// TODO: BUG! This is set regardless of which peers it is really sent to.
+						if (count > 1) {
+							msg['><'] = peerIds.join();
+						}
 					}
-					if(msg.put && (tmp = msg.ok)){ msg.ok = {'@':(tmp['@']||1)-1, '/': (tmp['/']==msg._.near)? mesh.near : tmp['/']}; }
-					if(put = meta.$put){
-						tmp = Object.create(null); Object.keys(msg).forEach(function(k){ if('put' !== k){ tmp[k] = msg[k] } });
-						json(tmp, function(err, raw){
-							if(err){ return } // TODO: Handle!!
-							var S = +new Date;
-							res(u, raw = ('{}' === raw)? ('{"put":' + put + '}') : (raw.slice(0, -1) + ',"put":' + put + '}'));
-							console.STAT && console.STAT(S, +new Date - S, 'say slice');
+					if (msg.put && (scratch = msg.ok)) {
+						msg.ok = {
+							'@': (scratch['@'] || 1) - 1,
+							'/': scratch['/'] == msg._.near ? mesh.near : scratch['/']
+						};
+					}
+					const putText = meta.$put;
+					if (putText) {
+						scratch = Object.create(null);
+						Object.keys(msg).forEach((key) => {
+							if (key !== 'put') {
+								scratch[key] = msg[key];
+							}
+						});
+						stringify(scratch, (err, raw) => {
+							// TODO: handle errors
+							if (err) {
+								return;
+							}
+							const startedAt = Date.now();
+							onSerialized(
+								undefined,
+								(raw =
+									raw === '{}' ? '{"put":' + putText + '}' : raw.slice(0, -1) + ',"put":' + putText + '}')
+							);
+							if (console.STAT) {
+								console.STAT(startedAt, Date.now() - startedAt, 'say slice');
+							}
 						});
 						return;
 					}
-					json(msg, res);
-					function res(err, raw){
-						if(err){ return } // TODO: Handle!!
-						meta.raw = raw; //if(meta && (raw||'').length < (999 * 99)){ meta.raw = raw } // HNPERF: If string too big, don't keep in memory.
+					stringify(msg, onSerialized);
+					function onSerialized(err, raw) {
+						// TODO: handle errors
+						if (err) {
+							return;
+						}
+						meta.raw = raw;
 						mesh.say(msg, peer);
 					}
-				}
-			}());
+				};
+			})();
 
 			// Send any batched messages for this peer as one JSON array.
-			function flush(peer){
-				var tmp = peer.batch, t = 'string' == typeof tmp, l;
-				if(t){ tmp += ']' }// TODO: Prevent double JSON!
-				peer.batch = peer.tail = null;
-				if(!tmp){ return }
-				if(t? 3 > tmp.length : !tmp.length){ return } // TODO: ^
-				if(!t){try{tmp = (1 === tmp.length? tmp[0] : JSON.stringify(tmp));
-				}catch(e){return opt.log('DAM JSON stringify error', e)}}
-				if(!tmp){ return }
-				send(tmp, peer);
-			}
-			// for now - find better place later.
-			function send(raw, peer){ try{
-				var wire = peer.wire;
-				if(peer.say){
-					peer.say(raw);
-				} else
-				if(wire.send){
-					wire.send(raw);
+			function flush(peer) {
+				let batch = peer.batch;
+				const isText = typeof batch === 'string';
+				// TODO: avoid double JSON encoding
+				if (isText) {
+					batch += ']';
 				}
-				mesh.say.d += raw.length||0; ++mesh.say.c; // STATS!
-			}catch(e){
-				(peer.queue = peer.queue || []).push(raw);
-			}}
+				peer.batch = peer.tail = null;
+				if (!batch) {
+					return;
+				}
+				if (isText ? batch.length < 3 : !batch.length) {
+					return;
+				}
+				if (!isText) {
+					try {
+						batch = batch.length === 1 ? batch[0] : JSON.stringify(batch);
+					} catch (e) {
+						return opt.log('DAM JSON stringify error', e);
+					}
+				}
+				if (!batch) {
+					return;
+				}
+				send(batch, peer);
+			}
+			// Hand the text to the transport, or queue it until the peer is connected.
+			function send(raw, peer) {
+				try {
+					const wire = peer.wire;
+					if (peer.say) {
+						peer.say(raw);
+					} else if (wire.send) {
+						wire.send(raw);
+					}
+					mesh.say.d += raw.length || 0;
+					++mesh.say.c; // statistics
+				} catch (e) {
+					(peer.queue = peer.queue || []).push(raw);
+				}
+			}
 
 			mesh.near = 0;
 			// Peer connected (or opening): register it in opt.peers, do the DAM '?' pid handshake for
 			// peers without an id, emit root 'hi' on first connect and send any queued messages.
-			mesh.hi = function(peer){
-				var wire = peer.wire, tmp;
-				if(!wire){ mesh.wire((peer.length && {url: peer, id: peer}) || peer); return }
-				if(peer.url && mesh.fix && mesh.fix.up){ mesh.fix.up() }
-				if(peer.id){
+			mesh.hi = function (peer) {
+				const wire = peer.wire;
+				let pending;
+				if (!wire) {
+					mesh.wire((peer.length && { url: peer, id: peer }) || peer);
+					return;
+				}
+				if (peer.url && mesh.fix && mesh.fix.up) {
+					mesh.fix.up();
+				}
+				if (peer.id) {
 					opt.peers[peer.url || peer.id] = peer;
 				} else {
-					tmp = peer.id = peer.id || peer.url || String.random(9);
-					mesh.say({dam: '?', pid: root.opt.pid}, opt.peers[tmp] = peer);
-					delete dup.s[peer.last]; // IMPORTANT: see https://gun.eco/docs/DAM#self
+					pending = peer.id = peer.id || peer.url || String.random(9);
+					mesh.say({ dam: '?', pid: root.opt.pid }, (opt.peers[pending] = peer));
+					delete dup.s[peer.last]; // see https://gun.eco/docs/DAM#self
 				}
-				if(!peer.met){
+				if (!peer.met) {
 					mesh.near++;
-					peer.met = +(new Date);
-					root.on('hi', peer)
+					peer.met = Date.now();
+					root.on('hi', peer);
 				}
-				// @rogowski I need this here by default for now to fix go1dfish's bug
-				tmp = peer.queue; peer.queue = [];
-				setTimeout.each(tmp||[],function(msg){
-					send(msg, peer);
-				},0,9);
-				//Type.obj.native && Type.obj.native(); // dirty place to check if other JS polluted.
-			}
-			mesh.bye = function(peer){
-				peer.met && --mesh.near;
+				// Send what was queued while the peer was offline.
+				pending = peer.queue;
+				peer.queue = [];
+				setTimeout.each(
+					pending || [],
+					(msg) => {
+						send(msg, peer);
+					},
+					0,
+					9
+				);
+			};
+			// Peer disconnected.
+			mesh.bye = function (peer) {
+				if (peer.met) {
+					--mesh.near;
+				}
 				delete peer.met;
 				root.on('bye', peer);
-				var tmp = +(new Date); tmp = (tmp - (peer.met||tmp));
-				mesh.bye.time = ((mesh.bye.time || tmp) + tmp) / 2;
-			}
+				let connectedMs = Date.now();
+				connectedMs = connectedMs - (peer.met || connectedMs);
+				mesh.bye.time = ((mesh.bye.time || connectedMs) + connectedMs) / 2;
+			};
 			// Built-in DAM control handlers: '!' logs a remote error, '?' exchanges peer ids (pid),
 			// 'mob' asks us to move to another peer (AXE overrides this).
-			mesh.hear['!'] = function(msg, peer){ opt.log('Error:', msg.err) }
-			mesh.hear['?'] = function(msg, peer){
-				if(msg.pid){
-					if(!peer.pid){ peer.pid = msg.pid }
-					if(msg['@']){ return }
+			mesh.hear['!'] = function (msg, peer) {
+				opt.log('Error:', msg.err);
+			};
+			mesh.hear['?'] = function (msg, peer) {
+				if (msg.pid) {
+					if (!peer.pid) {
+						peer.pid = msg.pid;
+					}
+					if (msg['@']) {
+						return;
+					}
 				}
-				mesh.say({dam: '?', pid: opt.pid, '@': msg['#']}, peer);
-				delete dup.s[peer.last]; // IMPORTANT: see https://gun.eco/docs/DAM#self
-			}
-			mesh.hear['mob'] = function(msg, peer){ // NOTE: AXE will overload this with better logic.
-				if(!msg.peers){ return }
-				var peers = Object.keys(msg.peers), one = peers[(Math.random()*peers.length) >> 0];
-				if(!one){ return }
+				mesh.say({ dam: '?', pid: opt.pid, '@': msg['#'] }, peer);
+				delete dup.s[peer.last]; // see https://gun.eco/docs/DAM#self
+			};
+			mesh.hear.mob = function (msg, peer) {
+				if (!msg.peers) {
+					return;
+				}
+				const peers = Object.keys(msg.peers);
+				const chosenPeer = peers[(Math.random() * peers.length) >> 0];
+				if (!chosenPeer) {
+					return;
+				}
 				mesh.bye(peer);
-				mesh.hi(one);
-			}
+				mesh.hi(chosenPeer);
+			};
 
-			root.on('create', function(root){
-				root.opt.pid = root.opt.pid || String.random(9);
-				this.to.next(root);
-				root.on('out', mesh.say);
+			root.on('create', function (createdRoot) {
+				createdRoot.opt.pid = createdRoot.opt.pid || String.random(9);
+				this.to.next(createdRoot);
+				createdRoot.on('out', mesh.say);
 			});
 
-			root.on('bye', function(peer, tmp){
+			root.on('bye', function (peer, wire) {
 				peer = opt.peers[peer.id || peer] || peer;
 				this.to.next(peer);
-				peer.bye? peer.bye() : (tmp = peer.wire) && tmp.close && tmp.close();
-				if(!peer.url){ delete opt.peers[peer.id]; }
+				if (peer.bye) {
+					peer.bye();
+				} else {
+					wire = peer.wire;
+					if (wire && wire.close) {
+						wire.close();
+					}
+				}
+				if (!peer.url) {
+					delete opt.peers[peer.id];
+				}
 				peer.wire = null;
 			});
 
-			var gets = {};
-			root.on('bye', function(peer, tmp){ this.to.next(peer);
-				if(tmp = console.STAT){ tmp.peers = mesh.near; }
-				if(!(tmp = peer.url)){ return } gets[tmp] = true;
-				setTimeout(function(){ delete gets[tmp] },opt.lack || 9000);
+			const recentlyLeft = {};
+			root.on('bye', function (peer, value) {
+				this.to.next(peer);
+				value = console.STAT;
+				if (value) {
+					value.peers = mesh.near;
+				}
+				value = peer.url;
+				if (!value) {
+					return;
+				}
+				recentlyLeft[value] = true;
+				setTimeout(() => {
+					delete recentlyLeft[value];
+				}, opt.lack || 9000);
 			});
 			// On a new connection, re-send GETs for every live subscription (root.next) so the new peer
 			// streams back current data (skipped when opt.super, i.e. relay servers).
-			root.on('hi', function(peer, tmp){ this.to.next(peer);
-				if(tmp = console.STAT){ tmp.peers = mesh.near }
-				mesh.fix && mesh.fix.sync && mesh.fix.sync(peer);
-				if(opt.super){ return } // temporary (?) until we have better fix/solution?
-				var souls = Object.keys(root.next||''); // TODO: .keys( is slow
-				if(souls.length > 9999 && !console.SUBS){ console.log(console.SUBS = "Warning: You have more than 10K live GETs, which might use more bandwidth than your screen can show - consider `.off()`.") }
-				setTimeout.each(souls, function(soul){ var node = root.next[soul];
-					if(opt.super || (node.ask||'')['']){ mesh.say({get: {'#': soul}}, peer); return }
-					setTimeout.each(Object.keys(node.ask||''), function(key){ if(!key){ return }
-						mesh.say({get: {'#': soul, '.': key}}, peer);
-					})
+			root.on('hi', function (peer, stats) {
+				this.to.next(peer);
+				stats = console.STAT;
+				if (stats) {
+					stats.peers = mesh.near;
+				}
+				if (mesh.fix && mesh.fix.sync) {
+					mesh.fix.sync(peer);
+				}
+				// TODO: temporary until there is a better solution
+				if (opt.super) {
+					return;
+				}
+				const souls = Object.keys(root.next || ''); // TODO: PERF: Object.keys is slow
+				if (souls.length > 9999 && !console.SUBS) {
+					console.log(
+						(console.SUBS =
+							'Warning: You have more than 10K live GETs, which might use more bandwidth than your screen can show - consider `.off()`.')
+					);
+				}
+				setTimeout.each(souls, (soul) => {
+					const node = root.next[soul];
+					if (opt.super || (node.ask || '')['']) {
+						mesh.say({ get: { '#': soul } }, peer);
+						return;
+					}
+					setTimeout.each(Object.keys(node.ask || ''), (key) => {
+						if (!key) {
+							return;
+						}
+						mesh.say({ get: { '#': soul, '.': key } }, peer);
+					});
 				});
 			});
 
 			return mesh;
 		}
-	  var has = Object.prototype.hasOwnProperty, noop = function(){}, empty = {}, ok = true, u;
+		hasOwn = Object.prototype.hasOwnProperty;
+		noop = function () {};
 
-	  try{ module.exports = Mesh }catch(e){}
-
+		try {
+			module.exports = Mesh;
+		} catch (e) {}
 	})(USE, './mesh');
 
 	// ============================================================
 	// SECTION: websocket — default WebSocket client transport, reconnect logic, mesh.fix resync
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root');
+	USE((module) => {
+		const Gun = USE('./root');
 		Gun.Mesh = USE('./mesh');
 
-		Gun.on('opt', function(root){
+		Gun.on('opt', function (root) {
+			let doc;
+			let RETRY_MS;
+			let previousWire;
+			let opt;
 			this.to.next(root);
-			if(root.once){ return }
-			var opt = root.opt;
-			if(false === opt.WebSocket){ return }
+			if (root.once) {
+				return;
+			}
+			opt = root.opt;
+			if (opt.WebSocket === false) {
+				return;
+			}
 
-			var env = Gun.window || {};
-			var websocket = opt.WebSocket || env.WebSocket || env.webkitWebSocket || env.mozWebSocket;
-			if(!websocket){ return }
-			opt.WebSocket = websocket;
+			const env = Gun.window || {};
+			const WebSocketClass = opt.WebSocket || env.WebSocket || env.webkitWebSocket || env.mozWebSocket;
+			if (!WebSocketClass) {
+				return;
+			}
+			opt.WebSocket = WebSocketClass;
 
-			var mesh = opt.mesh = opt.mesh || Gun.Mesh(root);
+			const mesh = (opt.mesh = opt.mesh || Gun.Mesh(root));
 			// mesh.fix(soul, key, state, value, peer): called from ham() when a peer replies with an older
 			// state. It pushes our newer value back to that peer (once per peer/field/state).
 			// fix.say remembers outgoing GETs; fix.hear pushes our in-memory node when a peer replies
 			// not-found to one.
-			mesh.fix = mesh.fix || function(s, k, w, v, p, at){
-				if(!p || !p.url || u === v || 'number' !== typeof w || (at && !root.dup.s[at])){ return }
-				var dk = 'h|' + (p.id || p.url) + '|' + s + '|' + k + '|' + w;
-				if(root.dup.check(dk)){ return }
-				root.dup.track(dk);
-				var g = Object.create(null);
-				g[s] = Gun.state.ify({}, k, w, v, s);
-				mesh.say({put: g}, p);
-			};
-			mesh.fix.say = mesh.fix.say || function(id, msg, dt){
-				if(msg.get && 'string' === typeof msg.get['#']){ dt.ask = msg.get }
-			};
-			mesh.fix.hear = mesh.fix.hear || function(msg, p){
-				var at = msg['@'], ask, s, k, n;
-				if(!at || !p || !p.url || u !== msg.put || msg.err || u !== msg.ok || !(ask = (root.dup.s[at] || '').ask) || !(n = root.graph && root.graph[s = ask['#']])){ return }
-				if('string' === typeof (k = ask['.'])){ return mesh.fix(s, k, Gun.state.is(n, k), n[k], p, at) }
-				Object.keys(n).forEach(function(x){ if('_' !== x){ mesh.fix(s, x, Gun.state.is(n, x), n[x], p, at) } });
-			};
+			mesh.fix =
+				mesh.fix ||
+				function (soul, key, state, value, peer, ackedId) {
+					if (
+						!peer ||
+						!peer.url ||
+						value === undefined ||
+						typeof state !== 'number' ||
+						(ackedId && !root.dup.s[ackedId])
+					) {
+						return;
+					}
+					const fixId = 'h|' + (peer.id || peer.url) + '|' + soul + '|' + key + '|' + state;
+					if (root.dup.check(fixId)) {
+						return;
+					}
+					root.dup.track(fixId);
+					const graph = Object.create(null);
+					graph[soul] = Gun.state.ify({}, key, state, value, soul);
+					mesh.say({ put: graph }, peer);
+				};
+			mesh.fix.say =
+				mesh.fix.say ||
+				function (id, msg, tracked) {
+					if (msg.get && typeof msg.get['#'] === 'string') {
+						tracked.ask = msg.get;
+					}
+				};
+			mesh.fix.hear =
+				mesh.fix.hear ||
+				function (msg, peer) {
+					let node;
+					let soul;
+					const ackedId = msg['@'];
+					let query;
+					if (
+						!ackedId ||
+						!peer ||
+						!peer.url ||
+						msg.put !== undefined ||
+						msg.err ||
+						msg.ok !== undefined ||
+						!(query = (root.dup.s[ackedId] || '').ask) ||
+						!(node = root.graph && root.graph[(soul = query['#'])])
+					) {
+						return;
+					}
+					const key = query['.'];
+					if (typeof key === 'string') {
+						return mesh.fix(soul, key, Gun.state.is(node, key), node[key], peer, ackedId);
+					}
+					Object.keys(node).forEach((field) => {
+						if (field !== '_') {
+							mesh.fix(soul, field, Gun.state.is(node, field), node[field], peer, ackedId);
+						}
+					});
+				};
 
-			var wired = mesh.wire || opt.wire;
+			previousWire = mesh.wire || opt.wire;
 			mesh.wire = opt.wire = open;
 			// Open a WebSocket to peer.url (http->ws) and connect it to mesh.hi/hear/bye. On close or error,
 			// reconnect() retries every ~2s and counts down peer.retry. wake() reconnects when the page
 			// becomes visible, gains focus, comes back online or is restored from the back/forward cache.
-			function open(peer){ try{
-				if(!peer || !peer.url){ return wired && wired(peer) }
-				var url = peer.url.replace(/^http/, 'ws');
-				var wire = peer.wire = new opt.WebSocket(url);
-				wire.onclose = function(){
-					wire.onclose = wire.onerror = wire.onopen = wire.onmessage = null;
-					if(peer.wire === wire){ peer.wire = null; }
-					reconnect(peer);
+			function open(peer) {
+				try {
+					if (!peer || !peer.url) {
+						return previousWire && previousWire(peer);
+					}
+					const url = peer.url.replace(/^http/, 'ws');
+					const wire = (peer.wire = new opt.WebSocket(url));
+					wire.onclose = function () {
+						wire.onclose = wire.onerror = wire.onopen = wire.onmessage = null;
+						if (peer.wire === wire) {
+							peer.wire = null;
+						}
+						reconnect(peer);
+						opt.mesh.bye(peer);
+					};
+					wire.onerror = function (err) {
+						reconnect(peer);
+					};
+					wire.onopen = function () {
+						delete peer.retry;
+						opt.mesh.hi(peer);
+					};
+					wire.onmessage = function (msg) {
+						if (!msg) {
+							return;
+						}
+						opt.mesh.hear(msg.data || msg, peer);
+					};
+					return wire;
+				} catch (e) {
 					opt.mesh.bye(peer);
-				};
-				wire.onerror = function(err){
-					reconnect(peer);
-				};
-				wire.onopen = function(){
-					delete peer.retry;
-					opt.mesh.hi(peer);
 				}
-				wire.onmessage = function(msg){
-					if(!msg){ return }
-					opt.mesh.hear(msg.data || msg, peer);
-				};
-				return wire;
-			}catch(e){ opt.mesh.bye(peer) }}
-
-			setTimeout(function(){ !opt.super && root.on('out', {dam:'hi'}) },1); // it can take a while to open a socket, so maybe no longer lazy load for perf reasons?
-
-			var wait = 2 * 999;
-			function reconnect(peer){
-				clearTimeout(peer.defer);
-				if(!opt.peers[peer.url]){ return }
-				if(doc && peer.retry <= 0){ return }
-				peer.retry = (peer.retry || opt.retry+1 || 60) - ((-peer.tried + (peer.tried = +new Date) < wait*4)?1:0);
-				peer.defer = setTimeout(function to(){
-					if(doc && peer.retry <= 0){ return }
-					if(doc && doc.hidden){ return peer.defer = setTimeout(to,wait) }
-					open(peer);
-				}, wait);
 			}
-			var doc = (''+u !== typeof document) && document;
-			function wake(eve){
-				if(doc && doc.hidden){ return }
-				Object.keys(opt.peers || '').forEach(function(id){
-					var p = opt.peers[id], w = p && p.wire;
-					if(!p || !p.url){ return }
-					if(eve && eve.persisted && w){ w.onclose = w.onerror = w.onopen = w.onmessage = null; opt.mesh.bye(p); }
-					else if(w && w.readyState < 2){ return }
-					delete p.retry; clearTimeout(p.defer); open(p);
+
+			// Opening a socket takes a while, so start right away instead of waiting for the first message.
+			setTimeout(() => {
+				if (!opt.super) {
+					root.on('out', { dam: 'hi' });
+				}
+			}, 1);
+
+			RETRY_MS = 2 * 999;
+			function reconnect(peer) {
+				clearTimeout(peer.defer);
+				if (!opt.peers[peer.url]) {
+					return;
+				}
+				if (doc && peer.retry <= 0) {
+					return;
+				}
+				peer.retry =
+					(peer.retry || opt.retry + 1 || 60) -
+					(-peer.tried + (peer.tried = Date.now()) < RETRY_MS * 4 ? 1 : 0);
+				peer.defer = setTimeout(function retry() {
+					if (doc && peer.retry <= 0) {
+						return;
+					}
+					if (doc && doc.hidden) {
+						return (peer.defer = setTimeout(retry, RETRY_MS));
+					}
+					open(peer);
+				}, RETRY_MS);
+			}
+			doc = 'undefined' !== typeof document && document;
+			function wake(event) {
+				if (doc && doc.hidden) {
+					return;
+				}
+				Object.keys(opt.peers || '').forEach((id) => {
+					const peer = opt.peers[id];
+					const wire = peer && peer.wire;
+					if (!peer || !peer.url) {
+						return;
+					}
+					if (event && event.persisted && wire) {
+						wire.onclose = wire.onerror = wire.onopen = wire.onmessage = null;
+						opt.mesh.bye(peer);
+					} else if (wire && wire.readyState < 2) {
+						return;
+					}
+					delete peer.retry;
+					clearTimeout(peer.defer);
+					open(peer);
 				});
 			}
-			doc && doc.addEventListener && doc.addEventListener('visibilitychange', wake);
-			env && env.addEventListener && (env.addEventListener('focus', wake), env.addEventListener('online', wake), env.addEventListener('pageshow', wake));
+			if (doc && doc.addEventListener) {
+				doc.addEventListener('visibilitychange', wake);
+			}
+			if (env && env.addEventListener) {
+				env.addEventListener('focus', wake);
+				env.addEventListener('online', wake);
+				env.addEventListener('pageshow', wake);
+			}
 		});
-		var noop = function(){}, u;
 	})(USE, './websocket');
 
 	// ============================================================
 	// SECTION: localStorage — default browser persistence adapter
 	// ============================================================
-	;USE(function(module){
-		var Gun = USE('./root');
+	USE((module) => {
+		const Gun = USE('./root');
 
-		var noop = function(){}, no = Object.create(null), cache = Object.create(null), has = Object.prototype.hasOwnProperty, u;
+		const EMPTY = Object.create(null);
+		const diskCache = Object.create(null);
+		const hasOwn = Object.prototype.hasOwnProperty;
 
 		// Loads the whole store from localStorage[opt.prefix] into `disk`. 'get' replies from disk via
-		// Gun.on.get.ack. 'put' merges fields into disk (only for souls with live subscriptions) and
+		// Gun.on.get.ack. 'put' merges fields into disk (only for souls in root.next, i.e. in use) and
 		// writes the store after a delay that grows with its size. Its acks use ok: 0 because
 		// localStorage is not reliable. Writes stop with an error ack near the ~5MB limit.
-		Gun.on('create', function lg(root){
+		Gun.on('create', function attachLocalStorage(root) {
+			let stringify;
+			let store;
+			let scratch;
+			let storageFull;
+			let size;
+			let flushTimer;
+			let disk;
+			let acks;
+			let opt;
 			this.to.next(root);
-			var opt = root.opt, graph = root.graph, acks = [], disk, to, size, stop, lS, tmp;
-			if(false === opt.localStorage){ return }
-			try{lS = localStorage}catch(e){};
-			var store = ((tmp=opt.localStorage) && tmp.setItem && tmp) || lS || (Gun.window && (function(){ Gun.log("Warning: No localStorage exists to persist data to!"); return {setItem: function(k,v){this[k]=v}, removeItem: function(k){delete this[k]}, getItem: function(k){return this[k]}} }()));
-			if(!store){ return }
-			var parse = opt.parseAsync || JSON.parseAsync || function(t,cb,r){ var u; try{ cb(u, JSON.parse(t,r)) }catch(e){ cb(e) } }, json = opt.stringifyAsync || JSON.stringifyAsync || function(v,cb,r,s){ var u; try{ cb(u, JSON.stringify(v,r,s)) }catch(e){ cb(e) } };
+			opt = root.opt;
+			acks = [];
+			let browserStorage;
+			if (opt.localStorage === false) {
+				return;
+			}
+			try {
+				browserStorage = localStorage;
+			} catch (e) {}
+			scratch = opt.localStorage;
+			store =
+				(scratch && scratch.setItem && scratch) ||
+				browserStorage ||
+				(Gun.window &&
+					(function () {
+						Gun.log('Warning: No localStorage exists to persist data to!');
+						return {
+							setItem: function (key, value) {
+								this[key] = value;
+							},
+							removeItem: function (key) {
+								delete this[key];
+							},
+							getItem: function (key) {
+								return this[key];
+							}
+						};
+					})());
+			if (!store) {
+				return;
+			}
+			stringify =
+				opt.stringifyAsync ||
+				JSON.stringifyAsync ||
+				function (value, callback, replacer, space) {
+					try {
+						callback(undefined, JSON.stringify(value, replacer, space));
+					} catch (e) {
+						callback(e);
+					}
+				};
 
 			opt.prefix = opt.file || 'gun/';
-			try{
-				tmp = cache[opt.prefix];
-				if(!tmp){
-					tmp = Object.create(null);
-					var loaded = JSON.parse(size = store.getItem(opt.prefix));
-					if(loaded && 'object' == typeof loaded){
-						Object.keys(loaded).forEach(function(k){ tmp[k] = loaded[k] });
+			try {
+				scratch = diskCache[opt.prefix];
+				if (!scratch) {
+					scratch = Object.create(null);
+					const loaded = JSON.parse((size = store.getItem(opt.prefix)));
+					if (loaded && typeof loaded === 'object') {
+						Object.keys(loaded).forEach((soul) => {
+							scratch[soul] = loaded[soul];
+						});
 					}
-					cache[opt.prefix] = tmp;
+					diskCache[opt.prefix] = scratch;
 				}
-				disk = tmp;
-			}catch(e){ disk = cache[opt.prefix] = Object.create(null); }
-			size = (size||'').length;
-
-			root.on('get', function(msg){
-				this.to.next(msg);
-				var lex = msg.get, soul, data, tmp, u;
-				if(!lex || 'string' != typeof (soul = lex['#'])){ return }
-				data = disk[soul] || u;
-				if(data && 'string' == typeof (tmp = lex['.'])){ // pluck!
-					data = (u !== data[tmp] && has.call(data, tmp)) ? Gun.state.ify({}, tmp, Gun.state.is(data, tmp), data[tmp], soul) : u;
-				}
-				//if(data){ (tmp = {})[soul] = data } // back into a graph.
-				//setTimeout(function(){
-				Gun.on.get.ack(msg, data); //root.on('in', {'@': msg['#'], put: tmp, lS:1});// || root.$});
-				//}, Math.random() * 10); // FOR TESTING PURPOSES!
-			});
-
-			root.on('put', function(msg){
-				this.to.next(msg); // remember to call next middleware adapter
-				var put = msg.put, soul = put['#'], key = put['.'], id = msg['#'], ok = msg.ok||'', tmp; // pull data off wire envelope
-				if (!(root.next || no)[soul]){ return } // fix https://github.com/amark/gun/issues/1377
-				disk[soul] = Gun.state.ify(disk[soul], key, put['>'], put[':'], soul); // merge into disk object
-				if(stop && size > (4999880)){ root.on('in', {'@': id, err: "localStorage max!"}); return; }
-				//if(!msg['@']){ acks.push(id) } // then ack any non-ack write. // TODO: use batch id.
-				if(!msg['@'] && (!msg._.via || Math.random() < (ok['@'] / ok['/']))){ acks.push(id) } // then ack any non-ack write. // TODO: use batch id.
-				if(to){ return }
-				to = setTimeout(flush, 9+(size / 333)); // 0.1MB = 0.3s, 5MB = 15s 
-			});
-			function flush(){
-				if(!acks.length && ((setTimeout.turn||'').s||'').length){ setTimeout(flush,99); return; } // defer if "busy" && no saves.
-				var err, ack = acks; clearTimeout(to); to = false; acks = [];
-				json(disk, function(err, tmp){
-					try{!err && store.setItem(opt.prefix, tmp);
-					}catch(e){ err = stop = e || "localStorage failure" }
-					if(err){
-						Gun.log(err + " Consider using GUN's IndexedDB plugin for RAD for more storage space, https://gun.eco/docs/RAD#install");
-						root.on('localStorage:error', {err: err, get: opt.prefix, put: disk});
-					}
-					size = tmp.length;
-
-					//if(!err && !Object.empty(opt.peers)){ return } // only ack if there are no peers. // Switch this to probabilistic mode
-					setTimeout.each(ack, function(id){
-						root.on('in', {'@': id, err: err, ok: 0}); // localStorage isn't reliable, so make its `ok` code be a low number.
-					},0,99);
-				})
+				disk = scratch;
+			} catch (e) {
+				disk = diskCache[opt.prefix] = Object.create(null);
 			}
-		
+			size = (size || '').length;
+
+			root.on('get', function (msg) {
+				this.to.next(msg);
+				const query = msg.get;
+				let soul;
+				let data;
+				let field;
+				if (!query || typeof (soul = query['#']) !== 'string') {
+					return;
+				}
+				data = disk[soul] || undefined;
+				if (data && typeof (field = query['.']) === 'string') {
+					// Only one field was asked for.
+					data =
+						data[field] !== undefined && hasOwn.call(data, field)
+							? Gun.state.ify({}, field, Gun.state.is(data, field), data[field], soul)
+							: undefined;
+				}
+				Gun.on.get.ack(msg, data);
+			});
+
+			root.on('put', function (msg) {
+				this.to.next(msg);
+				const put = msg.put;
+				const soul = put['#'];
+				const key = put['.'];
+				const id = msg['#'];
+				const ok = msg.ok || '';
+				// Do not store data nobody here asked for: https://github.com/amark/gun/issues/1377
+				if (!(root.next || EMPTY)[soul]) {
+					return;
+				}
+				disk[soul] = Gun.state.ify(disk[soul], key, put['>'], put[':'], soul);
+				if (storageFull && size > 4999880) {
+					root.on('in', { '@': id, err: 'localStorage max!' });
+					return;
+				}
+				// Only ack original writes, and those relayed by peers with a probability that keeps the total
+				// number of acks near what was asked for. TODO: use a batch id.
+				if (!msg['@'] && (!msg._.via || Math.random() < ok['@'] / ok['/'])) {
+					acks.push(id);
+				}
+				if (flushTimer) {
+					return;
+				}
+				flushTimer = setTimeout(flush, 9 + size / 333); // 0.1MB = 0.3s, 5MB = 15s
+			});
+			function flush() {
+				// Still busy and nothing to ack: write later.
+				if (!acks.length && ((setTimeout.turn || '').s || '').length) {
+					setTimeout(flush, 99);
+					return;
+				}
+				const ackIds = acks;
+				clearTimeout(flushTimer);
+				flushTimer = false;
+				acks = [];
+				stringify(disk, (err, text) => {
+					try {
+						if (!err) {
+							store.setItem(opt.prefix, text);
+						}
+					} catch (e) {
+						storageFull = e || 'localStorage failure';
+						err = storageFull;
+					}
+					if (err) {
+						Gun.log(
+							err +
+								" Consider using GUN's IndexedDB plugin for RAD for more storage space, https://gun.eco/docs/RAD#install"
+						);
+						root.on('localStorage:error', { err, get: opt.prefix, put: disk });
+					}
+					size = text.length;
+
+					setTimeout.each(
+						ackIds,
+						(id) => {
+							// A low ok value, because localStorage is not reliable.
+							root.on('in', { '@': id, err, ok: 0 });
+						},
+						0,
+						99
+					);
+				});
+			}
 		});
 	})(USE, './localStorage');
-
-}());
+})();
 
 // ============================================================
 // SECTION: deprecated shims — module-local Type.fn/bi/num/text/list/obj/val/graph + Node/Val helpers (each warns via DEP)
 // ============================================================
-/* BELOW IS TEMPORARY FOR OLD INTERNAL COMPATIBILITY, THEY ARE IMMEDIATELY DEPRECATED AND WILL BE REMOVED IN NEXT VERSION */
-;(function(){
-	var u;
-	if(''+u == typeof Gun){ return }
-	var DEP = function(n){ console.warn("Warning! Deprecated internal utility will break in next version:", n) }
-	// Generic javascript utilities.
-	var Type = Gun;
-	//Type.fns = Type.fn = {is: function(fn){ return (!!fn && fn instanceof Function) }}
-	Type.fn = Type.fn || {is: function(fn){ DEP('fn'); return (!!fn && 'function' == typeof fn) }}
-	Type.bi = Type.bi || {is: function(b){ DEP('bi');return (b instanceof Boolean || typeof b == 'boolean') }}
-	Type.num = Type.num || {is: function(n){ DEP('num'); return !list_is(n) && ((n - parseFloat(n) + 1) >= 0 || Infinity === n || -Infinity === n) }}
-	Type.text = Type.text || {is: function(t){ DEP('text'); return (typeof t == 'string') }}
-	Type.text.ify = Type.text.ify || function(t){ DEP('text.ify');
-		if(Type.text.is(t)){ return t }
-		if(typeof JSON !== "undefined"){ return JSON.stringify(t) }
-		return (t && t.toString)? t.toString() : t;
+// TEMPORARY, for old internal compatibility only: all of this is deprecated and will be removed.
+// It only runs in browsers, where `Gun` is a global.
+(function () {
+	let objEmpty;
+	let META_KEY;
+	let objCopy;
+	let objDelete;
+	let textRandom;
+	let SOUL_KEY;
+	let objPut;
+	let LINK_KEY;
+	let isNumber;
+	let isBoolean;
+	let isText;
+	let objHas;
+	let isObject;
+	let objMap;
+	let isList;
+
+	if ('undefined' === typeof Gun) {
+		return;
 	}
-	Type.text.random = Type.text.random || function(l, c){ DEP('text.random');
-		var s = '';
-		l = l || 24; // you are not going to make a 0 length random number, so no need to check type
-		c = c || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXZabcdefghijklmnopqrstuvwxyz';
-		while(l > 0){ s += c.charAt(Math.floor(Math.random() * c.length)); l-- }
-		return s;
-	}
-	Type.text.match = Type.text.match || function(t, o){ DEP('text.match'); return String.match(t, o) }
-	Type.text.hash = Type.text.hash || function(s, c){ // via SO
-		DEP('text.hash');
-		if(typeof s !== 'string'){ return }
-	  c = c || 0;
-	  if(!s.length){ return c }
-	  for(var i=0,l=s.length,n; i<l; ++i){
-	    n = s.charCodeAt(i);
-	    c = ((c<<5)-c)+n;
-	    c |= 0;
-	  }
-	  return c;
-	}
-	Type.list = Type.list || {is: function(l){ DEP('list'); return (l instanceof Array) }}
-	Type.list.slit = Type.list.slit || Array.prototype.slice;
-	Type.list.sort = Type.list.sort || function(k){ // creates a new sort function based off some key
-		DEP('list.sort');
-		return function(A,B){
-			if(!A || !B){ return 0 } A = A[k]; B = B[k];
-			if(A < B){ return -1 }else if(A > B){ return 1 }
-			else { return 0 }
+	const warnDeprecated = function (name) {
+		console.warn('Warning! Deprecated internal utility will break in next version:', name);
+	};
+	const Type = Gun;
+	Type.fn = Type.fn || {
+		is: function (value) {
+			warnDeprecated('fn');
+			return !!value && typeof value === 'function';
 		}
-	}
-	Type.list.map = Type.list.map || function(l, c, _){ DEP('list.map'); return obj_map(l, c, _) }
-	Type.list.index = 1; // change this to 0 if you want non-logical, non-mathematical, non-matrix, non-convenient array notation
-	Type.obj = Type.obj || {is: function(o){ DEP('obj'); return o? (o instanceof Object && o.constructor === Object) || Object.prototype.toString.call(o).match(/^\[object (\w+)\]$/)[1] === 'Object' : false }}
-	Type.obj.put = Type.obj.put || function(o, k, v){ DEP('obj.put'); return (o||{})[k] = v, o }
-	Type.obj.has = Type.obj.has || function(o, k){ DEP('obj.has'); return o && Object.prototype.hasOwnProperty.call(o, k) }
-	Type.obj.del = Type.obj.del || function(o, k){ DEP('obj.del'); 
-		if(!o){ return }
-		o[k] = null;
-		delete o[k];
-		return o;
-	}
-	Type.obj.as = Type.obj.as || function(o, k, v, u){ DEP('obj.as'); return o[k] = o[k] || (u === v? {} : v) }
-	Type.obj.ify = Type.obj.ify || function(o){ DEP('obj.ify'); 
-		if(obj_is(o)){ return o }
-		try{o = JSON.parse(o);
-		}catch(e){o={}};
-		return o;
-	}
-	;(function(){ var u;
-		function map(v,k){
-			if(obj_has(this,k) && u !== this[k]){ return }
-			this[k] = v;
+	};
+	Type.bi = Type.bi || {
+		is: function (value) {
+			warnDeprecated('bi');
+			return value instanceof Boolean || typeof value === 'boolean';
 		}
-		Type.obj.to = Type.obj.to || function(from, to){ DEP('obj.to'); 
-			to = to || {};
-			obj_map(from, map, to);
-			return to;
+	};
+	Type.num = Type.num || {
+		is: function (value) {
+			warnDeprecated('num');
+			return (
+				!isList(value) && (value - parseFloat(value) + 1 >= 0 || Infinity === value || -Infinity === value)
+			);
 		}
-	}());
-	Type.obj.copy = Type.obj.copy || function(o){ DEP('obj.copy'); // because http://web.archive.org/web/20140328224025/http://jsperf.com/cloning-an-object/2
-		return !o? o : JSON.parse(JSON.stringify(o)); // is shockingly faster than anything else, and our data has to be a subset of JSON anyways!
-	}
-	;(function(){
-		function empty(v,i){ var n = this.n, u;
-			if(n && (i === n || (obj_is(n) && obj_has(n, i)))){ return }
-			if(u !== i){ return true }
+	};
+	Type.text = Type.text || {
+		is: function (value) {
+			warnDeprecated('text');
+			return typeof value === 'string';
 		}
-		Type.obj.empty = Type.obj.empty || function(o, n){ DEP('obj.empty'); 
-			if(!o){ return true }
-			return obj_map(o,empty,{n:n})? false : true;
-		}
-	}());
-	;(function(){
-		function t(k,v){
-			if(2 === arguments.length){
-				t.r = t.r || {};
-				t.r[k] = v;
-				return;
-			} t.r = t.r || [];
-			t.r.push(k);
+	};
+	Type.text.ify =
+		Type.text.ify ||
+		function (value) {
+			warnDeprecated('text.ify');
+			if (Type.text.is(value)) {
+				return value;
+			}
+			if (typeof JSON !== 'undefined') {
+				return JSON.stringify(value);
+			}
+			return value && value.toString ? value.toString() : value;
 		};
-		var keys = Object.keys, map, u;
-		Object.keys||(Object.keys=function(o){ return map(o, function(v,k,t){t(k)}) });
-		Type.obj.map = map = Type.obj.map || function(l, c, _){ DEP('obj.map'); 
-			var u, i = 0, x, r, ll, lle, f = 'function' == typeof c;
-			t.r = u;
-			if(keys && obj_is(l)){
-				ll = keys(l); lle = true;
+	Type.text.random =
+		Type.text.random ||
+		function (length, alphabet) {
+			warnDeprecated('text.random');
+			let result = '';
+			length = length || 24;
+			alphabet = alphabet || '0123456789ABCDEFGHIJKLMNOPQRSTUVWXZabcdefghijklmnopqrstuvwxyz';
+			while (length > 0) {
+				result += alphabet.charAt(Math.floor(Math.random() * alphabet.length));
+				length--;
 			}
-			_ = _ || {};
-			if(list_is(l) || ll){
-				x = (ll || l).length;
-				for(;i < x; i++){
-					var ii = (i + Type.list.index);
-					if(f){
-						r = lle? c.call(_, l[ll[i]], ll[i], t) : c.call(_, l[i], ii, t);
-						if(r !== u){ return r }
-					} else {
-						//if(Type.test.is(c,l[i])){ return ii } // should implement deep equality testing!
-						if(c === l[lle? ll[i] : i]){ return ll? ll[i] : ii } // use this for now
-					}
+			return result;
+		};
+	Type.text.match =
+		Type.text.match ||
+		function (text, pattern) {
+			warnDeprecated('text.match');
+			return String.match(text, pattern);
+		};
+	Type.text.hash =
+		Type.text.hash ||
+		function (text, hash) {
+			warnDeprecated('text.hash');
+			if (typeof text !== 'string') {
+				return;
+			}
+			hash = hash || 0;
+			if (!text.length) {
+				return hash;
+			}
+			for (let i = 0, length = text.length; i < length; ++i) {
+				const charCode = text.charCodeAt(i);
+				hash = (hash << 5) - hash + charCode;
+				hash |= 0;
+			}
+			return hash;
+		};
+	Type.list = Type.list || {
+		is: function (value) {
+			warnDeprecated('list');
+			return value instanceof Array;
+		}
+	};
+	Type.list.slit = Type.list.slit || Array.prototype.slice;
+	Type.list.sort =
+		Type.list.sort ||
+		function (key) {
+			// returns a sort function that compares by this key
+			warnDeprecated('list.sort');
+			return function (left, right) {
+				if (!left || !right) {
+					return 0;
 				}
-			} else {
-				for(i in l){
-					if(f){
-						if(obj_has(l,i)){
-							r = _? c.call(_, l[i], i, t) : c(l[i], i, t);
-							if(r !== u){ return r }
+				left = left[key];
+				right = right[key];
+				if (left < right) {
+					return -1;
+				} else if (left > right) {
+					return 1;
+				} else {
+					return 0;
+				}
+			};
+		};
+	Type.list.map =
+		Type.list.map ||
+		function (list, callbackOrValue, context) {
+			warnDeprecated('list.map');
+			return objMap(list, callbackOrValue, context);
+		};
+	// Lists are 1-based here. Set to 0 for normal array indexes.
+	Type.list.index = 1;
+	Type.obj = Type.obj || {
+		is: function (value) {
+			warnDeprecated('obj');
+			return value
+				? (value instanceof Object && value.constructor === Object) ||
+						Object.prototype.toString.call(value).match(/^\[object (\w+)\]$/)[1] === 'Object'
+				: false;
+		}
+	};
+	Type.obj.put =
+		Type.obj.put ||
+		function (object, key, value) {
+			warnDeprecated('obj.put');
+			(object || {})[key] = value;
+			return object;
+		};
+	Type.obj.has =
+		Type.obj.has ||
+		function (object, key) {
+			warnDeprecated('obj.has');
+			return object && Object.prototype.hasOwnProperty.call(object, key);
+		};
+	Type.obj.del =
+		Type.obj.del ||
+		function (object, key) {
+			warnDeprecated('obj.del');
+			if (!object) {
+				return;
+			}
+			object[key] = null;
+			delete object[key];
+			return object;
+		};
+	Type.obj.as =
+		Type.obj.as ||
+		function (object, key, value, unset) {
+			warnDeprecated('obj.as');
+			return (object[key] = object[key] || (unset === value ? {} : value));
+		};
+	Type.obj.ify =
+		Type.obj.ify ||
+		function (value) {
+			warnDeprecated('obj.ify');
+			if (isObject(value)) {
+				return value;
+			}
+			try {
+				value = JSON.parse(value);
+			} catch (e) {
+				value = {};
+			}
+			return value;
+		};
+	(function () {
+		function copyIfMissing(value, key) {
+			if (objHas(this, key) && this[key] !== undefined) {
+				return;
+			}
+			this[key] = value;
+		}
+		Type.obj.to =
+			Type.obj.to ||
+			function (from, to) {
+				warnDeprecated('obj.to');
+				to = to || {};
+				objMap(from, copyIfMissing, to);
+				return to;
+			};
+	})();
+	// JSON is the fastest way to copy, and graph data is always valid JSON.
+	Type.obj.copy =
+		Type.obj.copy ||
+		function (object) {
+			warnDeprecated('obj.copy');
+			return !object ? object : JSON.parse(JSON.stringify(object));
+		};
+	(function () {
+		function isUnignored(value, key) {
+			const ignored = this.n;
+			if (ignored && (key === ignored || (isObject(ignored) && objHas(ignored, key)))) {
+				return;
+			}
+			if (key !== undefined) {
+				return true;
+			}
+		}
+		Type.obj.empty =
+			Type.obj.empty ||
+			function (object, ignored) {
+				warnDeprecated('obj.empty');
+				if (!object) {
+					return true;
+				}
+				return !objMap(object, isUnignored, { n: ignored });
+			};
+	})();
+	(function () {
+		let map;
+		function collect(key, value) {
+			if (arguments.length === 2) {
+				collect.r = collect.r || {};
+				collect.r[key] = value;
+				return;
+			}
+			collect.r = collect.r || [];
+			collect.r.push(key);
+		}
+		const nativeKeys = Object.keys;
+		if (!Object.keys) {
+			Object.keys = function (object) {
+				return map(object, (value, key, collectKey) => {
+					collectKey(key);
+				});
+			};
+		}
+		Type.obj.map = map =
+			Type.obj.map ||
+			function (collection, callbackOrValue, context) {
+				warnDeprecated('obj.map');
+				let index = 0;
+				let keyList;
+				let isKeyed;
+				const isCallback = typeof callbackOrValue === 'function';
+				collect.r = undefined;
+				if (nativeKeys && isObject(collection)) {
+					keyList = nativeKeys(collection);
+					isKeyed = true;
+				}
+				context = context || {};
+				if (isList(collection) || keyList) {
+					const count = (keyList || collection).length;
+					for (; index < count; index++) {
+						const listIndex = index + Type.list.index;
+						if (isCallback) {
+							const result = isKeyed
+								? callbackOrValue.call(context, collection[keyList[index]], keyList[index], collect)
+								: callbackOrValue.call(context, collection[index], listIndex, collect);
+							if (result !== undefined) {
+								return result;
+							}
+						} else {
+							// TODO: should compare deeply
+							if (callbackOrValue === collection[isKeyed ? keyList[index] : index]) {
+								return keyList ? keyList[index] : listIndex;
+							}
 						}
-					} else {
-						//if(a.test.is(c,l[i])){ return i } // should implement deep equality testing!
-						if(c === l[i]){ return i } // use this for now
+					}
+				} else {
+					for (index in collection) {
+						if (isCallback) {
+							if (objHas(collection, index)) {
+								const result = context
+									? callbackOrValue.call(context, collection[index], index, collect)
+									: callbackOrValue(collection[index], index, collect);
+								if (result !== undefined) {
+									return result;
+								}
+							}
+						} else {
+							// TODO: should compare deeply
+							if (callbackOrValue === collection[index]) {
+								return index;
+							}
+						}
 					}
 				}
-			}
-			return f? t.r : Type.list.index? 0 : -1;
-		}
-	}());
+				return isCallback ? collect.r : Type.list.index ? 0 : -1;
+			};
+	})();
 	Type.time = Type.time || {};
-	Type.time.is = Type.time.is || function(t){ DEP('time'); return t? t instanceof Date : (+new Date().getTime()) }
+	Type.time.is =
+		Type.time.is ||
+		function (value) {
+			warnDeprecated('time');
+			return value ? value instanceof Date : +new Date().getTime();
+		};
 
-	var fn_is = Type.fn.is;
-	var list_is = Type.list.is;
-	var obj = Type.obj, obj_is = obj.is, obj_has = obj.has, obj_map = obj.map;
+	let isFunction = Type.fn.is;
+	isList = Type.list.is;
+	let obj = Type.obj;
+	isObject = obj.is;
+	objHas = obj.has;
+	objMap = obj.map;
 
-	var Val = {};
-	Val.is = function(v){ DEP('val.is'); // Valid values are a subset of JSON: null, binary, number (!Infinity), text, or a soul relation. Arrays need special algorithms to handle concurrency, so they are not supported directly. Use an extension that supports them if needed but research their problems first.
-		if(v === u){ return false }
-		if(v === null){ return true } // "deletes", nulling out keys.
-		if(v === Infinity){ return false } // we want this to be, but JSON does not support it, sad face.
-		if(text_is(v) // by "text" we mean strings.
-		|| bi_is(v) // by "binary" we mean boolean.
-		|| num_is(v)){ // by "number" we mean integers or decimals.
-			return true; // simple values are valid.
+	const Val = {};
+	// Valid values are null, booleans, numbers (not Infinity), text and links. See the `valid` module above.
+	Val.is = function (value) {
+		warnDeprecated('val.is');
+		if (value === undefined) {
+			return false;
 		}
-		return Val.link.is(v) || false; // is the value a soul relation? Then it is valid and return it. If not, everything else remaining is an invalid data type. Custom extensions can be built on top of these primitives to support other types.
-	}
-	Val.link = Val.rel = {_: '#'};
-	;(function(){
-		Val.link.is = function(v){ DEP('val.link.is'); // this defines whether an object is a soul relation or not, they look like this: {'#': 'UUID'}
-			if(v && v[rel_] && !v._ && obj_is(v)){ // must be an object.
-				var o = {};
-				obj_map(v, map, o);
-				if(o.id){ // a valid id was found.
-					return o.id; // yay! Return it.
+		// null means "deleted"
+		if (value === null) {
+			return true;
+		}
+		// JSON does not support it
+		if (value === Infinity) {
+			return false;
+		}
+		if (isText(value) || isBoolean(value) || isNumber(value)) {
+			return true;
+		}
+		// A link returns its soul. Anything else is invalid.
+		return Val.link.is(value) || false;
+	};
+	Val.link = Val.rel = { _: '#' };
+	(function () {
+		// Returns the soul if value is a link, {'#': soul}, else false.
+		Val.link.is = function (value) {
+			warnDeprecated('val.link.is');
+			if (value && value[LINK_KEY] && !value._ && isObject(value)) {
+				const found = {};
+				objMap(value, checkLinkField, found);
+				if (found.id) {
+					return found.id;
 				}
 			}
-			return false; // the value was not a valid soul relation.
-		}
-		function map(s, k){ var o = this; // map over the object...
-			if(o.id){ return o.id = false } // if ID is already defined AND we're still looping through the object, it is considered invalid.
-			if(k == rel_ && text_is(s)){ // the key should be '#' and have a text value.
-				o.id = s; // we found the soul!
+			return false;
+		};
+		// Accept exactly one field: '#' with a text value.
+		function checkLinkField(value, key) {
+			const found = this;
+			// A second field: not a link.
+			if (found.id) {
+				return (found.id = false);
+			}
+			if (key == LINK_KEY && isText(value)) {
+				found.id = value;
 			} else {
-				return o.id = false; // if there exists anything else on the object that isn't the soul, then it is considered invalid.
+				return (found.id = false);
 			}
 		}
-	}());
-	Val.link.ify = function(t){ DEP('val.link.ify'); return obj_put({}, rel_, t) } // convert a soul into a relation and return it.
+	})();
+	// Turn a soul into a link.
+	Val.link.ify = function (soul) {
+		warnDeprecated('val.link.ify');
+		return objPut({}, LINK_KEY, soul);
+	};
 	Type.obj.has._ = '.';
-	var rel_ = Val.link._, u;
-	var bi_is = Type.bi.is;
-	var num_is = Type.num.is;
-	var text_is = Type.text.is;
-	var obj = Type.obj, obj_is = obj.is, obj_put = obj.put, obj_map = obj.map;
+	LINK_KEY = Val.link._;
+	isBoolean = Type.bi.is;
+	isNumber = Type.num.is;
+	isText = Type.text.is;
+	obj = Type.obj;
+	isObject = obj.is;
+	objPut = obj.put;
+	objMap = obj.map;
 
 	Type.val = Type.val || Val;
 
-	var Node = {_: '_'};
-	Node.soul = function(n, o){ DEP('node.soul'); return (n && n._ && n._[o || soul_]) } // convenience function to check to see if there is a soul on a node and return it.
-	Node.soul.ify = function(n, o){ DEP('node.soul.ify'); // put a soul on an object.
-		o = (typeof o === 'string')? {soul: o} : o || {};
-		n = n || {}; // make sure it exists.
-		n._ = n._ || {}; // make sure meta exists.
-		n._[soul_] = o.soul || n._[soul_] || text_random(); // put the soul on it.
-		return n;
-	}
+	const Node = { _: '_' };
+	// Get a node's soul.
+	Node.soul = function (node, metaKey) {
+		warnDeprecated('node.soul');
+		return node && node._ && node._[metaKey || SOUL_KEY];
+	};
+	// Give a node a soul: the given one, its current one, or a random one.
+	Node.soul.ify = function (node, options) {
+		warnDeprecated('node.soul.ify');
+		options = typeof options === 'string' ? { soul: options } : options || {};
+		node = node || {};
+		node._ = node._ || {};
+		node._[SOUL_KEY] = options.soul || node._[SOUL_KEY] || textRandom();
+		return node;
+	};
 	Node.soul._ = Val.link._;
-	;(function(){
-		Node.is = function(n, cb, as){ DEP('node.is'); var s; // checks to see if an object is a valid node.
-			if(!obj_is(n)){ return false } // must be an object.
-			if(s = Node.soul(n)){ // must have a soul on it.
-				return !obj_map(n, map, {as:as,cb:cb,s:s,n:n});
+	(function () {
+		// Is this a valid node: has a soul and only valid values? Optionally visits each field.
+		Node.is = function (node, callback, context) {
+			warnDeprecated('node.is');
+			if (!isObject(node)) {
+				return false;
 			}
-			return false; // nope! This was not a valid node.
-		}
-		function map(v, k){ // we invert this because the way we check for this is via a negation.
-			if(k === Node._){ return } // skip over the metadata.
-			if(!Val.is(v)){ return true } // it is true that this is an invalid node.
-			if(this.cb){ this.cb.call(this.as, v, k, this.n, this.s) } // optionally callback each key/value.
-		}
-	}());
-	;(function(){
-		Node.ify = function(obj, o, as){ DEP('node.ify'); // returns a node from a shallow object.
-			if(!o){ o = {} }
-			else if(typeof o === 'string'){ o = {soul: o} }
-			else if('function' == typeof o){ o = {map: o} }
-			if(o.map){ o.node = o.map.call(as, obj, u, o.node || {}) }
-			if(o.node = Node.soul.ify(o.node || {}, o)){
-				obj_map(obj, map, {o:o,as:as});
+			const soul = Node.soul(node);
+			if (soul) {
+				return !objMap(node, isInvalidField, { as: context, cb: callback, s: soul, n: node });
 			}
-			return o.node; // This will only be a valid node if the object wasn't already deep!
-		}
-		function map(v, k){ var o = this.o, tmp, u; // iterate over each key/value.
-			if(o.map){
-				tmp = o.map.call(this.as, v, ''+k, o.node);
-				if(u === tmp){
-					obj_del(o.node, k);
-				} else
-				if(o.node){ o.node[k] = tmp }
+			return false;
+		};
+		function isInvalidField(value, key) {
+			// Returns true to stop at the first invalid field.
+			if (key === Node._) {
 				return;
 			}
-			if(Val.is(v)){
-				o.node[k] = v;
+			if (!Val.is(value)) {
+				return true;
+			}
+			if (this.cb) {
+				this.cb.call(this.as, value, key, this.n, this.s);
 			}
 		}
-	}());
-	var obj = Type.obj, obj_is = obj.is, obj_del = obj.del, obj_map = obj.map;
-	var text = Type.text, text_random = text.random;
-	var soul_ = Node.soul._;
-	var u;
+	})();
+	(function () {
+		// Turn a flat object into a node.
+		Node.ify = function (source, options, context) {
+			warnDeprecated('node.ify');
+			if (!options) {
+				options = {};
+			} else if (typeof options === 'string') {
+				options = { soul: options };
+			} else if (typeof options === 'function') {
+				options = { map: options };
+			}
+			if (options.map) {
+				options.node = options.map.call(context, source, undefined, options.node || {});
+			}
+			if ((options.node = Node.soul.ify(options.node || {}, options))) {
+				objMap(source, copyField, { o: options, as: context });
+			}
+			return options.node; // only a valid node if the object had no nested objects
+		};
+		function copyField(value, key) {
+			const options = this.o;
+			if (options.map) {
+				const mapped = options.map.call(this.as, value, '' + key, options.node);
+				if (mapped === undefined) {
+					objDelete(options.node, key);
+				} else if (options.node) {
+					options.node[key] = mapped;
+				}
+				return;
+			}
+			if (Val.is(value)) {
+				options.node[key] = value;
+			}
+		}
+	})();
+	obj = Type.obj;
+	isObject = obj.is;
+	objDelete = obj.del;
+	objMap = obj.map;
+	const text = Type.text;
+	textRandom = text.random;
+	SOUL_KEY = Node.soul._;
+
 	Type.node = Type.node || Node;
 
-	var State = Type.state;
-	State.lex = function(){ DEP('state.lex'); return State().toString(36).replace('.','') }
-	State.to = function(from, k, to){ DEP('state.to'); 
-		var val = (from||{})[k];
-		if(obj_is(val)){
-			val = obj_copy(val);
+	const State = Type.state;
+	State.lex = function () {
+		warnDeprecated('state.lex');
+		return State().toString(36).replace('.', '');
+	};
+	State.to = function (from, key, to) {
+		warnDeprecated('state.to');
+		let value = (from || {})[key];
+		if (isObject(value)) {
+			value = objCopy(value);
 		}
-		return State.ify(to, k, State.is(from, k), val, Node.soul(from));
-	}
-	;(function(){
-		State.map = function(cb, s, as){ DEP('state.map'); var u; // for use with Node.ify
-			var o = obj_is(o = cb || s)? o : null;
-			cb = fn_is(cb = cb || s)? cb : null;
-			if(o && !cb){
-				s = num_is(s)? s : State();
-				o[N_] = o[N_] || {};
-				obj_map(o, map, {o:o,s:s});
-				return o;
+		return State.ify(to, key, State.is(from, key), value, Node.soul(from));
+	};
+	(function () {
+		// Creates a function for Node.ify that stamps each field with a state.
+		State.map = function (callbackOrObject, stateOrObject, context) {
+			let object;
+			warnDeprecated('state.map');
+			object = isObject((object = callbackOrObject || stateOrObject)) ? object : null;
+			callbackOrObject = isFunction((callbackOrObject = callbackOrObject || stateOrObject))
+				? callbackOrObject
+				: null;
+			if (object && !callbackOrObject) {
+				stateOrObject = isNumber(stateOrObject) ? stateOrObject : State();
+				object[META_KEY] = object[META_KEY] || {};
+				objMap(object, stampField, { o: object, s: stateOrObject });
+				return object;
 			}
-			as = as || obj_is(s)? s : u;
-			s = num_is(s)? s : State();
-			return function(v, k, o, opt){
-				if(!cb){
-					map.call({o: o, s: s}, v,k);
-					return v;
+			context = context || isObject(stateOrObject) ? stateOrObject : undefined;
+			stateOrObject = isNumber(stateOrObject) ? stateOrObject : State();
+			return function (value, key, node, options) {
+				if (!callbackOrObject) {
+					stampField.call({ o: node, s: stateOrObject }, value, key);
+					return value;
 				}
-				cb.call(as || this || {}, v, k, o, opt);
-				if(obj_has(o,k) && u === o[k]){ return }
-				map.call({o: o, s: s}, v,k);
-			}
-		}
-		function map(v,k){
-			if(N_ === k){ return }
-			State.ify(this.o, k, this.s) ;
-		}
-	}());
-	var obj = Type.obj, obj_as = obj.as, obj_has = obj.has, obj_is = obj.is, obj_map = obj.map, obj_copy = obj.copy;
-	var num = Type.num, num_is = num.is;
-	var fn = Type.fn, fn_is = fn.is;
-	var N_ = Node._, u;
-
-	var Graph = {};
-	;(function(){
-		Graph.is = function(g, cb, fn, as){ DEP('graph.is'); // checks to see if an object is a valid graph.
-			if(!g || !obj_is(g) || obj_empty(g)){ return false } // must be an object.
-			return !obj_map(g, map, {cb:cb,fn:fn,as:as}); // makes sure it wasn't an empty object.
-		}
-		function map(n, s){ // we invert this because the way'? we check for this is via a negation.
-			if(!n || s !== Node.soul(n) || !Node.is(n, this.fn, this.as)){ return true } // it is true that this is an invalid graph.
-			if(!this.cb){ return }
-			nf.n = n; nf.as = this.as; // sequential race conditions aren't races.
-			this.cb.call(nf.as, n, s, nf);
-		}
-		function nf(fn){ // optional callback for each node.
-			if(fn){ Node.is(nf.n, fn, nf.as) } // where we then have an optional callback for each key/value.
-		}
-	}());
-	;(function(){
-		Graph.ify = function(obj, env, as){ DEP('graph.ify'); 
-			var at = {path: [], obj: obj};
-			if(!env){
-				env = {};
-			} else
-			if(typeof env === 'string'){
-				env = {soul: env};
-			} else
-			if('function' == typeof env){
-				env.map = env;
-			}
-			if(typeof as === 'string'){
-				env.soul = env.soul || as;
-				as = u;
-			}
-			if(env.soul){
-				at.link = Val.link.ify(env.soul);
-			}
-			env.shell = (as||{}).shell;
-			env.graph = env.graph || {};
-			env.seen = env.seen || [];
-			env.as = env.as || as;
-			node(env, at);
-			env.root = at.node;
-			return env.graph;
-		}
-		function node(env, at){ var tmp;
-			if(tmp = seen(env, at)){ return tmp }
-			at.env = env;
-			at.soul = soul;
-			if(Node.ify(at.obj, map, at)){
-				at.link = at.link || Val.link.ify(Node.soul(at.node));
-				if(at.obj !== env.shell){
-					env.graph[Val.link.is(at.link)] = at.node;
-				}
-			}
-			return at;
-		}
-		function map(v,k,n){
-			var at = this, env = at.env, is, tmp;
-			if(Node._ === k && obj_has(v,Val.link._)){
-				return n._; // TODO: Bug?
-			}
-			if(!(is = valid(v,k,n, at,env))){ return }
-			if(!k){
-				at.node = at.node || n || {};
-				if(obj_has(v, Node._) && Node.soul(v)){ // ? for safety ?
-					at.node._ = obj_copy(v._);
-				}
-				at.node = Node.soul.ify(at.node, Val.link.is(at.link));
-				at.link = at.link || Val.link.ify(Node.soul(at.node));
-			}
-			if(tmp = env.map){
-				tmp.call(env.as || {}, v,k,n, at);
-				if(obj_has(n,k)){
-					v = n[k];
-					if(u === v){
-						obj_del(n, k);
-						return;
-					}
-					if(!(is = valid(v,k,n, at,env))){ return }
-				}
-			}
-			if(!k){ return at.node }
-			if(true === is){
-				return v;
-			}
-			tmp = node(env, {obj: v, path: at.path.concat(k)});
-			if(!tmp.node){ return }
-			return tmp.link; //{'#': Node.soul(tmp.node)};
-		}
-		function soul(id){ var at = this;
-			var prev = Val.link.is(at.link), graph = at.env.graph;
-			at.link = at.link || Val.link.ify(id);
-			at.link[Val.link._] = id;
-			if(at.node && at.node[Node._]){
-				at.node[Node._][Val.link._] = id;
-			}
-			if(obj_has(graph, prev)){
-				graph[id] = graph[prev];
-				obj_del(graph, prev);
-			}
-		}
-		function valid(v,k,n, at,env){ var tmp;
-			if(Val.is(v)){ return true }
-			if(obj_is(v)){ return 1 }
-			if(tmp = env.invalid){
-				v = tmp.call(env.as || {}, v,k,n);
-				return valid(v,k,n, at,env);
-			}
-			env.err = "Invalid value at '" + at.path.concat(k).join('.') + "'!";
-			if(Type.list.is(v)){ env.err += " Use `.set(item)` instead of an Array." }
-		}
-		function seen(env, at){
-			var arr = env.seen, i = arr.length, has;
-			while(i--){ has = arr[i];
-				if(at.obj === has.obj){ return has }
-			}
-			arr.push(at);
-		}
-	}());
-	Graph.node = function(node){ DEP('graph.node'); 
-		var soul = Node.soul(node);
-		if(!soul){ return }
-		return obj_put({}, soul, node);
-	}
-	;(function(){
-		Graph.to = function(graph, root, opt){ DEP('graph.to'); 
-			if(!graph){ return }
-			var obj = {};
-			opt = opt || {seen: {}};
-			obj_map(graph[root], map, {obj:obj, graph: graph, opt: opt});
-			return obj;
-		}
-		function map(v,k){ var tmp, obj;
-			if(Node._ === k){
-				if(obj_empty(v, Val.link._)){
+				callbackOrObject.call(context || this || {}, value, key, node, options);
+				if (objHas(node, key) && node[key] === undefined) {
 					return;
 				}
-				this.obj[k] = obj_copy(v);
+				stampField.call({ o: node, s: stateOrObject }, value, key);
+			};
+		};
+		function stampField(value, key) {
+			if (META_KEY === key) {
 				return;
 			}
-			if(!(tmp = Val.link.is(v))){
-				this.obj[k] = v;
-				return;
-			}
-			if(obj = this.opt.seen[tmp]){
-				this.obj[k] = obj;
-				return;
-			}
-			this.obj[k] = this.opt.seen[tmp] = Graph.to(this.graph, tmp, this.opt);
+			State.ify(this.o, key, this.s);
 		}
-	}());
-	var fn_is = Type.fn.is;
-	var obj = Type.obj, obj_is = obj.is, obj_del = obj.del, obj_has = obj.has, obj_empty = obj.empty, obj_put = obj.put, obj_map = obj.map, obj_copy = obj.copy;
-	var u;
+	})();
+	obj = Type.obj;
+	objHas = obj.has;
+	isObject = obj.is;
+	objMap = obj.map;
+	objCopy = obj.copy;
+	const num = Type.num;
+	isNumber = num.is;
+	const fn = Type.fn;
+	isFunction = fn.is;
+	META_KEY = Node._;
+
+	const Graph = {};
+	(function () {
+		// Is every node in this graph valid? Optionally visits each node and field.
+		Graph.is = function (graph, nodeCallback, fieldCallback, context) {
+			warnDeprecated('graph.is');
+			if (!graph || !isObject(graph) || objEmpty(graph)) {
+				return false;
+			}
+			return !objMap(graph, isInvalidNode, { cb: nodeCallback, fn: fieldCallback, as: context });
+		};
+		function isInvalidNode(node, soul) {
+			// Returns true to stop at the first invalid node.
+			if (!node || soul !== Node.soul(node) || !Node.is(node, this.fn, this.as)) {
+				return true;
+			}
+			if (!this.cb) {
+				return;
+			}
+			visitFields.n = node;
+			visitFields.as = this.as;
+			this.cb.call(visitFields.as, node, soul, visitFields);
+		}
+		function visitFields(fieldCallback) {
+			// Passed to the node callback, so that it can visit the fields of that node.
+			if (fieldCallback) {
+				Node.is(visitFields.n, fieldCallback, visitFields.as);
+			}
+		}
+	})();
+	(function () {
+		// Turn nested objects into a flat graph of linked nodes.
+		Graph.ify = function (source, env, context) {
+			warnDeprecated('graph.ify');
+			const rootItem = { path: [], obj: source };
+			if (!env) {
+				env = {};
+			} else if (typeof env === 'string') {
+				env = { soul: env };
+			} else if (typeof env === 'function') {
+				env.map = env;
+			}
+			if (typeof context === 'string') {
+				env.soul = env.soul || context;
+				context = undefined;
+			}
+			if (env.soul) {
+				rootItem.link = Val.link.ify(env.soul);
+			}
+			env.shell = (context || {}).shell;
+			env.graph = env.graph || {};
+			env.seen = env.seen || [];
+			env.as = env.as || context;
+			addNode(env, rootItem);
+			env.root = rootItem.node;
+			return env.graph;
+		};
+		function addNode(env, item) {
+			const alreadySeen = findOrRemember(env, item);
+			if (alreadySeen) {
+				return alreadySeen;
+			}
+			item.env = env;
+			item.soul = changeSoul;
+			if (Node.ify(item.obj, convertField, item)) {
+				item.link = item.link || Val.link.ify(Node.soul(item.node));
+				if (item.obj !== env.shell) {
+					env.graph[Val.link.is(item.link)] = item.node;
+				}
+			}
+			return item;
+		}
+		function convertField(value, key, node) {
+			const item = this;
+			const env = item.env;
+			let validity;
+			if (Node._ === key && objHas(value, Val.link._)) {
+				return node._; // TODO: BUG?
+			}
+			validity = checkValue(value, key, node, item, env);
+			if (!validity) {
+				return;
+			}
+			if (!key) {
+				item.node = item.node || node || {};
+				if (objHas(value, Node._) && Node.soul(value)) {
+					item.node._ = objCopy(value._);
+				}
+				item.node = Node.soul.ify(item.node, Val.link.is(item.link));
+				item.link = item.link || Val.link.ify(Node.soul(item.node));
+			}
+			let scratch = env.map;
+			if (scratch) {
+				scratch.call(env.as || {}, value, key, node, item);
+				if (objHas(node, key)) {
+					value = node[key];
+					if (value === undefined) {
+						objDelete(node, key);
+						return;
+					}
+					validity = checkValue(value, key, node, item, env);
+					if (!validity) {
+						return;
+					}
+				}
+			}
+			if (!key) {
+				return item.node;
+			}
+			if (validity === true) {
+				return value;
+			}
+			scratch = addNode(env, { obj: value, path: item.path.concat(key) });
+			if (!scratch.node) {
+				return;
+			}
+			return scratch.link;
+		}
+		function changeSoul(newSoul) {
+			const item = this;
+			const previousSoul = Val.link.is(item.link);
+			const graph = item.env.graph;
+			item.link = item.link || Val.link.ify(newSoul);
+			item.link[Val.link._] = newSoul;
+			if (item.node && item.node[Node._]) {
+				item.node[Node._][Val.link._] = newSoul;
+			}
+			if (objHas(graph, previousSoul)) {
+				graph[newSoul] = graph[previousSoul];
+				objDelete(graph, previousSoul);
+			}
+		}
+		function checkValue(value, key, node, item, env) {
+			if (Val.is(value)) {
+				return true;
+			}
+			if (isObject(value)) {
+				return 1;
+			}
+			const convertInvalid = env.invalid;
+			if (convertInvalid) {
+				value = convertInvalid.call(env.as || {}, value, key, node);
+				return checkValue(value, key, node, item, env);
+			}
+			env.err = "Invalid value at '" + item.path.concat(key).join('.') + "'!";
+			if (Type.list.is(value)) {
+				env.err += ' Use `.set(item)` instead of an Array.';
+			}
+		}
+		function findOrRemember(env, item) {
+			const seenItems = env.seen;
+			let index = seenItems.length;
+			while (index--) {
+				const seenItem = seenItems[index];
+				if (item.obj === seenItem.obj) {
+					return seenItem;
+				}
+			}
+			seenItems.push(item);
+		}
+	})();
+	Graph.node = function (node) {
+		warnDeprecated('graph.node');
+		const soul = Node.soul(node);
+		if (!soul) {
+			return;
+		}
+		return objPut({}, soul, node);
+	};
+	(function () {
+		// The reverse of ify: follow links to rebuild nested objects from a graph.
+		Graph.to = function (graph, root, options) {
+			warnDeprecated('graph.to');
+			if (!graph) {
+				return;
+			}
+			const result = {};
+			options = options || { seen: {} };
+			objMap(graph[root], copyResolved, { obj: result, graph, opt: options });
+			return result;
+		};
+		function copyResolved(value, key) {
+			if (Node._ === key) {
+				if (objEmpty(value, Val.link._)) {
+					return;
+				}
+				this.obj[key] = objCopy(value);
+				return;
+			}
+			const linkedSoul = Val.link.is(value);
+			if (!linkedSoul) {
+				this.obj[key] = value;
+				return;
+			}
+			const existing = this.opt.seen[linkedSoul];
+			if (existing) {
+				this.obj[key] = existing;
+				return;
+			}
+			this.obj[key] = this.opt.seen[linkedSoul] = Graph.to(this.graph, linkedSoul, this.opt);
+		}
+	})();
+	isFunction = Type.fn.is;
+	obj = Type.obj;
+	isObject = obj.is;
+	objDelete = obj.del;
+	objHas = obj.has;
+	objEmpty = obj.empty;
+	objPut = obj.put;
+	objMap = obj.map;
+	objCopy = obj.copy;
+
 	Type.graph = Type.graph || Graph;
-}());
+})();

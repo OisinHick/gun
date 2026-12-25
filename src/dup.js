@@ -1,30 +1,52 @@
 ;(function(){
 
 require('./shim');
-function Dup(opt){
-	var dup = {s:Object.create(null)}, s = dup.s;
-	opt = opt || {max: 999, age: 1000 * 9};//*/ 1000 * 9 * 3};
-	dup.check = function(id){
-		if(!s[id]){ return false }
-		return dt(id);
-	}
-	var dt = dup.track = function(id){
-		var it = s[id] || (s[id] = {});
-		it.was = dup.now = +new Date;
-		if(!dup.to){ dup.to = setTimeout(dup.drop, opt.age + 9) }
-		if(dt.ed){ dt.ed(id) }
-		return it;
-	}
-	dup.drop = function(age){
+// check(id) returns the tracked entry (and refreshes it) if seen; track(id) records it.
+// Entries older than opt.age (9s default) are swept by drop() on a timer.
+// The mesh also stores routing hints on entries (e.g. .via = peer the message came from).
+function Dup(opt) {
+	let track;
+	const dup = { s: Object.create(null) };
+	const seen = dup.s;
+	opt = opt || { max: 999, age: 1000 * 9 };
+	dup.check = function (id) {
+		if (!seen[id]) {
+			return false;
+		}
+		return track(id);
+	};
+	track = dup.track = function (id) {
+		const entry = seen[id] || (seen[id] = {});
+		entry.was = dup.now = Date.now();
+		if (!dup.to) {
+			dup.to = setTimeout(dup.drop, opt.age + 9);
+		}
+		if (track.ed) {
+			track.ed(id);
+		}
+		return entry;
+	};
+	dup.drop = function (age) {
 		dup.to = null;
-		dup.now = +new Date;
-		var l = Object.keys(s);
-		console.STAT && console.STAT(dup.now, +new Date - dup.now, 'dup drop keys'); // prev ~20% CPU 7% RAM 300MB // now ~25% CPU 7% RAM 500MB
-		setTimeout.each(l, function(id){ var it = s[id]; // TODO: .keys( is slow?
-			if(it && (age || opt.age) > (dup.now - it.was)){ return }
-			delete s[id];
-		},0,99);
-	}
+		dup.now = Date.now();
+		const ids = Object.keys(seen);
+		if (console.STAT) {
+			console.STAT(dup.now, Date.now() - dup.now, 'dup drop keys');
+		}
+		// TODO: is Object.keys slow here?
+		setTimeout.each(
+			ids,
+			(id) => {
+				const entry = seen[id];
+				if (entry && (age || opt.age) > dup.now - entry.was) {
+					return;
+				}
+				delete seen[id];
+			},
+			0,
+			99
+		);
+	};
 	return dup;
 }
 module.exports = Dup;

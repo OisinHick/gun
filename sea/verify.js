@@ -1,105 +1,240 @@
 ;(function(){
 
-    var SEA = require('./root');
-    var shim = require('./shim');
-    var S = require('./settings');
-    var sha = require('./sha256');
-    var has = shim.has, get = shim.get, u;
+const SEA = require('./root');
+const shim = require('./shim');
+const settings = require('./settings');
+const sha256 = require('./sha256');
+const hasOwn = shim.has;
+const get = shim.get;
 
-    SEA.verify = SEA.verify || (async (data, pair, cb, opt) => { try {
-      var json = await S.parse(data);
-      if(false === pair){ // don't verify!
-        var raw = (json && 'object' === typeof json && u !== json.m && has.call(json, 'm')) ? await S.parse(json.m) : u;
-        if(cb){ try{ cb(raw) }catch(e){console.log(e)} }
-        return raw;
-      }
-      opt = (opt && 'object' === typeof opt) ? opt : {};
-      var needPQ = !!(get(opt, 'pq') || (SEA.opt.pq && has.call(SEA.opt, 'pq')));
-      if(json && 'object' === typeof json && get(json, 'c')){
-        if(SEA.pq && SEA.pq.verify){ return await SEA.pq.verify(json, pair, cb, opt) }
-        throw "Unsupported SEA curve: " + get(json, 'c');
-      }
-      if(needPQ){ throw "Post-quantum signature required." }
-      // SEA.I // verify is free! Requires no user permission.
-      var pub = ('string' === typeof pair) ? pair : get(pair, 'pub');
-      if(!json || 'object' !== typeof json || u === json.m || 'string' !== typeof json.s || !has.call(json, 'm') || !has.call(json, 's')){
-        if(SEA.opt.fallback && has.call(SEA.opt, 'fallback')){
-          return await SEA.opt.fall_verify(data, pair, cb, opt);
-        }
-        if(cb){ try{ cb() }catch(e){console.log(e)} }
-        return;
-      }
-      var key = SEA.opt.slow_leak? await SEA.opt.slow_leak(pub) : await (shim.ossl || shim.subtle).importKey('jwk', S.jwk(pub), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']);
-      if(!key){ throw "Invalid public key." }
-      var buf, sig, check, tmp; try{
-        var hash = await sha(json.m);
-        buf = shim.Buffer.from(json.s, opt.encode || 'base64'); // NEW DEFAULT!
-        sig = new Uint8Array(buf);
-        check = await (shim.ossl || shim.subtle).verify({name: 'ECDSA', hash: {name: 'SHA-256'}}, key, sig, new Uint8Array(hash));
-        if(!check){ throw "Signature did not match." }
-      }catch(e){
-        if(SEA.opt.fallback && has.call(SEA.opt, 'fallback')){
-          return await SEA.opt.fall_verify(data, pair, cb, opt);
-        }
-      }
-      var r = check? await S.parse(json.m) : u;
+// SEA.verify(data, pair | pub, callback, opt): returns the signed message if the signature
+// matches the public key, otherwise undefined.
+// - pair === false skips the check and returns the message as it is.
+// - Messages with a curve name `c` go to SEA.pq.verify, if there is one.
+// - opt.pq or SEA.opt.pq demands a post-quantum signature.
+// - A failed check is retried through SEA.opt.fall_verify for old formats, unless
+//   SEA.opt.fallback is falsy.
+SEA.verify =
+	SEA.verify ||
+	(async (data, pair, callback, opt) => {
+		try {
+			const json = await settings.parse(data);
+			if (pair === false) {
+				const raw =
+					json && typeof json === 'object' && json.m !== undefined && hasOwn.call(json, 'm')
+						? await settings.parse(json.m)
+						: undefined;
+				if (callback) {
+					try {
+						callback(raw);
+					} catch (error) {
+						console.log(error);
+					}
+				}
+				return raw;
+			}
+			opt = opt && typeof opt === 'object' ? opt : {};
+			const needPQ = !!(get(opt, 'pq') || (SEA.opt.pq && hasOwn.call(SEA.opt, 'pq')));
+			if (json && typeof json === 'object' && get(json, 'c')) {
+				if (SEA.pq && SEA.pq.verify) {
+					return await SEA.pq.verify(json, pair, callback, opt);
+				}
+				throw 'Unsupported SEA curve: ' + get(json, 'c');
+			}
+			if (needPQ) {
+				throw 'Post-quantum signature required.';
+			}
+			// Only needs the public key, so SEA.I is never asked.
+			const pub = typeof pair === 'string' ? pair : get(pair, 'pub');
+			if (
+				!json ||
+				typeof json !== 'object' ||
+				json.m === undefined ||
+				typeof json.s !== 'string' ||
+				!hasOwn.call(json, 'm') ||
+				!hasOwn.call(json, 's')
+			) {
+				if (SEA.opt.fallback && hasOwn.call(SEA.opt, 'fallback')) {
+					return await SEA.opt.fall_verify(data, pair, callback, opt);
+				}
+				if (callback) {
+					try {
+						callback();
+					} catch (error) {
+						console.log(error);
+					}
+				}
+				return;
+			}
+			const key = SEA.opt.slow_leak
+				? await SEA.opt.slow_leak(pub)
+				: await (shim.ossl || shim.subtle).importKey(
+						'jwk',
+						settings.jwk(pub),
+						{ name: 'ECDSA', namedCurve: 'P-256' },
+						false,
+						['verify']
+					);
+			if (!key) {
+				throw 'Invalid public key.';
+			}
+			let isValid;
+			try {
+				const hash = await sha256(json.m);
+				const buffer = shim.Buffer.from(json.s, opt.encode || 'base64');
+				const signature = new Uint8Array(buffer);
+				isValid = await (shim.ossl || shim.subtle).verify(
+					{ name: 'ECDSA', hash: { name: 'SHA-256' } },
+					key,
+					signature,
+					new Uint8Array(hash)
+				);
+				if (!isValid) {
+					throw 'Signature did not match.';
+				}
+			} catch (error) {
+				if (SEA.opt.fallback && hasOwn.call(SEA.opt, 'fallback')) {
+					return await SEA.opt.fall_verify(data, pair, callback, opt);
+				}
+			}
+			const message = isValid ? await settings.parse(json.m) : undefined;
 
-      if(cb){ try{ cb(r) }catch(e){console.log(e)} }
-      return r;
-    } catch(e) {
-      console.log(e); // mismatched owner FOR MARTTI
-      SEA.err = e;
-      if(SEA.throw){ throw e }
-      if(cb){ cb() }
-      return;
-    }});
+			if (callback) {
+				try {
+					callback(message);
+				} catch (error) {
+					console.log(error);
+				}
+			}
+			return message;
+		} catch (error) {
+			console.log(error); // e.g. signed by a different owner
+			SEA.err = error;
+			if (SEA.throw) {
+				throw error;
+			}
+			if (callback) {
+				callback();
+			}
+		}
+	});
 
-    module.exports = SEA.verify;
-    // legacy & ossl memory leak mitigation:
+module.exports = SEA.verify;
 
-    var knownKeys = new Map();
-    var keyForPair = SEA.opt.slow_leak = pair => {
-      if ('string' !== typeof pair) return;
-      var hit = knownKeys.get(pair);
-      if (hit) return hit;
-      var jwk = S.jwk(pair);
-      if (!jwk.x || !jwk.y) return;
-      if (knownKeys.size >= 64) knownKeys.clear();
-      var p = Promise.resolve().then(() => (shim.ossl || shim.subtle).importKey("jwk", jwk, {name: 'ECDSA', namedCurve: 'P-256'}, false, ["verify"]));
-      knownKeys.set(pair, p);
-      p.catch(() => { if (knownKeys.get(pair) === p) knownKeys.delete(pair); });
-      return p;
-    };
+// Caches imported public keys, because importing one for every check leaks memory in the
+// native (ossl) crypto. Holds promises for up to 64 keys, then starts over.
+const knownKeys = new Map();
+SEA.opt.slow_leak = (pub) => {
+	if (typeof pub !== 'string') {
+		return;
+	}
+	const hit = knownKeys.get(pub);
+	if (hit) {
+		return hit;
+	}
+	const jwk = settings.jwk(pub);
+	if (!jwk.x || !jwk.y) {
+		return;
+	}
+	if (knownKeys.size >= 64) {
+		knownKeys.clear();
+	}
+	const pending = Promise.resolve().then(() =>
+		(shim.ossl || shim.subtle).importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, [
+			'verify'
+		])
+	);
+	knownKeys.set(pub, pending);
+	pending.catch(() => {
+		if (knownKeys.get(pub) === pending) {
+			knownKeys.delete(pub);
+		}
+	});
+	return pending;
+};
 
-    var O = SEA.opt;
-    SEA.opt.fall_verify = async function(data, pair, cb, opt, f){
-      if(f === SEA.opt.fallback){ throw "Signature did not match" } f = f || 1;
-      var tmp = data||'';
-      data = SEA.opt.unpack(data) || data;
-      var json = await S.parse(data), pub = ('string' === typeof pair) ? pair : get(pair, 'pub');
-      if(!json || 'object' !== typeof json || u === json.m || 'string' !== typeof json.s || !has.call(json, 'm') || !has.call(json, 's')){ throw "Signature did not match." }
-      var key = await SEA.opt.slow_leak(pub);
-      if(!key){ throw "Invalid public key." }
-      var hash = (f <= SEA.opt.fallback)? shim.Buffer.from(await shim.subtle.digest({name: 'SHA-256'}, new shim.TextEncoder().encode(await S.parse(json.m)))) : await sha(json.m); // this line is old bad buggy code but necessary for old compatibility.
-      var buf; var sig; var check; try{
-        buf = shim.Buffer.from(json.s, opt.encode || 'base64') // NEW DEFAULT!
-        sig = new Uint8Array(buf)
-        check = await (shim.ossl || shim.subtle).verify({name: 'ECDSA', hash: {name: 'SHA-256'}}, key, sig, new Uint8Array(hash))
-        if(!check){ throw "Signature did not match." }
-      }catch(e){ try{
-        buf = shim.Buffer.from(json.s, 'utf8') // AUTO BACKWARD OLD UTF8 DATA!
-        sig = new Uint8Array(buf)
-        check = await (shim.ossl || shim.subtle).verify({name: 'ECDSA', hash: {name: 'SHA-256'}}, key, sig, new Uint8Array(hash))
-        }catch(e){
-        if(!check){ throw "Signature did not match." }
-        }
-      }
-      var r = check? await S.parse(json.m) : u;
-      O.fall_soul = tmp['#']; O.fall_key = tmp['.']; O.fall_val = data; O.fall_state = tmp['>'];
-      if(cb){ try{ cb(r) }catch(e){console.log(e)} }
-      return r;
-    }
-    SEA.opt.fallback = 2;
-
-  
+const seaOpt = SEA.opt;
+// Verifies data written by old SEA versions. `attempt` is compared with SEA.opt.fallback:
+// up to that number the hash is taken over the parsed message, as old versions did.
+// The signature is tried as base64 (or opt.encode), then as utf8. Throws if nothing matches.
+// Also leaves soul, key, value and state of the last message in SEA.opt.fall_*, which
+// SEA.opt.unpack reads when it is called without a node.
+SEA.opt.fall_verify = async function (data, pair, callback, opt, attempt) {
+	if (attempt === SEA.opt.fallback) {
+		throw 'Signature did not match';
+	}
+	attempt = attempt || 1;
+	const original = data || '';
+	data = SEA.opt.unpack(data) || data;
+	const json = await settings.parse(data);
+	const pub = typeof pair === 'string' ? pair : get(pair, 'pub');
+	if (
+		!json ||
+		typeof json !== 'object' ||
+		json.m === undefined ||
+		typeof json.s !== 'string' ||
+		!hasOwn.call(json, 'm') ||
+		!hasOwn.call(json, 's')
+	) {
+		throw 'Signature did not match.';
+	}
+	const key = await SEA.opt.slow_leak(pub);
+	if (!key) {
+		throw 'Invalid public key.';
+	}
+	// The first branch is a bug of old versions, kept to accept their signatures.
+	const hash =
+		attempt <= SEA.opt.fallback
+			? shim.Buffer.from(
+					await shim.subtle.digest(
+						{ name: 'SHA-256' },
+						new shim.TextEncoder().encode(await settings.parse(json.m))
+					)
+				)
+			: await sha256(json.m);
+	let isValid;
+	try {
+		const buffer = shim.Buffer.from(json.s, opt.encode || 'base64');
+		const signature = new Uint8Array(buffer);
+		isValid = await (shim.ossl || shim.subtle).verify(
+			{ name: 'ECDSA', hash: { name: 'SHA-256' } },
+			key,
+			signature,
+			new Uint8Array(hash)
+		);
+		if (!isValid) {
+			throw 'Signature did not match.';
+		}
+	} catch (error) {
+		try {
+			const buffer = shim.Buffer.from(json.s, 'utf8'); // signatures were once stored as utf8
+			const signature = new Uint8Array(buffer);
+			isValid = await (shim.ossl || shim.subtle).verify(
+				{ name: 'ECDSA', hash: { name: 'SHA-256' } },
+				key,
+				signature,
+				new Uint8Array(hash)
+			);
+		} catch (error) {
+			if (!isValid) {
+				throw 'Signature did not match.';
+			}
+		}
+	}
+	const message = isValid ? await settings.parse(json.m) : undefined;
+	seaOpt.fall_soul = original['#'];
+	seaOpt.fall_key = original['.'];
+	seaOpt.fall_val = data;
+	seaOpt.fall_state = original['>'];
+	if (callback) {
+		try {
+			callback(message);
+		} catch (error) {
+			console.log(error);
+		}
+	}
+	return message;
+};
+SEA.opt.fallback = 2;
+	
 }());

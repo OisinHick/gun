@@ -94,73 +94,100 @@ body {
 <script src="https://pagecdn.io/lib/underscore/1.11.0/underscore.min.js"></script>
 <script src="https://cdn.jsdelivr.net/gh/bramp/js-sequence-diagrams/dist/sequence-diagram-min.js"></script>
 <script>
-;(function(){
-  // OVERLOAD GUN FUNCTIONS THAT WE WANT TO TRACE:
-  
-  /// GUN protocolo
-  var _get = Gun.on._get; Gun.on._get = function(a,b,c,d,e){ Trace.log('GET', a); _get.call(this, a,b,c,d,e) } /// PROTOCOL
-  var _put = Gun.on.put; Gun.on.put = function(a,b,c,d,e){ Trace.log('PUT', a); _put.call(this, a,b,c,d,e) } /// PROTOCOL
-  
-  /// GUN chain
-//   var get = Gun.chain.get; Gun.chain.get = function(a,b,c,d,e){ Trace.log('.get', a); return get.call(this, a,b,c,d,e) } /// chain
-//   var put = Gun.chain.put; Gun.chain.put = function(a,b,c,d,e){ Trace.log('.put', a); return put.call(this, a,b,c,d,e) } /// chain
-//   var map = Gun.chain.map; Gun.chain.map = function(a,b,c,d,e){ Trace.log('.map', a); return map.call(this, a,b,c,d,e) } /// chain
-//   var once = Gun.chain.once; Gun.chain.once = function(a,b,c,d,e){ Trace.log('.once', a); return once.call(this, a,b,c,d,e) } /// chain
-//   var on = Gun.chain.on; Gun.chain.on = function(a,b,c,d,e){ Trace.log('.on', a); return on.call(this, a,b,c,d,e) } /// chain
+	(function () {
+		// OVERLOAD GUN FUNCTIONS THAT WE WANT TO TRACE:
 
-  /// GUN events
-  var input = Gun.on.in; Gun.on.in = function(a,b,c,d,e){ Trace.log('in', a); input.call(this, a,b,c,d,e) } /// EVENT
+		/// GUN protocolo
+		/// PROTOCOL
+		const _get = Gun.on._get;
+		Gun.on._get = function (a, b, c, d, e) {
+			Trace.log('GET', a);
+			_get.call(this, a, b, c, d, e);
+		};
+		/// PROTOCOL
+		const _put = Gun.on.put;
+		Gun.on.put = function (a, b, c, d, e) {
+			Trace.log('PUT', a);
+			_put.call(this, a, b, c, d, e);
+		};
 
-  var output = Gun.on.out; Gun.on.out = function(a,b,c,d,e){ Trace.log('out', a); output.call(this, a,b,c,d,e) } /// EVENT
+		/// GUN chain
+		//   var get = Gun.chain.get; Gun.chain.get = function(a,b,c,d,e){ Trace.log('.get', a); return get.call(this, a,b,c,d,e) } /// chain
+		//   var put = Gun.chain.put; Gun.chain.put = function(a,b,c,d,e){ Trace.log('.put', a); return put.call(this, a,b,c,d,e) } /// chain
+		//   var map = Gun.chain.map; Gun.chain.map = function(a,b,c,d,e){ Trace.log('.map', a); return map.call(this, a,b,c,d,e) } /// chain
+		//   var once = Gun.chain.once; Gun.chain.once = function(a,b,c,d,e){ Trace.log('.once', a); return once.call(this, a,b,c,d,e) } /// chain
+		//   var on = Gun.chain.on; Gun.chain.on = function(a,b,c,d,e){ Trace.log('.on', a); return on.call(this, a,b,c,d,e) } /// chain
 
-//   var only = console.only; console.only = function(a,b,c,d,e,f,g){ Trace.log('ONLY'); return only.apply(console,arguments) }
-//   var start = +new Date;
-//   setTimeout(function log(){
-//     if((+new Date - start) > 100){ return }
-//     setTimeout(log, 0);
-//     Trace.log("ASYNC");
-//   },0);
-}());
+		/// GUN events
+		/// EVENT
+		const input = Gun.on.in;
+		Gun.on.in = function (a, b, c, d, e) {
+			Trace.log('in', a);
+			input.call(this, a, b, c, d, e);
+		};
 
-;(function(){ // PASTE YOUR UNIT TEST INTO HERE TO TRACE IT!
-// if (typeof localStorage!=='undefined') { localStorage.clear(); }
-// var goff = Gun();
-// Gun.statedisk = function(o,s,cb){ goff.get(s).put(o, cb, {turn: function(fn){fn()}}); };
+		/// EVENT
+		const output = Gun.on.out;
+		Gun.on.out = function (a, b, c, d, e) {
+			Trace.log('out', a);
+			output.call(this, a, b, c, d, e);
+		};
 
-var gun = Gun();
-var bob = {age: 29, name: "Bob!"};
-var cat = {name: "Fluffy", species: "kitty"};
-var user = {bob: bob};
-bob.pet = cat;
-cat.slave = bob;
-Trace.log('START');
-// Gun.statedisk(user, 'nodecircle', function(){
-console.only.i=1;console.log("=============", gun);
+		//   var only = console.only; console.only = function(a,b,c,d,e,f,g){ Trace.log('ONLY'); return only.apply(console,arguments) }
+		//   var start = +new Date;
+		//   setTimeout(function log(){
+		//     if((+new Date - start) > 100){ return }
+		//     setTimeout(log, 0);
+		//     Trace.log("ASYNC");
+		//   },0);
+	})();
 
-// gun.get('nodecircle').put(user, function(ack) { Trace.log('ACK', ack); });
-// gun.get('nodecircle').on(function(ack) { Trace.log('END', ack); });
-gun.get('nodecircle').once(function(ack) { Trace.log('END', ack); });
-//       gun.get('nodecircle').get('a').get('b').get('c').on(function(v,k){
-//       gun.get('nodecircle').get('bob').on(function(v,k){
-//       gun.get('nodecircle').get('bob').get('pet').get('slave').once(function(v,k){
-// });
-}());
+	(function () {
+		// PASTE YOUR UNIT TEST INTO HERE TO TRACE IT!
+		// if (typeof localStorage!=='undefined') { localStorage.clear(); }
+		// var goff = Gun();
+		// Gun.statedisk = function(o,s,cb){ goff.get(s).put(o, cb, {turn: function(fn){fn()}}); };
 
-// Gun.on('trace.end', function(msg){
-setTimeout(function(){
-  console.log('_____TOTAL LOGS: ',Trace.traces.length, new Date());
-  var id, code = Trace.traces.join('\n');
-  $('h2:first').text(`Total of steps: ${Trace.traces.length}`);
-  $('title:first').text(`(${Trace.traces.length}) steps | Gun Msg Trace`);
-  var diagram = Diagram.parse(code);
-  diagram.drawSVG(id||'diagram', {theme: 'simple'});
-  setTimeout(function(){
-    $('.actor').each(function(){
-      var pos = $(this).offset();
-      $("<span class='method'>").text($(this).text()).css({position: 'fixed', left: pos.left}).appendTo('body');
-    });
-  });
-}, 2000);
+		const gun = Gun();
+		const bob = { age: 29, name: 'Bob!' };
+		const cat = { name: 'Fluffy', species: 'kitty' };
+		const user = { bob };
+		bob.pet = cat;
+		cat.slave = bob;
+		Trace.log('START');
+		// Gun.statedisk(user, 'nodecircle', function(){
+		console.only.i = 1;
+		console.log('=============', gun);
+
+		// gun.get('nodecircle').put(user, function(ack) { Trace.log('ACK', ack); });
+		// gun.get('nodecircle').on(function(ack) { Trace.log('END', ack); });
+		gun.get('nodecircle').once((ack) => {
+			Trace.log('END', ack);
+		});
+		//       gun.get('nodecircle').get('a').get('b').get('c').on(function(v,k){
+		//       gun.get('nodecircle').get('bob').on(function(v,k){
+		//       gun.get('nodecircle').get('bob').get('pet').get('slave').once(function(v,k){
+		// });
+	})();
+
+	// Gun.on('trace.end', function(msg){
+	setTimeout(() => {
+		console.log('_____TOTAL LOGS: ', Trace.traces.length, new Date());
+		const code = Trace.traces.join('\n');
+		$('h2:first').text(`Total of steps: ${Trace.traces.length}`);
+		$('title:first').text(`(${Trace.traces.length}) steps | Gun Msg Trace`);
+		const diagram = Diagram.parse(code);
+		diagram.drawSVG(undefined || 'diagram', { theme: 'simple' });
+		setTimeout(() => {
+			$('.actor').each(function () {
+				const pos = $(this).offset();
+				$("<span class='method'>")
+					.text($(this).text())
+					.css({ position: 'fixed', left: pos.left })
+					.appendTo('body');
+			});
+		});
+	}, 2000);
 </script>
 </body>
 </html>

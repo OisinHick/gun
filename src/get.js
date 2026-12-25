@@ -1,158 +1,292 @@
 ;(function(){
 
-var Gun = require('./root');
-Gun.chain.get = function(key, cb, as){
-	var gun, tmp;
-	if(typeof key === 'string'){
-		if(key.length == 0) {	
-			(gun = this.chain())._.err = {err: Gun.log('0 length key!', key)};
-			if(cb){ cb.call(gun, gun._.err) }
+let isValid;
+let EMPTY;
+const Gun = require('./root');
+// get(string): return the cached child chain for key (root children are soul chains, children
+// of soul or key chains are key "has" chains). get(fn, opt): internal read subscription used
+// by on/once (adds the callback to context.any and sends a GET 'out'). get(fn, true): resolve the soul.
+// Numbers become strings, link objects become their soul, plain objects go to get.next (LEX).
+Gun.chain.get = function (key, callback, options) {
+	let batchPerContext;
+	let listenerId;
+	let root;
+	let readOptions;
+	let context;
+	let gun;
+	let scratch;
+	if (typeof key === 'string') {
+		if (key.length == 0) {
+			gun = this.chain();
+			gun._.err = { err: Gun.log('0 length key!', key) };
+			if (callback) {
+				callback.call(gun, gun._.err);
+			}
 			return gun;
 		}
-		var back = this, cat = back._;
-		var next = cat.next || no;
-		if(!(gun = next[key])){
-			gun = key && cache(key, back);
+		const parent = this;
+		context = parent._;
+		const children = context.next || EMPTY;
+		gun = children[key];
+		if (!gun) {
+			gun = key && cache(key, parent);
 		}
 		gun = gun && gun.$;
-	} else
-	if('function' == typeof key){
-		if(true === cb){ return soul(this, key, cb, as), this }
+	} else if (typeof key === 'function') {
+		if (callback === true) {
+			soul(this, key, callback, options);
+			return this;
+		}
 		gun = this;
-		var cat = gun._, opt = cb || {}, root = cat.root, id;
-		opt.at = cat;
-		opt.ok = key;
-		var wait = {}; // can we assign this to the at instead, like in once?
-		//var path = []; cat.$.back(at => { at.get && path.push(at.get.slice(0,9))}); path = path.reverse().join('.');
-		function any(msg, eve, f){
-			if(any.stun){ return }
-			if((tmp = root.pass) && !tmp[id]){ return }
-			var at = msg.$._, sat = (msg.$$||'')._, data = (sat||at).put, odd = (!at.has && !at.soul), test = {}, link, tmp;
-			if(odd || u === data){ // handles non-core
-				data = (u === ((tmp = msg.put)||'')['='])? (u === (tmp||'')[':'])? tmp : tmp[':'] : tmp['='];
+		context = gun._;
+		readOptions = callback || {};
+		root = context.root;
+		readOptions.at = context;
+		readOptions.ok = key;
+		// chain id -> the write batch it is already waiting for
+		batchPerContext = {};
+		// Core read callback. Resolves links to the linked node's cached data. Waits while a put
+		// on this chain started before this listener is still running ("stun"), and batches
+		// until the end of the current write ("hatch"). Then calls the callback in on() style
+		// (data, key, msg, listener), v2020 style (msg, listener), or legacy style (msg with put = data).
+		function any(msg, listener, isFinal) {
+			let scratch;
+			if (any.stun) {
+				return;
 			}
-			if(link = ('string' == typeof (tmp = Gun.valid(data)))){
-				data = (u === (tmp = root.$.get(tmp)._.put))? opt.not? u : data : tmp;
+			scratch = root.pass;
+			if (scratch && !scratch[listenerId]) {
+				return;
 			}
-			if(opt.not && u === data){ return }
-			if(u === opt.stun){
-				if((tmp = root.stun) && tmp.on){
-					cat.$.back(function(a){ // our chain stunned?
-						tmp.on(''+a.id, test = {});
-						if(test.run && test.run < any.id){ return test } // if there is an earlier stun on gapless parents/self.
-					});
-					!test.run && tmp.on(''+at.id, test = {}); // this node stunned?
-					!test.run && sat && tmp.on(''+sat.id, test = {}); // linked node stunned?
-					if(any.id > test.run){
-						if(!test.stun || test.stun.end){
-							test.stun = tmp.on('stun');
-							test.stun = test.stun && test.stun.last;
+			const dataContext = msg.$._;
+			const linkingContext = (msg.$$ || '')._;
+			let data = (linkingContext || dataContext).put;
+			const isNonCoreChain = !dataContext.has && !dataContext.soul;
+			let stunCheck = {};
+			if (isNonCoreChain || data === undefined) {
+				// Non-core chains and uncached data: read the value from the message itself.
+				scratch = msg.put;
+				data =
+					(scratch || '')['='] === undefined
+						? (scratch || '')[':'] === undefined
+							? scratch
+							: scratch[':']
+						: scratch['='];
+			}
+			scratch = Gun.valid(data);
+			const isLink = typeof scratch === 'string';
+			if (isLink) {
+				scratch = root.$.get(scratch)._.put;
+				data = scratch === undefined ? (readOptions.not ? undefined : data) : scratch;
+			}
+			if (readOptions.not && data === undefined) {
+				return;
+			}
+			if (readOptions.stun === undefined) {
+				scratch = root.stun;
+				if (scratch && scratch.on) {
+					context.$.back((ancestor) => {
+						// Is this chain, or a parent, being written by a put that started before this listener?
+						scratch.on('' + ancestor.id, (stunCheck = {}));
+						if (stunCheck.run && stunCheck.run < any.id) {
+							return stunCheck;
 						}
-						if(test.stun && !test.stun.end){
-							//if(odd && u === data){ return }
-							//if(u === msg.put){ return } // "not found" acks will be found if there is stun, so ignore these.
-							(test.stun.add || (test.stun.add = {}))[id + at.id] = function(){ any(msg,eve,1) } // add ourself to the stun callback list that is called at end of the write.
+					});
+					// or the chain the data came from?
+					if (!stunCheck.run) {
+						scratch.on('' + dataContext.id, (stunCheck = {}));
+					}
+					// or the chain that linked to it?
+					if (!stunCheck.run && linkingContext) {
+						scratch.on('' + linkingContext.id, (stunCheck = {}));
+					}
+					if (any.id > stunCheck.run) {
+						if (!stunCheck.stun || stunCheck.stun.end) {
+							stunCheck.stun = scratch.on('stun');
+							stunCheck.stun = stunCheck.stun && stunCheck.stun.last;
+						}
+						if (stunCheck.stun && !stunCheck.stun.end) {
+							// Try again when that write ends.
+							(stunCheck.stun.add || (stunCheck.stun.add = {}))[listenerId + dataContext.id] =
+								function () {
+									any(msg, listener, 1);
+								};
 							return;
 						}
 					}
 				}
-				if(/*odd &&*/ u === data){ f = 0 } // if data not found, keep waiting/trying.
-				/*if(f && u === data){
-					cat.on('out', opt.out);
+				// Not found: keep waiting for the end of the batch.
+				if (data === undefined) {
+					isFinal = 0;
+				}
+				scratch = root.hatch;
+				if (scratch && !scratch.end && readOptions.hatch === undefined && !isFinal) {
+					// Data arrives one field at a time, but developers want one callback per batch. So
+					// queue this call, once per chain, for when the root finishes the batch (see fire()).
+					if (batchPerContext[dataContext.$._.id] === scratch) {
+						return;
+					}
+					batchPerContext[dataContext.$._.id] = scratch;
+					scratch.push(() => {
+						any(msg, listener, 1);
+					});
 					return;
-				}*/
-				if((tmp = root.hatch) && !tmp.end && u === opt.hatch && !f){ // quick hack! // What's going on here? Because data is streamed, we get things one by one, but a lot of developers would rather get a callback after each batch instead, so this does that by creating a wait list per chain id that is then called at the end of the batch by the hatch code in the root put listener.
-					if(wait[at.$._.id] === tmp){ return } wait[at.$._.id] = tmp;
-					tmp.push(function(){any(msg,eve,1)});
-					return;
-				}; wait = {}; // end quick hack.
+				}
+				batchPerContext = {};
 			}
-			// call:
-			if(root.pass){ if(root.pass[id+at.id]){ return } root.pass[id+at.id] = 1 }
-			if(opt.on){ opt.ok.call(at.$, data, at.get, msg, eve || any); return } // TODO: Also consider breaking `this` since a lot of people do `=>` these days and `.call(` has slower performance.
-			if(opt.v2020){ opt.ok(msg, eve || any); return }
-			msg = Object.assign(Object.create(null), msg); msg.put = data; // 2019 COMPATIBILITY! TODO: GET RID OF THIS!
-			opt.ok.call(opt.as, msg, eve || any); // is this the right
-		};
-		any.at = cat;
-		//(cat.any||(cat.any=function(msg){ setTimeout.each(Object.keys(cat.any||''), function(act){ (act = cat.any[act]) && act(msg) },0,99) }))[id = String.random(7)] = any; // maybe switch to this in future?
-		(cat.any||(cat.any={}))[id = String.random(7)] = any;
-		any.off = function(){ any.stun = 1; if(!cat.any){ return } delete cat.any[id] }
-		any.rid = rid; // logic from old version, can we clean it up now?
-		any.id = opt.run || ++root.once; // used in callback to check if we are earlier than a write. // will this ever cause an integer overflow?
-		tmp = root.pass; (root.pass = {})[id] = 1; // Explanation: test trade-offs want to prevent recursion so we add/remove pass flag as it gets fulfilled to not repeat, however map map needs many pass flags - how do we reconcile?
-		opt.out = opt.out || {get: {}};
-		cat.on('out', opt.out);
-		root.pass = tmp;
-		return gun;
-	} else
-	if('number' == typeof key){
-		return this.get(''+key, cb, as);
-	} else
-	if('string' == typeof (tmp = valid(key))){
-		return this.get(tmp, cb, as);
-	} else
-	if(tmp = this.get.next){
-		gun = tmp(this, key);
-	}
-	if(!gun){
-		(gun = this.chain())._.err = {err: Gun.log('Invalid get request!', key)}; // CLEAN UP
-		if(cb){ cb.call(gun, gun._.err) }
-		return gun;
-	}
-	if(cb && 'function' == typeof cb){
-		gun.get(cb, as);
-	}
-	return gun;
-}
-function cache(key, back){
-	var cat = back._, next = cat.next, gun = back.chain(), at = gun._;
-	if(!next){ next = cat.next = Object.create(null) }
-	next[at.get = key] = at;
-	if(back === cat.root.$){
-		at.soul = key;
-		//at.put = {};
-	} else
-	if(cat.soul || cat.has){
-		at.has = key;
-		//if(obj_has(cat.put, key)){
-			//at.put = cat.put[key];
-		//}
-	}
-	return at;
-}
-function soul(gun, cb, opt, as){
-	var cat = gun._, acks = 0, tmp;
-	if(tmp = cat.soul || cat.link){ return cb(tmp, as, cat) }
-	if(cat.jam){ return cat.jam.push([cb, as]) }
-	cat.jam = [[cb,as]];
-	gun.get(function go(msg, eve){
-		if(u === msg.put && !cat.root.opt.super && (tmp = Object.keys(cat.root.opt.peers).length) && ++acks <= tmp){ // TODO: super should not be in core code, bring AXE up into core instead to fix? // TODO: .keys( is slow
-			return;
+			// Within one pass, call this listener only once per chain.
+			if (root.pass) {
+				if (root.pass[listenerId + dataContext.id]) {
+					return;
+				}
+				root.pass[listenerId + dataContext.id] = 1;
+			}
+			// TODO: PERF: .call() is slower; consider no longer setting `this`.
+			if (readOptions.on) {
+				readOptions.ok.call(dataContext.$, data, dataContext.get, msg, listener || any);
+				return;
+			}
+			if (readOptions.v2020) {
+				readOptions.ok(msg, listener || any);
+				return;
+			}
+			// TODO: 2019 compatibility. Remove.
+			msg = Object.assign(Object.create(null), msg);
+			msg.put = data;
+			readOptions.ok.call(readOptions.as, msg, listener || any);
 		}
-		eve.rid(msg);
-		var at = ((at = msg.$) && at._) || {}, i = 0, as;
-		tmp = cat.jam; delete cat.jam; // tmp = cat.jam.splice(0, 100);
-		//if(tmp.length){ process.nextTick(function(){ go(msg, eve) }) }
-		while(as = tmp[i++]){ //Gun.obj.map(tmp, function(as, cb){
-			var cb = as[0], id; as = as[1];
-			cb && cb(id = at.link || at.soul || Gun.valid(msg.put) || ((msg.put||{})._||{})['#'], as, msg, eve);
-		} //);
-	}, {out: {get: {'.':true}}});
+		any.at = context;
+		(context.any || (context.any = {}))[(listenerId = String.random(7))] = any;
+		any.off = function () {
+			any.stun = 1;
+			if (!context.any) {
+				return;
+			}
+			delete context.any[listenerId];
+		};
+		any.rid = ridOf; // logic from the old version. TODO: clean up
+		// Compared with a put's run number to see which one started first.
+		any.id = readOptions.run || ++root.once;
+		// root.pass marks which listeners a request is for, so that existing listeners are not called again.
+		// Nested maps would need several of these flags. TODO
+		scratch = root.pass;
+		(root.pass = {})[listenerId] = 1;
+		readOptions.out = readOptions.out || { get: {} };
+		context.on('out', readOptions.out);
+		root.pass = scratch;
+		return gun;
+	} else if (typeof key === 'number') {
+		return this.get('' + key, callback, options);
+	} else if (typeof (scratch = isValid(key)) === 'string') {
+		return this.get(scratch, callback, options);
+	} else if ((scratch = this.get.next)) {
+		gun = scratch(this, key);
+	}
+	if (!gun) {
+		// Nothing above handled the key.
+		gun = this.chain();
+		gun._.err = { err: Gun.log('Invalid get request!', key) };
+		if (callback) {
+			callback.call(gun, gun._.err);
+		}
+		return gun;
+	}
+	if (callback && typeof callback === 'function') {
+		gun.get(callback, options);
+	}
+	return gun;
+};
+// Create the child chain for `key` and remember it in the parent's `next`.
+function cache(key, parent) {
+	const parentContext = parent._;
+	let children = parentContext.next;
+	const gun = parent.chain();
+	const childContext = gun._;
+	if (!children) {
+		children = parentContext.next = Object.create(null);
+	}
+	children[(childContext.get = key)] = childContext;
+	if (parent === parentContext.root.$) {
+		childContext.soul = key;
+	} else if (parentContext.soul || parentContext.has) {
+		childContext.has = key;
+	}
+	return childContext;
+}
+// Resolve a chain's soul and call callback(soul). Concurrent callers are queued on `jam`.
+// Without opt.super, not-found replies are skipped until there have been more of them than
+// configured peers.
+function soul(gun, callback, options, context) {
+	const chainContext = gun._;
+	let notFoundCount = 0;
+	let scratch = chainContext.soul || chainContext.link;
+	if (scratch) {
+		return callback(scratch, context, chainContext);
+	}
+	if (chainContext.jam) {
+		return chainContext.jam.push([callback, context]);
+	}
+	chainContext.jam = [[callback, context]];
+	gun.get(
+		(msg, listener) => {
+			let resolvedSoul;
+
+			if (
+				msg.put === undefined &&
+				!chainContext.root.opt.super &&
+				(scratch = Object.keys(chainContext.root.opt.peers).length) &&
+				++notFoundCount <= scratch
+			) {
+				// TODO: `super` does not belong in core code. PERF: Object.keys is slow.
+				return;
+			}
+			listener.rid(msg);
+			let source = msg.$;
+			source = (source && source._) || {};
+			let index = 0;
+			let waiting;
+			scratch = chainContext.jam;
+			delete chainContext.jam;
+			while ((waiting = scratch[index++])) {
+				const waitingCallback = waiting[0];
+				waiting = waiting[1];
+				if (waitingCallback) {
+					waitingCallback(
+						(resolvedSoul =
+							source.link || source.soul || Gun.valid(msg.put) || ((msg.put || {})._ || {})['#']),
+						waiting,
+						msg,
+						listener
+					);
+				}
+			}
+		},
+		{ out: { get: { '.': true } } }
+	);
 	return gun;
 }
-function rid(at){
-	var cat = this.at || this.on;
-	if(!at || cat.soul || cat.has){ return this.off() }
-	if(!(at = (at = (at = at.$ || at)._ || at).id)){ return }
-	var map = cat.map, tmp, seen;
-	//if(!map || !(tmp = map[at]) || !(tmp = tmp.at)){ return }
-	if(tmp = (seen = this.seen || (this.seen = {}))[at]){ return true }
-	seen[at] = true;
-	//tmp.echo[cat.id] = {}; // TODO: Warning: This unsubscribes ALL of this chain's listeners from this link, not just the one callback event.
-	//obj.del(map, at); // TODO: Warning: This unsubscribes ALL of this chain's listeners from this link, not just the one callback event.
-	return;
+// listener.rid(msg): unsubscribe from a chain. A mapped chain only remembers the chain it was
+// asked about, and returns true if it was asked before.
+function ridOf(source) {
+	const context = this.at || this.on;
+	if (!source || context.soul || context.has) {
+		return this.off();
+	}
+	source = source.$ || source;
+	source = source._ || source;
+	source = source.id;
+	if (!source) {
+		return;
+	}
+	const seen = this.seen || (this.seen = {});
+	const alreadySeen = seen[source];
+	if (alreadySeen) {
+		return true;
+	}
+	seen[source] = true;
+	// TODO: The old version removed ALL listeners of this chain from the link at this point.
 }
-var no = Object.create(null), valid = Gun.valid, u;
+EMPTY = Object.create(null);
+isValid = Gun.valid;
 	
 }());

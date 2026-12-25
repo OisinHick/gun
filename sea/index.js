@@ -1,400 +1,768 @@
 ;(function(){
 
-    var SEA = require('./sea'), shim = require('./shim'), S = require('./settings'), noop = function() {}, has = shim.has, get = shim.get, u;
-    var Gun = (SEA.window||'').GUN || require((''+u === typeof MODULE?'.':'')+'./gun', 1);
-    // After we have a GUN extension to make user registration/login easy, we then need to handle everything else.
+// The firewall: checks every changed property before it enters the graph.
+// Souls with special rules:
+//   '~@'            list of all aliases; each key must link to '~@key'
+//   '~@alias'       accounts using an alias; each key must link to itself
+//   '~pub', '~pub/…' user graph; values must be signed by pub or come with its certificate
+//   'a#…'           content addressed; the key must be the hash of the value
+// Everything else is open, unless opt.secure is set.
+let objectToString;
+let subLexKeys;
+let lexKeys;
+let certKeys;
+let floor;
+let pendingBlockLookups;
+let linkOf;
+const SEA = require('./sea');
+const shim = require('./shim');
+const settings = require('./settings');
+const hasOwn = shim.has;
+const get = shim.get;
+const Gun = (SEA.window || '').GUN || require(('undefined' === typeof MODULE ? '.' : '') + './gun', 1);
 
-    function matchPath(target, pat){
-      if('string' !== typeof target){ return false }
-      if(pat && 'object' === typeof pat){
-        var pre = pat['*'];
-        if('string' === typeof pre && has.call(pat, '*') && !has.call(pat, '=')){
-          if(!pre.length){ return true }
-          if(target.slice(0, pre.length) !== pre){ return false }
-          return pre[pre.length - 1] === '/' || target.length === pre.length || target[pre.length] === '/';
-        }
-      }
-      return String.match(target, pat);
-    }
+// Like String.match(target, pattern), except that a {'*': prefix} pattern only matches at
+// path boundaries: 'inbox' matches 'inbox' and 'inbox/a', but not 'inbox2'.
+function matchPath(target, pattern) {
+	if (typeof target !== 'string') {
+		return false;
+	}
+	if (pattern && typeof pattern === 'object') {
+		const prefix = pattern['*'];
+		if (typeof prefix === 'string' && hasOwn.call(pattern, '*') && !hasOwn.call(pattern, '=')) {
+			if (!prefix.length) {
+				return true;
+			}
+			if (target.slice(0, prefix.length) !== prefix) {
+				return false;
+			}
+			return (
+				prefix[prefix.length - 1] === '/' ||
+				target.length === prefix.length ||
+				target[prefix.length] === '/'
+			);
+		}
+	}
+	return String.match(target, pattern);
+}
 
-    // We do this with a GUN adapter, we first listen to when a gun instance is created (and when its options change)
-    Gun.on('opt', function(at){
-      if(!at.sea){ // only add SEA once per instance, on the "at" context.
-        at.sea = {own: Object.create(null)};
-        at.on('put', check, at); // SEA now runs its firewall on HAM diffs, not all i/o.
-      }
-      this.to.next(at); // make sure to call the "next" middleware adapter.
-    });
+// Runs when a gun instance is created and whenever its options change.
+Gun.on('opt', function (context) {
+	if (!context.sea) {
+		// Only once per instance.
+		context.sea = { own: Object.create(null) };
+		context.on('put', check, context); // only runs on accepted changes (HAM diffs), not on all traffic
+	}
+	this.to.next(context); // pass on to the next listener
+});
 
-    // Alright, this next adapter gets run at the per node level in the graph database.
-    // correction: 2020 it gets run on each key/value pair in a node upon a HAM diff.
-    // This will let us verify that every property on a node has a value signed by a public key we trust.
-    // If the signature does not match, the data is just `undefined` so it doesn't get passed on.
-    // If it does match, then we transform the in-memory "view" of the data into its plain value (without the signature).
-    // Now NOTE! Some data is "system" data, not user data. Example: List of public keys, aliases, etc.
-    // This data is self-enforced (the value can only match its ID), but that is handled in the `security` function.
-    // From the self-enforced data, we can see all the edges in the graph that belong to a public key.
-    // Example: ~ASDF is the ID of a node with ASDF as its public key, signed alias and salt, and
-    // its encrypted private key, but it might also have other signed values on it like `profile = <ID>` edge.
-    // Using that directed edge's ID, we can then track (in memory) which IDs belong to which keys.
-    // Here is a problem: Multiple public keys can "claim" any node's ID, so this is dangerous!
-    // This means we should ONLY trust our "friends" (our key ring) public keys, not any ones.
-    // I have not yet added that to SEA yet in this alpha release. That is coming soon, but beware in the meanwhile!
+// Checks one property (soul, key, value, state) of a change. To accept it, pass the message
+// on with eve.to.next(msg); to refuse it, call reject(reason).
+// Accepted signed values reach the graph as their plain value in put['='], while put[':']
+// keeps the signature for storage and other peers.
+// Several public keys can link to the same node, so a link alone is no proof of ownership.
+// TODO: only trust keys of friends (a key ring); not implemented yet.
+function check(msg) {
+	// TODO: improve, no need to pass msg/eve to each check.
+	const eve = this;
+	const context = eve.as;
+	const put = msg.put;
+	const soul = put['#'];
+	const key = put['.'];
+	const value = put[':'];
+	const state = put['>'];
+	const msgId = msg['#'];
+	let candidate;
+	if (!soul || !key) {
+		return;
+	}
+	if (
+		msg._ &&
+		msg._.faith &&
+		context.opt &&
+		context.opt.faith &&
+		typeof msg._ === 'function' &&
+		hasOwn.call(msg._, 'faith') &&
+		hasOwn.call(context.opt, 'faith')
+	) {
+		// Trusted source, e.g. our own storage: unpack without checking the signature.
+		SEA.opt.pack(put, (raw) => {
+			SEA.verify(raw, false, (data) => {
+				put['='] = SEA.opt.unpack(data, key, put, true);
+				eve.to.next(msg);
+			});
+		});
+		return;
+	}
+	// Answers the message with an error. This relies on how gun's internal acks work, and may
+	// refer to one part of a batch instead of the original message.
+	const reject = function (reason) {
+		context.on('in', { '@': msgId, err: (msg.err = reason) });
+	};
+	if ((msg._ || '').DBG) {
+		(msg._ || '').DBG.c = Date.now();
+	}
+	if (soul.indexOf('<?') >= 0) {
+		// "Forget": in a soul like 'a~pub.key/b<?9' data older than 9 seconds is not synced.
+		candidate = parseFloat(soul.split('<?')[1] || '');
+		if (candidate > 0 && isFinite(candidate) && state < Gun.state() - candidate * 1000) {
+			// WARNING: depends on a gun internal (the `stun` counter of pending changes).
+			candidate = msg._;
+			if (candidate && candidate.stun) {
+				candidate.stun--;
+			}
+			return;
+		}
+	}
 
-    function check(msg){ // REVISE / IMPROVE, NO NEED TO PASS MSG/EVE EACH SUB?
-      var eve = this, at = eve.as, put = msg.put, soul = put['#'], key = put['.'], val = put[':'], state = put['>'], id = msg['#'], tmp;
-      if(!soul || !key){ return }
-      if(msg._ && msg._.faith && at.opt && at.opt.faith && 'function' == typeof msg._ && has.call(msg._, 'faith') && has.call(at.opt, 'faith')){
-        SEA.opt.pack(put, function(raw){
-        SEA.verify(raw, false, function(data){ // this is synchronous if false
-          put['='] = SEA.opt.unpack(data, key, put, true);
-          eve.to.next(msg);
-        })})
-        return 
-      }
-      var no = function(why){ at.on('in', {'@': id, err: msg.err = why}) }; // exploit internal relay stun for now, maybe violates spec, but testing for now. // Note: this may be only the sharded message, not original batch.
-      //var no = function(why){ msg.ack(why) };
-      (msg._||'').DBG && ((msg._||'').DBG.c = +new Date);
-      if(0 <= soul.indexOf('<?')){ // special case for "do not sync data X old" forget
-        // 'a~pub.key/b<?9'
-        tmp = parseFloat(soul.split('<?')[1]||'');
-        if(tmp > 0 && isFinite(tmp) && (state < (Gun.state() - (tmp * 1000)))){ // sec to ms
-          (tmp = msg._) && (tmp.stun) && (tmp.stun--); // THIS IS BAD CODE! It assumes GUN internals do something that will probably change in future, but hacking in now.
-          return; // omit!
-        }
-      }
-      
-      if('~@' === soul){  // special case for shared system data, the list of aliases.
-        check.alias(eve, msg, val, key, soul, at, no); return;
-      }
-      if('~@' === soul.slice(0,2)){ // special case for shared system data, the list of public keys for an alias.
-        check.pubs(eve, msg, val, key, soul, at, no); return;
-      }
-      if(0 <= soul.indexOf('#')){ // special case for content addressing immutable hashed data.
-        check.hash(eve, msg, val, key, soul, at, no); return;
-      }
-      //if('~' === soul.slice(0,1) && 2 === (tmp = soul.slice(1)).split('.').length){ // special case, account data for a public key.
-      if(tmp = SEA.opt.pub(soul)){ // special case, account data for a public key.
-        check.pub(eve, msg, val, key, soul, at, no, at.user||'', tmp); return;
-      }
-      check.any(eve, msg, val, key, soul, at, no, at.user||''); return;
-      eve.to.next(msg); // not handled
-    }
-    check.hash = function(eve, msg, val, key, soul, at, no){ // mark unbuilt @i001962 's epic hex contrib!
-      if('string' !== typeof val){ return no("Data hash only works on strings!") }
-      var target = key.split('#').slice(-1)[0];
-      SEA.work(val, null, function(data){
-        function hexToBase64(hexStr) {
-          let base64 = "";
-          for(let i = 0; i < hexStr.length; i++) {
-            base64 += !(i - 1 & 1) ? String.fromCharCode(parseInt(hexStr.substring(i - 1, i + 1), 16)) : ""}
-          return btoa(base64);}  
-        if(data && (data === target || (64 === target.length && /^[0-9a-fA-F]{64}$/.test(target) && data === hexToBase64(target)))){
-          var pub = SEA.opt.pub(soul);
-          if(pub){ return check.pub(eve, msg, val, key, soul, at, no, at.user||'', pub) }
-          return eve.to.next(msg);
-        }
-        no("Data hash not same as hash!");
-      }, {name: 'SHA-256', encode: 'base64'});
-    }
-    check.alias = function(eve, msg, val, key, soul, at, no){ // Example: {_:#~@, ~@alice: {#~@alice}}
-      if(!val){ return no("Data must exist!") } // data MUST exist
-      if('~@'+key === link_is(val)){ return eve.to.next(msg) } // in fact, it must be EXACTLY equal to itself
-      no("Alias not same!"); // if it isn't, reject.
-    };
-    check.pubs = function(eve, msg, val, key, soul, at, no){ // Example: {_:#~@alice, ~asdf: {#~asdf}}
-      if(!val){ return no("Alias must exist!") } // data MUST exist
-      var link = link_is(val), p = link && SEA.opt.pub(link);
-      if(link && key === link && p && link === '~' + p){ return eve.to.next(msg) } // and the ID must be EXACTLY equal to its property and a valid user soul
-      no("Alias not same!"); // that way nobody can tamper with the list of public keys.
-    };
-    check.pub = async function(eve, msg, val, key, soul, at, no, user, pub){ var tmp // Example: {_:#~asdf, hello:'world'~fdsa}}
-      const raw = await S.parse(val) || {}
-      const verify = (certificate, certificant, plainVal, cb) => {
-        var certM = get(certificate, 'm'), certS = get(certificate, 's');
-        if (u !== certM && 'string' === typeof certS && certS && certificant && 'string' == typeof certificant && pub && (soul === '~' + pub || soul.slice(0, pub.length + 2) === '~' + pub + '/')){
-          // now verify certificate
-          return SEA.verify({ m: certM, s: certS }, pub, data => { // check if "pub" (of the graph owner) really issued this cert
-            if (!data || 'object' !== typeof data) return no("Certificate verification fail.")
-            var expRaw = get(data, 'e');
-            if (u !== expRaw) {
-              const exp = parseFloat(expRaw);
-              if (!isFinite(exp) || msg.put['>'] > exp || Gun.state() > exp) return no("Certificate expired.") // certificate expired
-            }
-            var c = get(data, 'c'), wRaw = get(data, 'w');
-            const cOk = ('string' === typeof c) ? (c === '*' || c === certificant) : (Array.isArray(c) && (c.indexOf('*') > -1 || c.indexOf(certificant) > -1));
-            // "data.c" = a list of certificants/certified users
-            // "data.w" = lex WRITE permission, in the future, there will be "data.r" which means lex READ permission
-            if (wRaw && cOk) {
-              // ok, now "certificant" is in the "certificants" list, but is "path" allowed? Check path
-              let path = soul.length > pub.length + 2 ? soul.slice(pub.length + 2) : ''
-              let fullPath = path ? path + '/' + key : key
-              String.match = String.match || Gun.text.match
-              const w = Array.isArray(wRaw) ? wRaw : typeof wRaw === 'object' || typeof wRaw === 'string' ? [wRaw] : []
-              const isChildLink = link_is(plainVal) === soul + '/' + key
-              for (const lex of w) {
-                var lexHash = get(lex, '#'), lexDot = get(lex, '.'), matched = false, enteredSubtree = false;
-                if (u !== lexHash && u !== lexDot) {
-                  matched = matchPath(path, lexHash) && matchPath(key, lexDot);
-                  enteredSubtree = true;
-                } else if (u !== lexHash) {
-                  matched = matchPath(path, lexHash);
-                  enteredSubtree = true;
-                } else if (u !== lexDot) {
-                  matched = matchPath(key, lexDot);
-                  enteredSubtree = true;
-                } else {
-                  matched = matchPath(fullPath, lex);
-                  enteredSubtree = Boolean(path && matchPath(path, lex));
-                }
-                if (matched) {
-                  // is Certificant forced to present in Path
-                  var plus = get(lex, '+');
-                  if (u !== plus) {
-                    if ('string' !== typeof plus && !Array.isArray(plus)) { return no("Certificate invalid.") }
-                    if (plus.indexOf('*') > -1 && path.indexOf(certificant) === -1 && key.indexOf(certificant) === -1 && !(isChildLink && !enteredSubtree)) {
-                      return no(`Path "${path}" or key "${key}" must contain string "${certificant}".`)
-                    }
-                  }
-                  if (!isCertShape(data, lex)) return no("Certificate invalid.");
-                  // path is allowed, but is there any WRITE block? Check it out (DEPRECATED: fail-closed with strict bounds)
-                  var wb = get(data, 'wb'), wbHash = get(wb, '#');
-                  if (wb && ('string' === typeof wb || 'string' === typeof wbHash)) { // "data.wb" = path to the WRITE block
-                    if (false === SEA.opt.wb) return no("Write blocklist (wb) deprecated.");
-                    var graph = eve.as.root.graph;
-                    var wbStatus = checkWbInGraph(graph, pub, wb, wbHash, certificant);
-                    if (-1 === wbStatus) return no(`Certificant ${certificant} blocked.`);
-                    if (1 === wbStatus) return cb(data);
-                    if (wbPending >= 64) return no("Write blocklist (wb) busy or deprecated.");
-                    wbPending++;
-                    var root = eve.as.root.$.back(-1);
-                    var wbTarget = ('string' === typeof wb) ? wb : wbHash;
-                    var wbChain = ('string' === typeof wb && '~' !== wb.slice(0, 1)) ? root.get('~' + pub).get(wbTarget) : root.get(wbTarget);
-                    var settled = false, to = setTimeout(function(){
-                      if (settled) return; settled = true; wbPending--;
-                      var st = checkWbInGraph(graph, pub, wb, wbHash, certificant);
-                      if (-1 === st) return no(`Certificant ${certificant} blocked.`);
-                      if (1 === st) return cb(data);
-                      no("Write blocklist (wb) unavailable or deprecated.");
-                    }, 99);
-                    if (to && to.unref) to.unref();
-                    return wbChain.once(function(node){
-                      if (settled) return; settled = true;
-                      clearTimeout(to); wbPending--;
-                      var st = checkWbInGraph(graph, pub, wb, wbHash, certificant);
-                      if (-1 === st) return no(`Certificant ${certificant} blocked.`);
-                      if (1 === st) return cb(data);
-                      if (!node || 'object' !== typeof node || !get(get(node, '_'), '#')) {
-                        return no("Write blocklist (wb) unavailable or deprecated.");
-                      }
-                      var value = unpackGraphVal(get(node, certificant));
-                      if (value === 1 || value === true) return no(`Certificant ${certificant} blocked.`);
-                      return cb(data);
-                    }, { wait: 40 });
-                  }
-                  return cb(data)
-                }
-              }
-            }
-            return no("Certificate verification fail.")
-          })
-        }
-        return no("Certificate invalid.");
-      }
-      
-      if ('pub' === key && '~' + pub === soul) {
-        if (val === pub) return eve.to.next(msg) // the account MUST match `pub` property that equals the ID of the public key.
-        return no("Account not same!")
-      }
+	if (soul === '~@') {
+		check.alias(eve, msg, value, key, soul, context, reject);
+		return;
+	}
+	if (soul.slice(0, 2) === '~@') {
+		check.pubs(eve, msg, value, key, soul, context, reject);
+		return;
+	}
+	if (soul.indexOf('#') >= 0) {
+		check.hash(eve, msg, value, key, soul, context, reject);
+		return;
+	}
+	candidate = SEA.opt.pub(soul);
+	if (candidate) {
+		check.pub(eve, msg, value, key, soul, context, reject, context.user || '', candidate);
+		return;
+	}
+	check.any(eve, msg, value, key, soul, context, reject, context.user || '');
+}
+// Content addressing: the last '#' part of the key must be the SHA-256 of the value, in
+// base64 or hex (hex support by @i001962). In a user graph the signature is checked too.
+check.hash = function (eve, msg, value, key, soul, context, reject) {
+	if (typeof value !== 'string') {
+		return reject('Data hash only works on strings!');
+	}
+	const target = key.split('#').slice(-1)[0];
+	SEA.work(
+		value,
+		null,
+		(data) => {
+			// Appends a byte at every odd index, i.e. once per pair of hex digits. Index 0 adds
+			// nothing.
+			function hexToBase64(hexStr) {
+				let binary = '';
+				for (let i = 0; i < hexStr.length; i++) {
+					binary += !((i - 1) & 1)
+						? String.fromCharCode(parseInt(hexStr.substring(i - 1, i + 1), 16))
+						: '';
+				}
+				return btoa(binary);
+			}
+			if (
+				data &&
+				(data === target ||
+					(target.length === 64 && /^[0-9a-fA-F]{64}$/.test(target) && data === hexToBase64(target)))
+			) {
+				const pub = SEA.opt.pub(soul);
+				if (pub) {
+					return check.pub(eve, msg, value, key, soul, context, reject, context.user || '', pub);
+				}
+				return eve.to.next(msg);
+			}
+			reject('Data hash not same as hash!');
+		},
+		{ name: 'SHA-256', encode: 'base64' }
+	);
+};
+check.alias = function (eve, msg, value, key, soul, context, reject) {
+	// Example: {_: {'#': '~@'}, alice: {'#': '~@alice'}}
+	if (!value) {
+		return reject('Data must exist!');
+	}
+	if ('~@' + key === linkOf(value)) {
+		return eve.to.next(msg);
+	}
+	reject('Alias not same!');
+};
+check.pubs = function (eve, msg, value, key, soul, context, reject) {
+	// Example: {_: {'#': '~@alice'}, '~asdf': {'#': '~asdf'}}
+	if (!value) {
+		return reject('Alias must exist!');
+	}
+	const link = linkOf(value);
+	const pub = link && SEA.opt.pub(link);
+	// The link must be equal to its own key and be a valid user soul, so that nobody can
+	// tamper with the list of public keys.
+	if (link && key === link && pub && link === '~' + pub) {
+		return eve.to.next(msg);
+	}
+	reject('Alias not same!');
+};
+// User graph of `pub`. Three cases:
+//   1. we are logged in and writing locally: sign the value (and attach opt.cert when it is
+//      someone else's graph);
+//   2. the value has '*' (the writer's pub) and '+' (a certificate by `pub`): check both;
+//   3. otherwise it must be signed by `pub` itself.
+check.pub = async function (eve, msg, value, key, soul, context, reject, user, pub) {
+	let unpacked;
+	const raw = (await settings.parse(value)) || {};
+	// Checks that `certificate` was issued by `pub` and lets `certificant` write this key.
+	// Calls callback(certificate data) if so, otherwise reject().
+	const verify = (certificate, certificant, plainVal, callback) => {
+		const certMessage = get(certificate, 'm');
+		const certSignature = get(certificate, 's');
+		if (
+			certMessage !== undefined &&
+			typeof certSignature === 'string' &&
+			certSignature &&
+			certificant &&
+			typeof certificant === 'string' &&
+			pub &&
+			(soul === '~' + pub || soul.slice(0, pub.length + 2) === '~' + pub + '/')
+		) {
+			return SEA.verify({ m: certMessage, s: certSignature }, pub, (data) => {
+				let timer;
+				let settled;
+				let graph;
+				let writeBlockSoul;
+				let writeBlock;
+				let enteredSubtree;
+				let matched;
+				// No data: the graph's owner did not issue this certificate.
+				if (!data || typeof data !== 'object') {
+					return reject('Certificate verification fail.');
+				}
+				const rawExpiry = get(data, 'e');
+				if (rawExpiry !== undefined) {
+					const expiry = parseFloat(rawExpiry);
+					if (!isFinite(expiry) || msg.put['>'] > expiry || Gun.state() > expiry) {
+						return reject('Certificate expired.');
+					}
+				}
+				const certified = get(data, 'c');
+				const rawWritePolicy = get(data, 'w');
+				const isCertified =
+					typeof certified === 'string'
+						? certified === '*' || certified === certificant
+						: Array.isArray(certified) &&
+							(certified.indexOf('*') > -1 || certified.indexOf(certificant) > -1);
+				// data.c: who is certified. data.w: what they may write. Read permission (data.r)
+				// is not enforced yet.
+				if (rawWritePolicy && isCertified) {
+					// The path below the user's own soul, without and with the key.
+					const path = soul.length > pub.length + 2 ? soul.slice(pub.length + 2) : '';
+					const fullPath = path ? path + '/' + key : key;
+					String.match = String.match || Gun.text.match;
+					const writePolicies = Array.isArray(rawWritePolicy)
+						? rawWritePolicy
+						: typeof rawWritePolicy === 'object' || typeof rawWritePolicy === 'string'
+							? [rawWritePolicy]
+							: [];
+					// A link to the child node 'soul/key', as made by gun when a path is created.
+					const isChildLink = linkOf(plainVal) === soul + '/' + key;
+					for (const lex of writePolicies) {
+						const soulPattern = get(lex, '#');
+						const keyPattern = get(lex, '.');
+						matched = false;
+						enteredSubtree = false;
+						if (soulPattern !== undefined && keyPattern !== undefined) {
+							matched = matchPath(path, soulPattern) && matchPath(key, keyPattern);
+							enteredSubtree = true;
+						} else if (soulPattern !== undefined) {
+							matched = matchPath(path, soulPattern);
+							enteredSubtree = true;
+						} else if (keyPattern !== undefined) {
+							matched = matchPath(key, keyPattern);
+							enteredSubtree = true;
+						} else {
+							matched = matchPath(fullPath, lex);
+							enteredSubtree = Boolean(path && matchPath(path, lex));
+						}
+						if (matched) {
+							// '+' containing '*': the path or key must contain the certificant's pub.
+							const mustContain = get(lex, '+');
+							if (mustContain !== undefined) {
+								if (typeof mustContain !== 'string' && !Array.isArray(mustContain)) {
+									return reject('Certificate invalid.');
+								}
+								if (
+									mustContain.indexOf('*') > -1 &&
+									path.indexOf(certificant) === -1 &&
+									key.indexOf(certificant) === -1 &&
+									!(isChildLink && !enteredSubtree)
+								) {
+									return reject(`Path "${path}" or key "${key}" must contain string "${certificant}".`);
+								}
+							}
+							if (!isCertShape(data, lex)) {
+								return reject('Certificate invalid.');
+							}
+							// The path is allowed; now check the write block list, if there is one.
+							// Deprecated: refuses when the list cannot be loaded, and allows at most
+							// 64 lookups at a time.
+							writeBlock = get(data, 'wb');
+							writeBlockSoul = get(writeBlock, '#');
+							if (writeBlock && (typeof writeBlock === 'string' || typeof writeBlockSoul === 'string')) {
+								if (SEA.opt.wb === false) {
+									return reject('Write blocklist (wb) deprecated.');
+								}
+								graph = eve.as.root.graph;
+								const blockStatus = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
+								if (blockStatus === -1) {
+									return reject(`Certificant ${certificant} blocked.`);
+								}
+								if (blockStatus === 1) {
+									return callback(data);
+								}
+								if (pendingBlockLookups >= 64) {
+									return reject('Write blocklist (wb) busy or deprecated.');
+								}
+								pendingBlockLookups++;
+								const rootChain = eve.as.root.$.back(-1);
+								const blockTarget = typeof writeBlock === 'string' ? writeBlock : writeBlockSoul;
+								const writeBlockChain =
+									typeof writeBlock === 'string' && writeBlock.slice(0, 1) !== '~'
+										? rootChain.get('~' + pub).get(blockTarget)
+										: rootChain.get(blockTarget);
+								// Load the list from the network; whichever of the timeout and once() comes
+								// first decides.
+								settled = false;
+								timer = setTimeout(() => {
+									if (settled) {
+										return;
+									}
+									settled = true;
+									pendingBlockLookups--;
+									const status = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
+									if (status === -1) {
+										return reject(`Certificant ${certificant} blocked.`);
+									}
+									if (status === 1) {
+										return callback(data);
+									}
+									reject('Write blocklist (wb) unavailable or deprecated.');
+								}, 99);
+								if (timer && timer.unref) {
+									timer.unref();
+								}
+								return writeBlockChain.once(
+									(node) => {
+										if (settled) {
+											return;
+										}
+										settled = true;
+										clearTimeout(timer);
+										pendingBlockLookups--;
+										const status = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
+										if (status === -1) {
+											return reject(`Certificant ${certificant} blocked.`);
+										}
+										if (status === 1) {
+											return callback(data);
+										}
+										if (!node || typeof node !== 'object' || !get(get(node, '_'), '#')) {
+											return reject('Write blocklist (wb) unavailable or deprecated.');
+										}
+										const entry = unpackGraphVal(get(node, certificant));
+										if (entry === 1 || entry === true) {
+											return reject(`Certificant ${certificant} blocked.`);
+										}
+										return callback(data);
+									},
+									{ wait: 40 }
+								);
+							}
+							return callback(data);
+						}
+					}
+				}
+				return reject('Certificate verification fail.');
+			});
+		}
+		return reject('Certificate invalid.');
+	};
 
-      var rawStar = get(raw, '*'), rawPlus = get(raw, '+');
-      var myIs = get(user, 'is'), myPub = get(myIs, 'pub'), myPair = get(get(user, '_'), 'sea');
-      var m = msg._||0, myOpt = get(m.msg && has.call(m, 'msg') && m.msg, 'opt'), myCertOpt = get(myOpt, 'cert');
-      if (!(m.via && has.call(m, 'via')) && myPub && myPair && !rawStar && !rawPlus && (pub === myPub || (pub !== myPub && myCertOpt))){
-        SEA.opt.pack(msg.put, packed => {
-          SEA.sign(packed, myPair, async function(data) {
-            if (u === data) return no(SEA.err || 'Signature fail.')
-            msg.put[':'] = {':': tmp = SEA.opt.unpack(data.m, key, msg.put, true), '~': data.s}
-            msg.put['='] = tmp
-  
-            // if writing to own graph, just allow it
-            if (pub === myPub) {
-              if (tmp = link_is(val)) (at.sea.own[tmp] = at.sea.own[tmp] || Object.create(null))[myPub] = 1
-              JSON.stringifyAsync(msg.put[':'], function(err,s){
-                if(err){ return no(err || "Stringify error.") }
-                msg.put[':'] = s;
-                return eve.to.next(msg);
-              })
-              return
-            }
-  
-            // if writing to other's graph, check if cert exists then try to inject cert into put, also inject self pub so that everyone can verify the put
-            if (pub !== myPub && myCertOpt) {
-              const cert = await S.parse(myCertOpt)
-              // even if cert exists, we must verify it
-              if (cert && u !== get(cert, 'm') && get(cert, 's')) {
-                verify(cert, myPub, tmp, _ => {
-                  msg.put[':']['+'] = cert // '+' is a certificate
-                  msg.put[':']['*'] = myPub // '*' is pub of the user who puts
-                  JSON.stringifyAsync(msg.put[':'], function(err,s){
-                    if(err){ return no(err || "Stringify error.") }
-                    msg.put[':'] = s;
-                    return eve.to.next(msg);
-                  })
-                  return
-                })
-              } else {
-                no("Certificate invalid.")
-              }
-            }
-          }, {raw: 1})
-        })
-        return;
-      }
+	if (key === 'pub' && '~' + pub === soul) {
+		// The one unsigned property: it must be the key from the soul.
+		if (value === pub) {
+			return eve.to.next(msg);
+		}
+		return reject('Account not same!');
+	}
 
-      const verifyMsg = keyPub => {
-        var mctx = msg._;
-        var allowLegacy = Boolean(('function' == typeof mctx && mctx.faith && has.call(mctx, 'faith') && !(mctx.via && has.call(mctx, 'via'))) || (SEA.opt.legacy && has.call(SEA.opt, 'legacy')));
-        SEA.opt.pack(msg.put, packed => {
-          SEA.verify(packed, keyPub, function(data){ var tmp;
-            data = SEA.opt.unpack(data, key, msg.put, allowLegacy);
-            if (u === data) return no("Unverified data.") // make sure the signature matches the account it claims to be on. // reject any updates that are signed with a mismatched account.
-            if ((tmp = link_is(data)) && pub === SEA.opt.pub(tmp)) (at.sea.own[tmp] = at.sea.own[tmp] || Object.create(null))[pub] = 1
-            msg.put['='] = data;
-            return eve.to.next(msg);
-          });
-        })
-      }
+	const rawStar = get(raw, '*');
+	const rawPlus = get(raw, '+');
+	const myIdentity = get(user, 'is');
+	const myPub = get(myIdentity, 'pub');
+	const myPair = get(get(user, '_'), 'sea');
+	const meta = msg._ || 0;
+	const putOptions = get(meta.msg && hasOwn.call(meta, 'msg') && meta.msg, 'opt');
+	const certOption = get(putOptions, 'cert');
+	if (
+		!(meta.via && hasOwn.call(meta, 'via')) &&
+		myPub &&
+		myPair &&
+		!rawStar &&
+		!rawPlus &&
+		(pub === myPub || (pub !== myPub && certOption))
+	) {
+		SEA.opt.pack(msg.put, (packed) => {
+			SEA.sign(
+				packed,
+				myPair,
+				async (data) => {
+					if (data === undefined) {
+						return reject(SEA.err || 'Signature fail.');
+					}
+					msg.put[':'] = { ':': (unpacked = SEA.opt.unpack(data.m, key, msg.put, true)), '~': data.s };
+					msg.put['='] = unpacked;
 
-      if(rawStar){ // check if cert ('+') and putter's pub ('*') exist
-        // verify cert with graph owner's pub before permitting putter's pub ('*')
-        verify(rawPlus||'', rawStar, get(raw, ':'), _ => { // Thanks @MiniTurtle - verify cert first & don't rely on any && combos.
-          verifyMsg(rawStar);
-        });
-        return;
-      }
-      verifyMsg(pub);
-      return
-    };
-    check.any = function(eve, msg, val, key, soul, at, no, user){ var tmp, pub;
-      if(at.opt.secure){ return no("Soul missing public key at '" + key + "'.") }
-      // TODO: Ask community if should auto-sign non user-graph data.
-      at.on('secure', function(msg){ this.off();
-        if(!at.opt.secure){ return eve.to.next(msg) }
-        no("Data cannot be changed.");
-      }).on.on('secure', msg);
-      return;
-    }
+					// Our own graph. Remember which nodes we link to (`unpacked` now holds the link).
+					if (pub === myPub) {
+						unpacked = linkOf(value);
+						if (unpacked) {
+							(context.sea.own[unpacked] = context.sea.own[unpacked] || Object.create(null))[myPub] = 1;
+						}
+						JSON.stringifyAsync(msg.put[':'], (err, text) => {
+							if (err) {
+								return reject(err || 'Stringify error.');
+							}
+							msg.put[':'] = text;
+							return eve.to.next(msg);
+						});
+						return;
+					}
 
-    var valid = Gun.valid, link_is = function(d,l){ return 'string' == typeof (l = valid(d)) && l }, state_ify = (Gun.state||'').ify;
+					// Someone else's graph: attach the certificate and our pub, so that every peer
+					// can check the write.
+					if (pub !== myPub && certOption) {
+						const cert = await settings.parse(certOption);
+						if (cert && get(cert, 'm') !== undefined && get(cert, 's')) {
+							verify(cert, myPub, unpacked, (_) => {
+								msg.put[':']['+'] = cert; // '+' is a certificate
+								msg.put[':']['*'] = myPub; // '*' is pub of the user who puts
+								JSON.stringifyAsync(msg.put[':'], (err, text) => {
+									if (err) {
+										return reject(err || 'Stringify error.');
+									}
+									msg.put[':'] = text;
+									return eve.to.next(msg);
+								});
+							});
+						} else {
+							reject('Certificate invalid.');
+						}
+					}
+				},
+				{ raw: 1 }
+			);
+		});
+		return;
+	}
 
-    var pubcut = /[^\w_-]/; // anything not alphanumeric or _ -
-    SEA.opt.pub = function(s){
-      if('string' !== typeof s || !s){ return }
-      s = s.split('~');
-      if(!s || !(s = s[1])){ return }
-      s = s.split(pubcut).slice(0,2);
-      if(!s || 2 != s.length){ return }
-      if('@' === (s[0]||'')[0]){ return }
-      s = s.slice(0,2).join('.');
-      return s;
-    }
-    SEA.opt.stringy = function(t){
-      // TODO: encrypt etc. need to check string primitive. Make as breaking change.
-    }
-    SEA.opt.pack = function(d,cb,k, n,s){ var tmp, f; // pack for verifying
-      if(SEA.opt.check(d)){ return cb(d) }
-      if(d && 'object' === typeof d && d['#'] && d['.'] && u !== d['>'] && has.call(d, '#') && has.call(d, '.') && has.call(d, '>')){ tmp = get(d, ':'); f = 1 }
-      JSON.parseAsync(f? tmp : d, function(err, meta){
-        var sig = (meta && 'object' === typeof meta && u !== meta[':'] && has.call(meta, ':') && has.call(meta, '~')) ? meta['~'] : u;
-        if(!sig){ cb(d); return }
-        cb({m: {'#':s||get(d, '#'),'.':k||get(d, '.'),':':meta[':'],'>':get(d, '>')||Gun.state.is(n, k)}, s: sig});
-      });
-    }
-    var O = SEA.opt;
-    SEA.opt.unpack = function(d, k, n, legacy){ var tmp;
-      if(u === d){ return }
-      if(d && 'object' === typeof d && u !== (tmp = d[':']) && has.call(d, ':')){ return tmp }
-      if(n && 'object' === typeof n && n['#'] && n['.'] && u !== n['>'] && u !== n[':'] && has.call(n, '#') && has.call(n, '.') && has.call(n, '>') && has.call(n, ':')){
-        var soul = n['#'], key = n['.'], state = n['>'], raw = n[':'];
-        if(d === raw){ return d }
-        if(!SEA.opt.check(raw)){ return d }
-        if(Array.isArray(d) && 4 === d.length && soul === d[0] && key === d[1] && fl(state) === fl(d[3])){
-          return d[2];
-        }
-        if(state < SEA.opt.shuffle_attack && (legacy || (SEA.opt.legacy && has.call(SEA.opt, 'legacy')))){
-          return d;
-        }
-        return;
-      }
-      k = k || O.fall_key; if(!n && O.fall_val){ n = Object.create(null); n[k] = O.fall_val }
-      if(!k || !n){ return }
-      if(d === n[k]){ return d }
-      if(!SEA.opt.check(n[k])){ return d }
-      var soul = (n && n._ && n._['#']) || O.fall_soul, s = Gun.state.is(n, k) || O.fall_state;
-      if(Array.isArray(d) && 4 === d.length && soul === d[0] && k === d[1] && fl(s) === fl(d[3])){
-        return d[2];
-      }
-      if(s < SEA.opt.shuffle_attack && (legacy || (SEA.opt.legacy && has.call(SEA.opt, 'legacy')))){
-        return d;
-      }
-    }
-    SEA.opt.shuffle_attack = 1546329600000; // Jan 1, 2019
-    var fl = Math.floor; // TODO: Still need to fix inconsistent state issue.
-    // TODO: Potential bug? If pub/priv key starts with `-`? IDK how possible.
+	// Checks the value's signature against keyPub and passes the plain value on. The old
+	// format is only allowed for trusted messages or with SEA.opt.legacy.
+	const verifyMsg = (keyPub) => {
+		const meta = msg._;
+		const allowLegacy = Boolean(
+			(typeof meta === 'function' &&
+				meta.faith &&
+				hasOwn.call(meta, 'faith') &&
+				!(meta.via && hasOwn.call(meta, 'via'))) ||
+			(SEA.opt.legacy && hasOwn.call(SEA.opt, 'legacy'))
+		);
+		SEA.opt.pack(msg.put, (packed) => {
+			SEA.verify(packed, keyPub, (data) => {
+				data = SEA.opt.unpack(data, key, msg.put, allowLegacy);
+				// Not signed by keyPub, or signed for another soul, key or state.
+				if (data === undefined) {
+					return reject('Unverified data.');
+				}
+				const link = linkOf(data);
+				if (link && pub === SEA.opt.pub(link)) {
+					(context.sea.own[link] = context.sea.own[link] || Object.create(null))[pub] = 1;
+				}
+				msg.put['='] = data;
+				return eve.to.next(msg);
+			});
+		});
+	};
 
-    var certKeys = Object.assign(Object.create(null), { c: 1, e: 1, r: 1, w: 1, rb: 1, wb: 1 });
-    var lexKeys = Object.assign(Object.create(null), { '+': 1, '#': 1, '.': 1, '=': 1, '*': 1, '>': 1, '<': 1 });
-    var subLexKeys = Object.assign(Object.create(null), { '=': 1, '*': 1, '>': 1, '<': 1 });
-    var toStr = Object.prototype.toString;
-    function onlyKeys(o, allow){
-      if (!o || 'object' !== typeof o || '[object Object]' !== toStr.call(o)) return false;
-      for (var k in o) {
-        if (has.call(o, k) && !allow[k]) return false;
-      }
-      return true;
-    }
-    function isCertShape(data, lex){
-      if (!onlyKeys(data, certKeys)) return false;
-      if ('string' === typeof lex) return true;
-      if (!onlyKeys(lex, lexKeys)) return false;
-      var lh = get(lex, '#'), ld = get(lex, '.');
-      if (u !== lh && 'string' !== typeof lh && !onlyKeys(lh, subLexKeys)) return false;
-      if (u !== ld && 'string' !== typeof ld && !onlyKeys(ld, subLexKeys)) return false;
-      return true;
-    }
-    var wbPending = 0;
-    function unpackGraphVal(v){
-      if ('string' === typeof v && '{' === v[0]) {
-        try {
-          var p = JSON.parse(v);
-          if (p && 'object' === typeof p && has.call(p, ':')) return p[':'];
-        } catch (e) {}
-      }
-      return v;
-    }
-    function checkWbInGraph(graph, pub, wb, wbHash, certificant){
-      if (!graph || 'object' !== typeof graph) return 0;
-      var targetSoul;
-      if ('string' === typeof wb && '~' !== wb.slice(0, 1)) {
-        var pubNode = get(graph, '~' + pub);
-        var rawLink = pubNode && get(pubNode, wb);
-        if (u !== rawLink) {
-          targetSoul = link_is(unpackGraphVal(rawLink));
-        }
-        if (!targetSoul) {
-          targetSoul = '~' + pub + '/' + wb;
-        }
-      } else {
-        targetSoul = ('string' === typeof wb) ? wb : wbHash;
-      }
-      var wbNode = targetSoul && get(graph, targetSoul);
-      if (!wbNode || 'object' !== typeof wbNode || !get(get(wbNode, '_'), '#')) return 0;
-      var rawEntry = get(wbNode, certificant);
-      if (u === rawEntry) return 1;
-      var val = unpackGraphVal(rawEntry);
-      return (val === 1 || val === true) ? -1 : 1;
-    }
+	if (rawStar) {
+		// The certificate must be checked before the signature of its holder counts
+		// (thanks @MiniTurtle).
+		verify(rawPlus || '', rawStar, get(raw, ':'), (_) => {
+			verifyMsg(rawStar);
+		});
+		return;
+	}
+	verifyMsg(pub);
+};
+// Data outside any user graph: allowed, unless opt.secure is set.
+check.any = function (eve, msg, value, key, soul, context, reject, user) {
+	if (context.opt.secure) {
+		return reject("Soul missing public key at '" + key + "'.");
+	}
+	// TODO: ask the community if data outside user graphs should be signed too.
+	context
+		.on('secure', function (msg) {
+			this.off();
+			if (!context.opt.secure) {
+				return eve.to.next(msg);
+			}
+			reject('Data cannot be changed.');
+		})
+		.on.on('secure', msg);
+};
 
-  
+const valid = Gun.valid;
+// The soul a value links to, or false if it is not a link. `link` is only a local variable.
+linkOf = function (value, link) {
+	link = valid(value);
+	return typeof link === 'string' && link;
+};
+
+const PUB_DELIMITER = /[^\w_-]/; // anything not alphanumeric or _ -
+// The public key ('x.y') in a soul such as '~x.y/path' or 'a~x.y', or undefined.
+SEA.opt.pub = function (soul) {
+	if (typeof soul !== 'string' || !soul) {
+		return;
+	}
+	soul = soul.split('~');
+	if (!soul || !(soul = soul[1])) {
+		return;
+	}
+	soul = soul.split(PUB_DELIMITER).slice(0, 2);
+	if (!soul || soul.length != 2) {
+		return;
+	}
+	if ((soul[0] || '')[0] === '@') {
+		return;
+	}
+	soul = soul.slice(0, 2).join('.');
+	return soul;
+};
+SEA.opt.stringy = function (text) {
+	// TODO: encrypt etc. need to check for string primitives; a breaking change.
+};
+// Turns a stored value back into the {m, s} form that SEA.sign and SEA.verify use. The
+// signed message holds soul, key, value and state, so a signature cannot be moved to
+// another place. `data` is a put message ({'#','.',':','>'}), or a value together with
+// `key`, `node` and `soul`. Unsigned data is given to callback unchanged.
+SEA.opt.pack = function (data, callback, key, node, soul) {
+	let signedValue;
+	let isPut;
+	if (SEA.opt.check(data)) {
+		return callback(data);
+	}
+	if (
+		data &&
+		typeof data === 'object' &&
+		data['#'] &&
+		data['.'] &&
+		data['>'] !== undefined &&
+		hasOwn.call(data, '#') &&
+		hasOwn.call(data, '.') &&
+		hasOwn.call(data, '>')
+	) {
+		signedValue = get(data, ':');
+		isPut = 1;
+	}
+	JSON.parseAsync(isPut ? signedValue : data, (err, meta) => {
+		const sig =
+			meta &&
+			typeof meta === 'object' &&
+			meta[':'] !== undefined &&
+			hasOwn.call(meta, ':') &&
+			hasOwn.call(meta, '~')
+				? meta['~']
+				: undefined;
+		if (!sig) {
+			callback(data);
+			return;
+		}
+		callback({
+			m: {
+				'#': soul || get(data, '#'),
+				'.': key || get(data, '.'),
+				':': meta[':'],
+				'>': get(data, '>') || Gun.state.is(node, key)
+			},
+			s: sig
+		});
+	});
+};
+const seaOpt = SEA.opt;
+// Reverses pack: returns the plain value from a verified message, or undefined if the
+// message was signed for another soul, key or state. `node` is a put message or a node;
+// without one, the SEA.opt.fall_* values of the last fall_verify are used.
+// allowLegacy accepts values from before SEA.opt.shuffle_attack, which were signed without
+// soul, key and state.
+SEA.opt.unpack = function (data, key, node, allowLegacy) {
+	let soul;
+	let wrapped;
+	if (data === undefined) {
+		return;
+	}
+	if (data && typeof data === 'object' && (wrapped = data[':']) !== undefined && hasOwn.call(data, ':')) {
+		return wrapped;
+	}
+	if (
+		node &&
+		typeof node === 'object' &&
+		node['#'] &&
+		node['.'] &&
+		node['>'] !== undefined &&
+		node[':'] !== undefined &&
+		hasOwn.call(node, '#') &&
+		hasOwn.call(node, '.') &&
+		hasOwn.call(node, '>') &&
+		hasOwn.call(node, ':')
+	) {
+		soul = node['#'];
+		const putKey = node['.'];
+		const putState = node['>'];
+		const raw = node[':'];
+		if (data === raw) {
+			return data;
+		}
+		if (!SEA.opt.check(raw)) {
+			return data;
+		}
+		if (
+			Array.isArray(data) &&
+			data.length === 4 &&
+			soul === data[0] &&
+			putKey === data[1] &&
+			floor(putState) === floor(data[3])
+		) {
+			return data[2];
+		}
+		if (
+			putState < SEA.opt.shuffle_attack &&
+			(allowLegacy || (SEA.opt.legacy && hasOwn.call(SEA.opt, 'legacy')))
+		) {
+			return data;
+		}
+		return;
+	}
+	key = key || seaOpt.fall_key;
+	if (!node && seaOpt.fall_val) {
+		node = Object.create(null);
+		node[key] = seaOpt.fall_val;
+	}
+	if (!key || !node) {
+		return;
+	}
+	if (data === node[key]) {
+		return data;
+	}
+	if (!SEA.opt.check(node[key])) {
+		return data;
+	}
+	soul = (node && node._ && node._['#']) || seaOpt.fall_soul;
+	const state = Gun.state.is(node, key) || seaOpt.fall_state;
+	if (
+		Array.isArray(data) &&
+		data.length === 4 &&
+		soul === data[0] &&
+		key === data[1] &&
+		floor(state) === floor(data[3])
+	) {
+		return data[2];
+	}
+	if (
+		state < SEA.opt.shuffle_attack &&
+		(allowLegacy || (SEA.opt.legacy && hasOwn.call(SEA.opt, 'legacy')))
+	) {
+		return data;
+	}
+};
+SEA.opt.shuffle_attack = 1546329600000; // Jan 1, 2019
+floor = Math.floor; // TODO: states are inconsistent, so only their whole part is compared.
+// TODO: check what happens if a key starts with '-'.
+
+certKeys = Object.assign(Object.create(null), { c: 1, e: 1, r: 1, w: 1, rb: 1, wb: 1 });
+lexKeys = Object.assign(Object.create(null), { '+': 1, '#': 1, '.': 1, '=': 1, '*': 1, '>': 1, '<': 1 });
+subLexKeys = Object.assign(Object.create(null), { '=': 1, '*': 1, '>': 1, '<': 1 });
+objectToString = Object.prototype.toString;
+// True if `object` is a plain object with no other keys than those in `allowed`.
+function onlyKeys(object, allowed) {
+	if (!object || typeof object !== 'object' || objectToString.call(object) !== '[object Object]') {
+		return false;
+	}
+	for (const key in object) {
+		if (hasOwn.call(object, key) && !allowed[key]) {
+			return false;
+		}
+	}
+	return true;
+}
+// Refuses certificates with unknown fields, in the data and in the matching policy.
+function isCertShape(data, lex) {
+	if (!onlyKeys(data, certKeys)) {
+		return false;
+	}
+	if (typeof lex === 'string') {
+		return true;
+	}
+	if (!onlyKeys(lex, lexKeys)) {
+		return false;
+	}
+	const soulPattern = get(lex, '#');
+	const keyPattern = get(lex, '.');
+	if (
+		soulPattern !== undefined &&
+		typeof soulPattern !== 'string' &&
+		!onlyKeys(soulPattern, subLexKeys)
+	) {
+		return false;
+	}
+	if (keyPattern !== undefined && typeof keyPattern !== 'string' && !onlyKeys(keyPattern, subLexKeys)) {
+		return false;
+	}
+	return true;
+}
+pendingBlockLookups = 0;
+// The plain value of a signed value ('{":":value,"~":signature}') from the graph.
+function unpackGraphVal(value) {
+	if (typeof value === 'string' && value[0] === '{') {
+		try {
+			const parsed = JSON.parse(value);
+			if (parsed && typeof parsed === 'object' && hasOwn.call(parsed, ':')) {
+				return parsed[':'];
+			}
+		} catch (error) {}
+	}
+	return value;
+}
+// Looks for the certificant in the write block list, in memory only.
+// Returns -1 if blocked, 1 if the list is there and does not block, 0 if it is not loaded.
+function checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant) {
+	if (!graph || typeof graph !== 'object') {
+		return 0;
+	}
+	let targetSoul;
+	if (typeof writeBlock === 'string' && writeBlock.slice(0, 1) !== '~') {
+		const pubNode = get(graph, '~' + pub);
+		const rawLink = pubNode && get(pubNode, writeBlock);
+		if (rawLink !== undefined) {
+			targetSoul = linkOf(unpackGraphVal(rawLink));
+		}
+		if (!targetSoul) {
+			targetSoul = '~' + pub + '/' + writeBlock;
+		}
+	} else {
+		targetSoul = typeof writeBlock === 'string' ? writeBlock : writeBlockSoul;
+	}
+	const blockNode = targetSoul && get(graph, targetSoul);
+	if (!blockNode || typeof blockNode !== 'object' || !get(get(blockNode, '_'), '#')) {
+		return 0;
+	}
+	const rawEntry = get(blockNode, certificant);
+	if (rawEntry === undefined) {
+		return 1;
+	}
+	const entry = unpackGraphVal(rawEntry);
+	return entry === 1 || entry === true ? -1 : 1;
+}
+	
 }());

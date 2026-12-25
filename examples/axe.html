@@ -15,32 +15,34 @@
   <script src="../lib/webrtc.js"></script>
   <!-- <script src="../sea.js"></script> -->
   <script>
-  var pid = location.hash.slice(1);
+  	var pid = location.hash.slice(1);
 
-  var opt = ({
-    peers: [`${location.origin}/gun`]
-  });
+  	var opt = {
+  		peers: [`${location.origin}/gun`]
+  	};
 
-  if (pid) { opt.pid = pid; }
+  	if (pid) {
+  		opt.pid = pid;
+  	}
 
-  Gun.on('opt', function(ctx) {
-    this.to.next(ctx);
-    ctx.on('hi', function(opt) {
-//       console.log('HI!! PEER', new Date(), opt.pid);
-        setTimeout(function() {
-            document.getElementById('pid').innerHTML = gun._.opt.pid;
-        });
-    });
-//     if (pid) {
-//     ctx.on('out', function(msg) {
-//       msg.pid = pid;
-//       this.to.next(msg);
-//     });
-//     }
-  });
+  	Gun.on('opt', function (ctx) {
+  		this.to.next(ctx);
+  		ctx.on('hi', (opt) => {
+  			//       console.log('HI!! PEER', new Date(), opt.pid);
+  			setTimeout(() => {
+  				document.getElementById('pid').innerHTML = gun._.opt.pid;
+  			});
+  		});
+  		//     if (pid) {
+  		//     ctx.on('out', function(msg) {
+  		//       msg.pid = pid;
+  		//       this.to.next(msg);
+  		//     });
+  		//     }
+  	});
 
-  var gun = Gun(opt);
-  //var user = gun.user();
+  	var gun = Gun(opt);
+  	//var user = gun.user();
   </script>
 </body>
 </html>

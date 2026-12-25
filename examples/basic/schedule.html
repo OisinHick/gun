@@ -12,12 +12,16 @@
   <style>input[type="number"]{ width: 4em; }</style>
   <input id="what" placeholder="What?">
   <input id="where" placeholder="Where?">
-  <input type="number" id="hour"><script>hour.value = new Date().getHours() % 12 || 12</script> :
+  <input type="number" id="hour"><script>
+  	hour.value = new Date().getHours() % 12 || 12;
+  </script> :
   <input type="number" id="min" value="0">
   <select id="ampm">
     <option value="">am</option>
     <option value="1">pm</option>
-    <script>ampm.children[new Date().getHours() < 12? 0 : 1].selected='selected'</script>
+    <script>
+    	ampm.children[new Date().getHours() < 12 ? 0 : 1].selected = 'selected';
+    </script>
   </select>
   <input id="id" type="hidden">
   <input id="go" type="submit" value="add">
@@ -47,75 +51,106 @@
 <script src="../../../gun/lib/webrtc.js"></script>
 
 <script>
-var name = 'schedule/' + location.hash.slice(1);
-var gun = Gun(location.origin + '/gun');
-//var gun = Gun('http://localhost:8765/gun');
-//var gun = Gun();
+	// Shared calendar: events are stored per day, under schedule/<name after #>.
+	var name = 'schedule/' + location.hash.slice(1);
+	var gun = Gun(location.origin + '/gun');
 
-$('#add').on('submit', function(event){
-  event.preventDefault();
-  event = {};
-  if(!schedule.on){ return err.innerText = "No date!" }
-  event.when = new Date(schedule.on.getFullYear(), schedule.on.getMonth(), schedule.on.getDate(), hour.value % 12 + (ampm.value? 12 : 0), min.value).getTime();
-  if(!(event.what = what.value)){ return err.innerText = "No description!" }
-  if(!(event.where = where.value)){ return err.innerText = "No location!" }
-  var day = gun.get(name+now(event.when));
-  day.get(id.value || String.random(9)).put(event);
-  what.value = where.value = id.value = err.innerText = '';
-  go.value = 'add';
-  schedule(event.when);
-});
+	$('#add').on('submit', (event) => {
+		event.preventDefault();
+		event = {};
+		if (!schedule.on) {
+			return (err.innerText = 'No date!');
+		}
+		event.when = new Date(
+			schedule.on.getFullYear(),
+			schedule.on.getMonth(),
+			schedule.on.getDate(),
+			(hour.value % 12) + (ampm.value ? 12 : 0),
+			min.value
+		).getTime();
+		if (!(event.what = what.value)) {
+			return (err.innerText = 'No description!');
+		}
+		if (!(event.where = where.value)) {
+			return (err.innerText = 'No location!');
+		}
+		const day = gun.get(name + now(event.when));
+		day.get(id.value || String.random(9)).put(event);
+		what.value = where.value = id.value = err.innerText = '';
+		go.value = 'add';
+		schedule(event.when);
+	});
 
-function schedule(ms){
-  var day = new Date(ms);
-  if(schedule.on && schedule.on.toLocaleDateString() === day.toLocaleDateString()){ return } schedule.on = day;
-  $('#date').text(day.getFullYear()+' '+ day.toString().split(' ')[1] +' '+day.getDate());
-  day = gun.get(name+now(ms));
-  $('ul').empty();
-  day.map().on(UI);
-}
-schedule(+new Date());
+	function schedule(ms) {
+		let day = new Date(ms);
+		if (schedule.on && schedule.on.toLocaleDateString() === day.toLocaleDateString()) {
+			return;
+		}
+		schedule.on = day;
+		$('#date').text(day.getFullYear() + ' ' + day.toString().split(' ')[1] + ' ' + day.getDate());
+		day = gun.get(name + now(ms));
+		$('ul').empty();
+		day.map().on(UI);
+	}
+	schedule(Date.now());
 
-$('#left').on('click', function(){ schedule(+new Date(schedule.on.getFullYear(), schedule.on.getMonth(), schedule.on.getDate() - 1)) });
-$('#right').on('click', function(){ schedule(+new Date(schedule.on.getFullYear(), schedule.on.getMonth(), schedule.on.getDate() + 1)) });
+	$('#left').on('click', () => {
+		schedule(+new Date(schedule.on.getFullYear(), schedule.on.getMonth(), schedule.on.getDate() - 1));
+	});
+	$('#right').on('click', () => {
+		schedule(+new Date(schedule.on.getFullYear(), schedule.on.getMonth(), schedule.on.getDate() + 1));
+	});
 
-function UI(event, id){
-  if(!event){ return }
-  var when = new Date(event.when);
-  if(schedule.on && when.toLocaleDateString() !== schedule.on.toLocaleDateString()){ return }
-  var ul = $('ul')
-  var li = $("#cal-" + id)[0]; // grab if exists
-  if(!li){
-    li = $('.model li').clone(true) // else create it
-      .attr('id', 'cal-' + id);
-  } 
-  li = (UI.last = sort(event.when, ul.children('li').last())[0])? $(li).insertAfter(UI.last) : $(li).prependTo(ul);
-  li.find('.what').text(event.what);
-  li.find('.where').text(event.where);
-  li.find('.sort').text(event.when);
-  li.find('.edit').val(id);
+	function UI(event, id) {
+		if (!event) {
+			return;
+		}
+		const when = new Date(event.when);
+		if (schedule.on && when.toLocaleDateString() !== schedule.on.toLocaleDateString()) {
+			return;
+		}
+		const list = $('ul');
+		let item = $('#cal-' + id)[0];
+		if (!item) {
+			item = $('.model li')
+				.clone(true)
+				.attr('id', 'cal-' + id);
+		}
+		item = (UI.last = sort(event.when, list.children('li').last())[0])
+			? $(item).insertAfter(UI.last)
+			: $(item).prependTo(list);
+		item.find('.what').text(event.what);
+		item.find('.where').text(event.where);
+		item.find('.sort').text(event.when);
+		item.find('.edit').val(id);
 
-  var time = when.toLocaleTimeString();
-  li.find('.when').text(time.split(':').slice(0,2).join(':') + time.slice(-2));
-};
+		const time = when.toLocaleTimeString();
+		item.find('.when').text(time.split(':').slice(0, 2).join(':') + time.slice(-2));
+	}
 
-$(document).on('click', '.edit', function(){
-  go.value = 'update';
-  id.value = this.value;
-  what.value = $(this).parent().find('.what').text();
-  where.value = $(this).parent().find('.where').text();
-  var when = new Date(parseFloat($(this).parent().find('.sort').text()));
-  hour.value = when.getHours() % 12 || 12;
-  min.value = when.getMinutes();
-  ampm.value = when.getHours() < 12? '' : 1;
-  what.focus();
-});
+	$(document).on('click', '.edit', function () {
+		go.value = 'update';
+		id.value = this.value;
+		what.value = $(this).parent().find('.what').text();
+		where.value = $(this).parent().find('.where').text();
+		const when = new Date(parseFloat($(this).parent().find('.sort').text()));
+		hour.value = when.getHours() % 12 || 12;
+		min.value = when.getMinutes();
+		ampm.value = when.getHours() < 12 ? '' : 1;
+		what.focus();
+	});
 
-function now(t){
-  return new Date(t || Gun.state()).toLocaleDateString().split('/').reverse().join('/')
-}
+	// The date as text, used as part of the key of a day.
+	function now(time) {
+		return new Date(time || Gun.state()).toLocaleDateString().split('/').reverse().join('/');
+	}
 
-function sort(num, li){ return parseFloat(num) >= parseFloat($(li).find('.sort').text() || -Infinity)? li : sort(num, li.prev()) }
+	// The last item that is not later than `time`, searching upwards from `item`.
+	function sort(time, item) {
+		return parseFloat(time) >= parseFloat($(item).find('.sort').text() || -Infinity)
+			? item
+			: sort(time, item.prev());
+	}
 </script>
 </body>
 </html>

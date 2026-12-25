@@ -1,239 +1,389 @@
-;(function(){
-	function as(el, gun, cb, opt){
-		el = $(el);
-		if(gun === as.gui && as.el && as.el.is(el)){ return }
+// as.js — jQuery data binding for GUN ("as": show a page *as* a graph), plus a small
+// hash router and the JOY start-up helper.
+//
+// Browser-only, loaded with a <script> tag after jQuery and gun.js (SEA for logins);
+// see examples/party.html and examples/contact/index.html.
+//
+// Exports (globals):
+//   as(el, gun, cb, opt)  binds every [name] element inside `el` to the matching graph path;
+//                         also available as $.as
+//   as.wait, as.sort      keyup debounce, and position lookup for `.sort` elements
+//   as.route              hash router: as.route(page), as.route.page(name, onEnter),
+//                         as.route.render(id, model, onto, data)
+//   JOY, gun              JOY.auth(alias, pass, cb, opt), JOY.opt (from window.CONFIG), and a
+//                         ready-made `gun` instance unless the page already made one
+//
+// Requires jQuery as `$` and assumes `document.body` markup uses `.page` for router pages.
 
-		opt = opt || {};
-		opt.match = opt.match || '{{ ';
-		opt.end = opt.end || ' }}';
-		;(function(){ // experimental
-			function nest(t, s,e, r, i,tmp,u){
-				if(r && !r.length){ return t||'' }
-				if(!t){ return [] }
-				e = e || s;
-				i = t.indexOf(s, i||0);
-				if(0 > i){ return [] }
-				tmp = t.indexOf(e, i+1);
-				if(!r){ return [t.slice(i+s.length, tmp)].concat(nest(t, s,e, r, tmp,tmp,u)) }
-				return t.slice(0,i)+r[0]+nest(t.slice(tmp+e.length), s,e, r.slice(1), 0,tmp,u);
+(function () {
+	// Bind the leaf [name] elements under `element` to `gun`, in both directions.
+	// A leaf's path is the `name` of each ancestor plus its own. A `name="#"` ancestor means
+	// "every item of this list" (gun.map()): its markup is cloned once per item.
+	// callback(data, key, ui) runs after each update that reaches the page.
+	// options.match / options.end are the template delimiters, by default `{{ ` and ` }}`.
+	function as(element, gun, callback, options) {
+		element = $(element);
+		if (gun === as.gui && as.el && as.el.is(element)) {
+			return;
+		}
+
+		options = options || {};
+		options.match = options.match || '{{ ';
+		options.end = options.end || ' }}';
+		(function () {
+			// Experimental. Without `values`: returns the texts found between `open` and `close`.
+			// With `values`: returns `text` with each delimited part replaced by the next value.
+			// `end` and `unused` are only local slots.
+			function nest(text, open, close, values, index, end, unused) {
+				if (values && !values.length) {
+					return text || '';
+				}
+				if (!text) {
+					return [];
+				}
+				close = close || open;
+				index = text.indexOf(open, index || 0);
+				if (index < 0) {
+					return [];
+				}
+				end = text.indexOf(close, index + 1);
+				if (!values) {
+					return [text.slice(index + open.length, end)].concat(
+						nest(text, open, close, values, end, end, unused)
+					);
+				}
+				return (
+					text.slice(0, index) +
+					values[0] +
+					nest(text.slice(end + close.length), open, close, values.slice(1), 0, end, unused)
+				);
 			}
 
-			/* experimental */
-			function template(tag, attr){
-				var html = (tag = $(tag))[0].outerHTML, sub, tmp;
-				if(html && (0 > html.indexOf(opt.match))){ return }
-				if(!attr){
-					$.each(tag[0].attributes, function(i,v){
-						if(!v){ return }
-						if(!nest(v.value, opt.match, opt.end).length){ return }
-						template(tag, v.name)
+			// Experimental. Fill `{{ path.to.value expression }}` in an element's text, or in one attribute
+			// when `attrName` is given, and keep it updated. The optional expression is appended to the
+			// value as JavaScript source, so templates must come from the page author, never from users.
+			function template(target, attrName) {
+				target = $(target);
+				const html = target[0].outerHTML;
+				if (html && html.indexOf(options.match) < 0) {
+					return;
+				}
+				if (!attrName) {
+					$.each(target[0].attributes, (index, attribute) => {
+						if (!attribute) {
+							return;
+						}
+						if (!nest(attribute.value, options.match, options.end).length) {
+							return;
+						}
+						template(target, attribute.name);
 					});
-					if((sub = tag.children()).length){
-						return sub.each(function(){ template(this) });
+					const children = target.children();
+					if (children.length) {
+						return children.each(function () {
+							template(this);
+						});
 					}
 				}
-				var data = [], plate = attr? tag.attr(attr) : tag.html();
-				tmp = nest(plate, opt.match, opt.end);
-				if(!tmp.length){ return }
-				$.each(tmp, function(pos, match){
-					var expr = match.split(' ');
-					var path = (expr[0]).split('.');
-					if(expr = expr.slice(1).join(' ')){
-						expr = new Function("_", "b", "return (_)" + expr);
+				const data = [];
+				const source = attrName ? target.attr(attrName) : target.html();
+				const expressions = nest(source, options.match, options.end);
+				if (!expressions.length) {
+					return;
+				}
+				$.each(expressions, (position, match) => {
+					let expr;
+					expr = match.split(' ');
+					let path = expr[0].split('.');
+					expr = expr.slice(1).join(' ');
+					if (expr) {
+						expr = new Function('_', 'b', 'return (_)' + expr);
 					}
-					var val = (expr && expr('')) || '';
-					data.push(val);
-					if(!attr){ tag.text(val) }
+					const initial = (expr && expr('')) || '';
+					data.push(initial);
+					if (!attrName) {
+						target.text(initial);
+					}
 
-					var ref = gun, sup = [], tmp;
-					if(tmp = tag.attr('name')){ sup.push(tmp) }
-					tag.parents("[name]").each(function(){
-						sup.push($(this).attr('name'));
+					let ref = gun;
+					const parentNames = [];
+					const ownName = target.attr('name');
+					if (ownName) {
+						parentNames.push(ownName);
+					}
+					target.parents('[name]').each(function () {
+						parentNames.push($(this).attr('name'));
 					});
-					$.each(path = sup.reverse().concat(path), function(i,v){
-						ref = ref.get(v);
+					$.each((path = parentNames.reverse().concat(path)), (index, key) => {
+						ref = ref.get(key);
 					});
-					ref.on(function(v){
-						v = data[pos] = expr? expr(v) : v;
-						var tmp = nest(plate, opt.match, opt.end, data);
-						if(attr){
-							tag.attr(attr, tmp);
+					ref.on((value) => {
+						value = data[position] = expr ? expr(value) : value;
+						const rendered = nest(source, options.match, options.end, data);
+						if (attrName) {
+							target.attr(attrName, rendered);
 						} else {
-							tag.text(tmp);
+							target.text(rendered);
 						}
 					});
 				});
 			}
-			template(el);
+			template(element);
+		})();
 
-		}());
-
+		// Remember what is bound now, and restore the original markup when binding an element again.
 		as.gui = gun;
-		as.el = el;
-		if(el.data('as')){
-			el.html(el.data('as').fresh);
+		as.el = element;
+		if (element.data('as')) {
+			element.html(element.data('as').fresh);
 		} else {
-			el.data('as', {
-				fresh: el.html()
-			})
+			element.data('as', {
+				fresh: element.html()
+			});
 		}
-		el.find("[name]").each(function(){
-			if($(this).find("[name]").length){ return }
-			var name = $(this),
-				parents = name.parents("[name]"),
-				path = [],
-				ref = gun;
+		element.find('[name]').each(function () {
+			let model;
+			if ($(this).find('[name]').length) {
+				return;
+			}
+			const name = $(this);
+			const parents = name.parents('[name]');
+			let path = [];
+			let ref = gun;
 
 			path.push(name.attr('name'));
-			parents.each(function(){
+			parents.each(function () {
 				path.push($(this).attr('name'));
 			});
 			path = path.reverse();
 
-			path.forEach(function(key){
-				if('#' === key){
-					ref = ref.map()
+			path.forEach((key) => {
+				if (key === '#') {
+					ref = ref.map();
 				} else {
 					ref = ref.get(key);
 				}
 			});
-			
-			var many = path.slice().reverse().indexOf('#'), model;
-			many = (0 < ++many)? many : false;
-			if(many){
-				model = name.closest("[name='#']");
-				model = model.data('model') || model.data('model', {$: model.clone(), on: model.parent(), has: {}}).hide().data('model');
-			} 
 
-			ref.get(function(at){
-				var data = at.put, key = at.get, gui = at.gun || at.$, ui = name, back;
-				if(model){
-					ui = model.has[(gui._).id];
-					if(!ui){
-						back = gui.back(many - 1);
-						ui = model.has[(back._).id];
-						if(!ui){
-							if(!(back._).get){ return }
-							ui = (model.has[(back._).id] = model.$.clone(true).prependTo(model.on));
+			// How many levels up the nearest list ("#") is, or false when the leaf is not in a list.
+			let many = path.slice().reverse().indexOf('#');
+			many = ++many > 0 ? many : false;
+			if (many) {
+				// The list item's markup is the hidden model that every item is cloned from.
+				model = name.closest("[name='#']");
+				model =
+					model.data('model') ||
+					model.data('model', { $: model.clone(), on: model.parent(), has: {} }).hide().data('model');
+			}
+
+			ref.get((msg) => {
+				const data = msg.put;
+				const key = msg.get;
+				const node = msg.gun || msg.$;
+				// In a list, find this item's clone, or create it on the item's first update.
+				let ui = name;
+				if (model) {
+					ui = model.has[node._.id];
+					if (!ui) {
+						const listNode = node.back(many - 1);
+						ui = model.has[listNode._.id];
+						if (!ui) {
+							if (!listNode._.get) {
+								return;
+							}
+							ui = model.has[listNode._.id] = model.$.clone(true).prependTo(model.on);
 						}
-						ui = ui.find("[name='"+key+"']").first();
-						model.has[(gui._).id] = ui;
+						ui = ui.find("[name='" + key + "']").first();
+						model.has[node._.id] = ui;
 					}
 				}
-				ui.data('gun', gui);
-				if(ui.data('was') === data){ return }
-				if(many && ui.is('.sort')){
-					var up = ui.closest("[name='#']");
-					var tmp = as.sort(data, up.parent().children().last());
-					tmp? up.insertAfter(tmp) : up.prependTo(up.parent());
+				ui.data('gun', node);
+				if (ui.data('was') === data) {
+					return;
 				}
-				if(as.lock === gui){ return }
-				if(!(data && data instanceof Object)){
-					(ui[0] && u === ui[0].value)? ui.text(data) : ui.val(data);
+				if (many && ui.is('.sort')) {
+					const item = ui.closest("[name='#']");
+					const previous = as.sort(data, item.parent().children().last());
+					if (previous) {
+						item.insertAfter(previous);
+					} else {
+						item.prependTo(item.parent());
+					}
+				}
+				// The user is typing in this field: do not overwrite it with its own echo.
+				if (as.lock === node) {
+					return;
+				}
+				if (!(data && data instanceof Object)) {
+					if (ui[0] && ui[0].value === undefined) {
+						ui.text(data);
+					} else {
+						ui.val(data);
+					}
 				}
 				ui.data('was', data);
-				if(cb){
-					cb(data, key, ui);
+				if (callback) {
+					callback(data, key, ui);
 				}
 			});
 		});
 	}
-	as.wait = function(cb, wait, to){
-		return function(a,b,c){
-			var me = as.typing = this;
-			clearTimeout(to);
-			to = setTimeout(function(){
-				cb.call(me, a,b,c);
-				as.typing = me = false;
+	// Debounce an event handler: run it `wait` ms (default 200) after the last event.
+	// `timer` is not meant to be passed; it holds the pending timeout.
+	as.wait = function (callback, wait, timer) {
+		return function (arg1, arg2, arg3) {
+			let element = (as.typing = this);
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				callback.call(element, arg1, arg2, arg3);
+				as.typing = element = false;
 			}, wait || 200);
-		}
-	}
-	as.sort = function sort(num, li){ return parseFloat(num) >= parseFloat($(li).find('.sort').text() || -Infinity)? li : sort(num, li.prev()) }
-	$(document).on('keyup', 'input, textarea, [contenteditable]', as.wait(function(){
-		var el = $(this);
-		var data = (el[0] && u === el[0].value)? el.text() : el.val();
-		var g = el.data('gun');
-		if(!g){ return }
-		as.lock = g;
-		g.put(data);
-	}, 99));
-	//$(document).on('submit', 'form', function(e){ e.preventDefault() });
-	var u;
+		};
+	};
+	// Starting at `item` and walking backwards, find the element that `value` must be placed after.
+	as.sort = function sort(value, item) {
+		return parseFloat(value) >= parseFloat($(item).find('.sort').text() || -Infinity)
+			? item
+			: sort(value, item.prev());
+	};
+	$(document).on(
+		// Save edits to the graph as the user types.
+		'keyup',
+		'input, textarea, [contenteditable]',
+		as.wait(function () {
+			const element = $(this);
+			const data = element[0] && element[0].value === undefined ? element.text() : element.val();
+			const node = element.data('gun');
+			if (!node) {
+				return;
+			}
+			as.lock = node;
+			node.put(data);
+		}, 99)
+	);
+
 	window.as = as;
 	$.as = as;
-}());
+})();
 
-;(function(){
-	$(document).on('click', 'a, button', function(e){
-		var tmp = $(this).attr('href') || '';
-		if(0 === tmp.indexOf('http')){ return }
-		e.preventDefault();
-		r(tmp);
-	});
-	function r(href){
-		if(!href){ return }
-		if(href[0] == '#'){ href = href.slice(1) }
-		var h = href.split('/')[0];
-		$('.page').hide();
-		$('#' + h).show();
-		if(r.on === h){ return }
-		location.hash = href;
-		(r.page[h] || {on:function(){}}).on();
-		r.on = h;
-		return r;
-	};
-	r.page = function(h, cb){
-		r.page[h] = r.page[h] || {on: cb};
-		return r;
-	}
-	r.render = function(id, model, onto, data){
-		var $data = $(
-			$('#' + id).get(0) ||
-			$('.model').find(model).clone(true).attr('id', id).appendTo(onto)
-		);
-		$.each(data, function(field, val){
-			if($.isPlainObject(val)){ return }
-			$data.find("[name='" + field + "']").val(val).text(val);
-		});
-		return $data;
-	}
-	window.onhashchange = function(){ r(location.hash.slice(1)) };
-	$.as && ($.as.route = r);
-	if(window.as){
-		as.route = r;
-	} else {
-		$.route = r;
-	}
-}());
-
-;$(function(){
-	$('.page').not(':first').hide();
-	$.as.route(location.hash.slice(1));
-	$(JOY.start = JOY.start || function(){ $.as(document, gun, null, JOY.opt) });
-
-	if($('body').attr('peers')){ (console.warn || console.log)('Warning: Please upgrade <body peers=""> to https://github.com/eraeco/joydb#peers !') }
-
-});
-;(function(){ // need to isolate into separate module!
-	var joy = window.JOY = function(){};
-	joy.auth = function(a,b,cb,o){
-		if(!o){ o = cb ; cb = 0 }
-		if(o === true){
-			gun.user().create(a, b);
+(function () {
+	// Router. Links and buttons go to the page named in their href, unless it is an http(s) URL.
+	$(document).on('click', 'a, button', function (e) {
+		const href = $(this).attr('href') || '';
+		if (href.indexOf('http') === 0) {
 			return;
 		}
-		gun.user().auth(a,b, cb,o);
-	}
-
-	var opt = joy.opt = window.CONFIG || {}, peers;
-	$('link[type=peer]').each(function(){ (peers || (peers = [])).push($(this).attr('href')) });
-	!window.gun && (opt.peers = opt.peers || peers || (function(){
-		(console.warn || console.log)('Warning: No peer provided, defaulting to DEMO peer. Do not run in production, or your data will be regularly wiped, reset, or deleted. For more info, check https://github.com/eraeco/joydb#peers !');
-		return ['https://gunjs.herokuapp.com/gun'];
-	}()));
-	window.gun = window.gun || Gun(opt);
-
-	gun.on('auth', function(ack){
-		console.log("Your namespace is publicly available at", ack.soul);
+		e.preventDefault();
+		route(href);
 	});
-}());
+	// Show the `.page` element whose id is the first part of `href`, update the URL hash and run
+	// the page's onEnter handler. Does nothing more when that page is already open.
+	function route(href) {
+		if (!href) {
+			return;
+		}
+		if (href[0] == '#') {
+			href = href.slice(1);
+		}
+		const page = href.split('/')[0];
+		$('.page').hide();
+		$('#' + page).show();
+		if (route.on === page) {
+			return;
+		}
+		location.hash = href;
+		(route.page[page] || { on: function () {} }).on();
+		route.on = page;
+		return route;
+	}
+	// Register the handler that runs when a page is entered. The first registration wins.
+	route.page = function (page, onEnter) {
+		route.page[page] = route.page[page] || { on: onEnter };
+		return route;
+	};
+	// Fill the [name] fields of element `id` with `data`. If there is no such element, clone
+	// `model` from inside `.model`, give it that id and append it to `onto`.
+	route.render = function (id, model, onto, data) {
+		const $data = $($('#' + id).get(0) || $('.model').find(model).clone(true).attr('id', id).appendTo(onto));
+		$.each(data, (field, value) => {
+			if ($.isPlainObject(value)) {
+				return;
+			}
+			$data
+				.find("[name='" + field + "']")
+				.val(value)
+				.text(value);
+		});
+		return $data;
+	};
+	window.onhashchange = function () {
+		route(location.hash.slice(1));
+	};
+	if ($.as) {
+		$.as.route = route;
+	}
+	if (window.as) {
+		as.route = route;
+	} else {
+		$.route = route;
+	}
+})();
+
+$(() => {
+	// On document ready: open the page in the URL hash, then bind the whole document.
+	$('.page').not(':first').hide();
+	$.as.route(location.hash.slice(1));
+	$(
+		(JOY.start =
+			JOY.start ||
+			function () {
+				$.as(document, gun, null, JOY.opt);
+			})
+	);
+
+	if ($('body').attr('peers')) {
+		(console.warn || console.log)(
+			'Warning: Please upgrade <body peers=""> to https://github.com/eraeco/joydb#peers !'
+		);
+	}
+});
+// JOY: a one-line start for pages. Creates the global `gun` from window.CONFIG and the page.
+// TODO: move into a module of its own.
+(function () {
+	let peers;
+	const joy = (window.JOY = function () {});
+	// Sign up when `options` (or the third argument) is `true`, otherwise log in.
+	joy.auth = function (alias, pass, callback, options) {
+		if (!options) {
+			options = callback;
+			callback = 0;
+		}
+		if (options === true) {
+			gun.user().create(alias, pass);
+			return;
+		}
+		gun.user().auth(alias, pass, callback, options);
+	};
+
+	const options = (joy.opt = window.CONFIG || {});
+	// Peers come from CONFIG.peers, else from <link type="peer" href="...">, else the demo peer.
+	$('link[type=peer]').each(function () {
+		(peers || (peers = [])).push($(this).attr('href'));
+	});
+	if (!window.gun) {
+		options.peers =
+			options.peers ||
+			peers ||
+			(function () {
+				(console.warn || console.log)(
+					'Warning: No peer provided, defaulting to DEMO peer. Do not run in production, or your data will be regularly wiped, reset, or deleted. For more info, check https://github.com/eraeco/joydb#peers !'
+				);
+				return ['https://gunjs.herokuapp.com/gun'];
+			})();
+	}
+	window.gun = window.gun || Gun(options);
+
+	gun.on('auth', (ack) => {
+		console.log('Your namespace is publicly available at', ack.soul);
+	});
+})();

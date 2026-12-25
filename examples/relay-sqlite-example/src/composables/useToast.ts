@@ -13,7 +13,7 @@ interface ToastMessage {
 
 const messages = ref<ToastMessage[]>([]);
 let idCounter = 0;
-const isEnabled = ref(false); // 默认开启提示
+const isEnabled = ref(false); // off by default
 const SETTINGS_FILE = 'toast_settings.json';
 
 async function loadSettings(): Promise<{ isToastEnabled: boolean }> {
@@ -47,7 +47,7 @@ async function saveSettings(): Promise<void> {
 }
 
 export function showToast(msg: string, msgType: ToastType = 'info', customDuration = 3000) {
-  if (!isEnabled.value) return; // 如果关闭则不显示
+  if (!isEnabled.value) return; // show nothing when turned off
 
   const toast = {
     id: idCounter++,
@@ -68,10 +68,10 @@ function hideToast(id: number) {
 
 function toggleToast(enabled: boolean) {
   isEnabled.value = enabled;
-  saveSettings(); // 保存设置
+  saveSettings(); // remember the setting
 }
 
-// 初始化加载设置
+// Load the saved setting
 onMounted(async () => {
   const settings = await loadSettings();
   isEnabled.value = settings.isToastEnabled;

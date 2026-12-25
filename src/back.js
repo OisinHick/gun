@@ -1,42 +1,48 @@
 ;(function(){
 
-var Gun = require('./root');
-Gun.chain.back = function(n, opt){ var tmp;
-	n = n || 1;
-	if(-1 === n || Infinity === n){
+let EMPTY;
+const Gun = require('./root');
+// back() / back(1): parent chain. back(-1) or back(Infinity): root. back(n): n levels up.
+// back('a.b') or back([...]): walk up and return the first context with that property path.
+// back(fn): walk up calling fn(ctx) until it returns something other than undefined.
+Gun.chain.back = function (target, option) {
+	let current;
+	target = target || 1;
+	if (target === -1 || Infinity === target) {
 		return this._.root.$;
-	} else
-	if(1 === n){
+	} else if (target === 1) {
 		return (this._.back || this._).$;
 	}
-	var gun = this, at = gun._;
-	if(typeof n === 'string'){
-		n = n.split('.');
+	const gun = this;
+	const context = gun._;
+	if (typeof target === 'string') {
+		target = target.split('.');
 	}
-	if(n instanceof Array){
-		var i = 0, l = n.length, tmp = at;
-		for(i; i < l; i++){
-			tmp = (tmp||no)[n[i]];
+	if (target instanceof Array) {
+		let index = 0;
+		const pathLength = target.length;
+		current = context;
+		for (index; index < pathLength; index++) {
+			current = (current || EMPTY)[target[index]];
 		}
-		if(u !== tmp){
-			return opt? gun : tmp;
-		} else
-		if((tmp = at.back)){
-			return tmp.$.back(n, opt);
+		if (current !== undefined) {
+			return option ? gun : current;
+		} else if ((current = context.back)) {
+			return current.$.back(target, option);
 		}
 		return;
 	}
-	if('function' == typeof n){
-		var yes, tmp = {back: at};
-		while((tmp = tmp.back)
-		&& u === (yes = n(tmp, opt))){}
-		return yes;
+	if (typeof target === 'function') {
+		let result;
+		current = { back: context };
+		while ((current = current.back) && (result = target(current, option)) === undefined) {}
+		return result;
 	}
-	if('number' == typeof n){
-		return (at.back || at).$.back(n - 1);
+	if (typeof target === 'number') {
+		return (context.back || context).$.back(target - 1);
 	}
 	return this;
-}
-var no = Object.create(null), u;
+};
+EMPTY = Object.create(null);
 	
 }());

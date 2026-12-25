@@ -38,116 +38,162 @@
     </table>
   </div>
   <script>
-    Vue.config.productionTip = false;
-    localStorage.clear();
-    var GunData = {
-      install: function (Vue, options) {
-        Vue.$gunData = {
-          gun: Gun(options),
-          arrToGunObj: function (a) {
-            var o = { _isArr: true }, l = a.length;
-            for (var i = 0; i < l; i++) if (a[i] !== undefined) o[i] = a[i];
-            return o;
-          },
-          addGunWatcher: function (keyPath, val, vm) {
-            // console.log('addGunWatcher',keyPath);
-            this.gun.get(vm.$options.$gunRootKey).path(keyPath)
-              .not(function () { this.put(typeof val == 'object' && val.constructor === Array ? this.arrToGunObj(val) : val) })
-              .on(function (gunVal, gunKey) {
-                if (typeof gunVal == 'object') return; /* only do stuff on non objects */
-                var vmPath = vm;
-                for (var i = 0, a = keyPath.split('.'), l = a.length; i < l - 1; i++) vmPath = vmPath[a[i]];
-                if (typeof vmPath[gunKey] == 'undefined') console.log('EIPÄ OO', gunkey);
-                if (vmPath[gunKey] !== gunVal) vm.$set(vmPath, vmPath.constructor === Array ? gunKey * 1 : gunKey, gunVal);
-              }, { change: true });
-          },
-          timeout: {},
-          vueWatcher: {},
-          addVueWatcher: function (keyPath, vm) {
-            // console.log('VUE WATCHER',keyPath,vm.$options.$gunRootKey);
-            this.vueWatcher[keyPath] = vm.$watch(keyPath, function (newVal) {
-              clearTimeout(Vue.$gunData.timeout[vm.$options.$gunRootKey + keyPath]);
-              Vue.$gunData.timeout[vm.$options.$gunRootKey + keyPath] = setTimeout(function () { Vue.$gunData.gun.get(vm.$options.$gunRootKey).path(keyPath).put(newVal) }, 500);
-            });
-          },
-          addWatchers: function (obj, keyPath, vm) {
-            if (keyPath) keyPath += '.';
-            var o = {}, a = obj, ok = Object.keys(a), l = ok.length, k = '', v = '';
-            for (var i = 0; i < l, k = ok[i], v = a[k]; i++) {
-              if (typeof v == 'object') {
-                this.addWatchers(v, keyPath + k, vm);
-              } else {
-                // console.log('add watcher',k,v,keyPath+k);
-                if (!this.vueWatcher[keyPath + k]) {
-                  Vue.$gunData.addVueWatcher(keyPath + k, vm);
-                  Vue.$gunData.addGunWatcher(keyPath + k, v, vm);
-                }
-              }
-            }
-          }
-        }
-        Vue.mixin({
-          data: function () {
-            var o = {}, a = this.$options.gunData;
-            this.$options.$gunRootKey = (a._rootKey || window.location.hostname).replace(/\./g, '-');
-            delete a._rootKey;
-            for (var k = '', v = '', i = 0, ok = Object.keys(a), l = ok.length; i < l, k = ok[i], v = a[k]; i++) o[k] = v;
-            return o;
-          },
-          created: function () {
-            Vue.$gunData.addWatchers(this.$options.gunData, '', this)
-          }
-        });
-      }
-    }
+  	// Two-way binding between Vue data and GUN, as a Vue plugin.
+  	Vue.config.productionTip = false;
+  	localStorage.clear();
+  	var GunData = {
+  		install: function (Vue, options) {
+  			Vue.$gunData = {
+  				gun: Gun(options),
+  				arrToGunObj: function (array) {
+  					const object = { _isArr: true };
+  					const length = array.length;
+  					for (let i = 0; i < length; i++) {
+  						if (array[i] !== undefined) {
+  							object[i] = array[i];
+  						}
+  					}
+  					return object;
+  				},
+  				// The chain of a dotted path below the root key.
+  				chainOf: function (keyPath, vm) {
+  					return keyPath
+  						.split('.')
+  						.reduce((chain, key) => chain.get(key), this.gun.get(vm.$options.$gunRootKey));
+  				},
+  				addGunWatcher: function (keyPath, value, vm) {
+  					const node = this.chainOf(keyPath, vm);
+  					// Save the default value if GUN has none yet.
+  					node.once((saved) => {
+  						if (saved === undefined) {
+  							node.put(Array.isArray(value) ? this.arrToGunObj(value) : value);
+  						}
+  					});
+  					node.on(
+  						(gunVal, gunKey) => {
+  							if (typeof gunVal === 'object') {
+  								return;
+  							} /* nested objects have watchers of their own */
+  							let vmPath = vm;
+  							for (let i = 0, keys = keyPath.split('.'), length = keys.length; i < length - 1; i++) {
+  								vmPath = vmPath[keys[i]];
+  							}
+  							if (typeof vmPath[gunKey] === 'undefined') {
+  								console.log('EIPÄ OO', gunKey);
+  							}
+  							if (vmPath[gunKey] !== gunVal) {
+  								vm.$set(vmPath, vmPath.constructor === Array ? gunKey * 1 : gunKey, gunVal);
+  							}
+  						},
+  						{ change: true }
+  					);
+  				},
+  				timeout: {},
+  				vueWatcher: {},
+  				addVueWatcher: function (keyPath, vm) {
+  					const expression = keyPath.replace(/\.(\d+)(?=\.|$)/g, '[$1]'); // Vue wants arr[0], not arr.0
+  					this.vueWatcher[keyPath] = vm.$watch(expression, (newVal) => {
+  						clearTimeout(Vue.$gunData.timeout[vm.$options.$gunRootKey + keyPath]);
+  						Vue.$gunData.timeout[vm.$options.$gunRootKey + keyPath] = setTimeout(() => {
+  							Vue.$gunData.chainOf(keyPath, vm).put(newVal);
+  						}, 500);
+  					});
+  				},
+  				addWatchers: function (obj, keyPath, vm) {
+  					if (keyPath) {
+  						keyPath += '.';
+  					}
+  					const source = obj;
+  					const keys = Object.keys(source);
+  					const length = keys.length;
+  					let key = '';
+  					let value = '';
+  					for (let i = 0; i < length, (key = keys[i]), (value = source[key]); i++) {
+  						if (typeof value === 'object') {
+  							this.addWatchers(value, keyPath + key, vm);
+  						} else {
+  							if (!this.vueWatcher[keyPath + key]) {
+  								Vue.$gunData.addVueWatcher(keyPath + key, vm);
+  								Vue.$gunData.addGunWatcher(keyPath + key, value, vm);
+  							}
+  						}
+  					}
+  				}
+  			};
+  			Vue.mixin({
+  				data: function () {
+  					const data = {};
+  					const gunData = this.$options.gunData;
+  					this.$options.$gunRootKey = (gunData._rootKey || window.location.hostname).replace(/\./g, '-');
+  					delete gunData._rootKey;
+  					for (
+  						let key = '', value = '', i = 0, keys = Object.keys(gunData), length = keys.length;
+  						i < length, (key = keys[i]), (value = gunData[key]);
+  						i++
+  					) {
+  						data[key] = value;
+  					}
+  					return data;
+  				},
+  				created: function () {
+  					Vue.$gunData.addWatchers(this.$options.gunData, '', this);
+  				}
+  			});
+  		}
+  	};
 
-    /********************** SIMPLE NODE GUN SERVER EXAMPLE FOR BACKEND **********************/
-    // var http = require('http'), Gun = require('gun');
-    // Gun({ web: http.createServer().listen(8765) });
+  	// A minimal server for this page:
+  	// var http = require('http'), Gun = require('gun');
+  	// Gun({ web: http.createServer().listen(8765) });
 
-    /********************** MODIFY WITH OUR OWN SERVER ADDRESS **********************/
-    // Vue.use(GunData, 'http://REPLACE.WITH.YOUR.GUN.SERVER:SERVERPORT/gun');
+  	// To use your own server:
+  	// Vue.use(GunData, 'http://REPLACE.WITH.YOUR.GUN.SERVER:SERVERPORT/gun');
 
-    var inst = new Vue({
-      el: '#app',
-      methods: {
-        addProp() { Vue.set(this.obj, 'newProp_' + Object.keys(this.obj).length, 'qwerty') },
-        // the prettyJSON code is from icebob https://jsfiddle.net/icebob/0mg1v81e/
-        prettyJSON: function (json) {
-          if (json) {
-            json = JSON.stringify(json, undefined, 4);
-            json = json.replace(/&/g, '&').replace(/</g, '<').replace( />/g, '>');
-            return json.replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g, function (match) {
-              var cls = 'number';
-              if (/^"/.test(match)) {
-                if (/:$/.test(match)) {
-                  cls = 'key';
-                } else {
-                  cls = 'string';
-                }
-              } else if (/true|false/.test(match)) {
-                cls = 'boolean';
-              } else if (/null/.test(match)) {
-                cls = 'null';
-              }
-              return '<span class="' + cls + '">' + match + '</span>';
-            });
-          }
-        }
-      },
-      gunData: {
-        // _rootKey: 'put-your-gunDB-root-key-here', // DEFAULTS TO HOSTNAME
-        test: 'abc',
-        arr: [1, 2],
-        obj: { a: 1 },
-        deepObj: {
-          level1: {
-            arr: [1, 2],
-            prop: 2
-          }
-        }
-      }
-    });
+  	var inst = new Vue({
+  		el: '#app',
+  		methods: {
+  			addProp() {
+  				Vue.set(this.obj, 'newProp_' + Object.keys(this.obj).length, 'qwerty');
+  			},
+  			// the prettyJSON code is from icebob https://jsfiddle.net/icebob/0mg1v81e/
+  			prettyJSON: function (json) {
+  				if (json) {
+  					json = JSON.stringify(json, undefined, 4);
+  					json = json.replace(/&/g, '&').replace(/</g, '<').replace(/>/g, '>');
+  					return json.replace(
+  						/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
+  						(match) => {
+  							let type = 'number';
+  							if (/^"/.test(match)) {
+  								if (/:$/.test(match)) {
+  									type = 'key';
+  								} else {
+  									type = 'string';
+  								}
+  							} else if (/true|false/.test(match)) {
+  								type = 'boolean';
+  							} else if (/null/.test(match)) {
+  								type = 'null';
+  							}
+  							return '<span class="' + type + '">' + match + '</span>';
+  						}
+  					);
+  				}
+  			}
+  		},
+  		gunData: {
+  			// _rootKey: 'put-your-gunDB-root-key-here', // DEFAULTS TO HOSTNAME
+  			test: 'abc',
+  			arr: [1, 2],
+  			obj: { a: 1 },
+  			deepObj: {
+  				level1: {
+  					arr: [1, 2],
+  					prop: 2
+  				}
+  			}
+  		}
+  	});
   </script>
   <style>
     pre {

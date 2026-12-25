@@ -22,22 +22,32 @@
 <script src="../../../gun/axe.js"></script>
 
 <script>
-gun = GUN(), user = gun.user().recall({sessionStorage: true});
+	gun = GUN();
+	user = gun.user().recall({ sessionStorage: true });
 
-$('#sign').on('submit', login);
-$('#up').on('click', () => { user.create($('#alias').val(), $('#pass').val(), login) });
-function login(eve){ user.auth($('#alias').val(), $('#pass').val()) };
+	$('#sign').on('submit', login);
+	$('#up').on('click', () => {
+		user.create($('#alias').val(), $('#pass').val(), login);
+	});
+	function login(eve) {
+		user.auth($('#alias').val(), $('#pass').val());
+	}
 
-gun.on('auth', () => { $('#sign').hide(), user.get('said').map().on(show) });
-function show(data, id){
-  return ($('#' + id).get(0) || $('<li>').attr('id', id).prependTo('ul')).text(data);
-};
+	gun.on('auth', () => {
+		$('#sign').hide();
+		user.get('said').map().on(show);
+	});
+	function show(data, id) {
+		return ($('#' + id).get(0) || $('<li>').attr('id', id).prependTo('ul')).text(data);
+	}
 
-$('#said').on('submit', (eve) => {
-  if(!user.is){ return }
-  user.get('said').set($('#say').val());
-  $('#say').val("");
-});
+	$('#said').on('submit', (eve) => {
+		if (!user.is) {
+			return;
+		}
+		user.get('said').set($('#say').val());
+		$('#say').val('');
+	});
 
-$(window).on('submit', eve => eve.preventDefault());
+	$(window).on('submit', (eve) => eve.preventDefault());
 </script>

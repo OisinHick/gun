@@ -1,256 +1,473 @@
 ;(function(){
 
+let setState;
+let isValid;
+let EMPTY;
+let getState;
+let objectHas;
+let randomText;
 // WARNING: GUN is very simple, but the JavaScript chaining API around GUN
 // is complicated and was extremely hard to build. If you port GUN to another
 // language, consider implementing an easier API to build.
-var Gun = require('./root');
-Gun.chain.chain = function(sub){
-	var gun = this, at = gun._, chain = new (sub || gun).constructor(gun), cat = chain._, root;
-	cat.root = root = at.root;
-	cat.id = ++root.once;
-	cat.back = gun._;
-	cat.on = Gun.on;
-	cat.on('in', Gun.on.in, cat); // For 'in' if I add my own listeners to each then I MUST do it before in gets called. If I listen globally for all incoming data instead though, regardless of individual listeners, I can transform the data there and then as well.
-	cat.on('out', Gun.on.out, cat); // However for output, there isn't really the global option. I must listen by adding my own listener individually BEFORE this one is ever called.
+const Gun = require('./root');
+// Create a child chain context (id, root, back = parent) whose
+// 'in'/'out' events go through Gun.on.in and Gun.on.out.
+Gun.chain.chain = function (parentChain) {
+	const gun = this;
+	const parentContext = gun._;
+	const chain = new (parentChain || gun).constructor(gun);
+	const context = chain._;
+	let root;
+	context.root = root = parentContext.root;
+	context.id = ++root.once;
+	context.back = gun._;
+	context.on = Gun.on;
+	// 'in' listeners meant to see data first must be added before this one. To transform all
+	// incoming data, listen on the root instead.
+	context.on('in', Gun.on.in, context);
+	// 'out' has no such global hook: add a listener on the chain before this one is called.
+	context.on('out', Gun.on.out, context);
 	return chain;
-}
+};
 
-function output(msg){
-	var put, get, at = this.as, back = at.back, root = at.root, tmp;
-	if(!msg.$){ msg.$ = at.$ }
+// Chain 'out' handler. Turns a GET at this chain's position into a soul/key lookup:
+// answer from the cache when possible, else send it up the chain (to the root, which
+// registers ack() via root.ask). Sets 'ask' flags so that link() knows what child chains
+// are waiting for once a link resolves.
+function output(msg) {
+	let query;
+	const context = this.as;
+	const parentContext = context.back;
+	const root = context.root;
+	if (!msg.$) {
+		msg.$ = context.$;
+	}
 	this.to.next(msg);
-	if(at.err){ at.on('in', {put: at.put = u, $: at.$}); return }
-	if(get = msg.get){
-		/*if(u !== at.put){
-			at.on('in', at);
-			return;
-		}*/
-		if(root.pass){ root.pass[at.id] = at; } // will this make for buggy behavior elsewhere?
-		if(at.lex){
-			tmp = Object.assign(Object.create(null), msg.get, at.lex);
-			get = msg.get = tmp;
+	if (context.err) {
+		context.on('in', { put: (context.put = undefined), $: context.$ });
+		return;
+	}
+	query = msg.get;
+	if (query) {
+		// TODO: could this cause bugs elsewhere?
+		if (root.pass) {
+			root.pass[context.id] = context;
 		}
-		if(get['#'] || at.soul){
-			get['#'] = get['#'] || at.soul;
-			//root.graph[get['#']] = root.graph[get['#']] || {_:{'#':get['#'],'>':{}}};
-			msg['#'] || (msg['#'] = text_rand(9)); // A3120 ?
-			back = (root.$.get(get['#'])._);
-			if(!(get = get['.'])){ // soul
-				tmp = (tmp = back.ask) && (tmp = tmp['']) && obj_has(back.ask, '') && tmp; // check if we have already asked for the full node
-				(back.ask || (back.ask = Object.create(null)))[''] = back; // add a flag that we are now.
-				if(u !== back.put){ // if we already have data,
-					back.on('in', back); // send what is cached down the chain
-					if(tmp){ return } // and don't ask for it again.
-				}
-				msg.$ = back.$;
-			} else
-			if(obj_has(back.put, get)){ // TODO: support #LEX !
-				tmp = (tmp = back.ask) && (tmp = tmp[get]) && obj_has(back.ask, get) && tmp;
-				(back.ask || (back.ask = Object.create(null)))[get] = back.$.get(get)._;
-				back.on('in', {get: get, put: {'#': back.soul, '.': get, ':': back.put[get], '>': state_is(root.graph[back.soul], get)}});
-				if(tmp){ return }
+		if (context.lex) {
+			const lexQuery = Object.assign(Object.create(null), msg.get, context.lex);
+			query = msg.get = lexQuery;
+		}
+		if (query['#'] || context.soul) {
+			query['#'] = query['#'] || context.soul;
+			if (!msg['#']) {
+				msg['#'] = randomText(9);
 			}
-				/*put = (back.$.get(get)._);
-				if(!(tmp = put.ack)){ put.ack = -1 }
-				back.on('in', {
-					$: back.$,
-					put: Gun.state.ify({}, get, Gun.state(back.put, get), back.put[get]),
-					get: back.get
+			const soulContext = root.$.get(query['#'])._;
+			query = query['.'];
+			if (!query) {
+				// the whole node
+				// Was the full node already asked for? Either way, mark it as asked.
+				let alreadyAsked = soulContext.ask;
+				alreadyAsked =
+					alreadyAsked &&
+					(alreadyAsked = alreadyAsked['']) &&
+					objectHas(soulContext.ask, '') &&
+					alreadyAsked;
+				(soulContext.ask || (soulContext.ask = Object.create(null)))[''] = soulContext;
+				if (soulContext.put !== undefined) {
+					// Send cached data down the chain, and do not ask for it twice.
+					soulContext.on('in', soulContext);
+					if (alreadyAsked) {
+						return;
+					}
+				}
+				msg.$ = soulContext.$;
+			} else if (objectHas(soulContext.put, query)) {
+				// One field that is cached. TODO: support LEX here
+				let alreadyAsked = soulContext.ask;
+				alreadyAsked =
+					alreadyAsked &&
+					(alreadyAsked = alreadyAsked[query]) &&
+					objectHas(soulContext.ask, query) &&
+					alreadyAsked;
+				(soulContext.ask || (soulContext.ask = Object.create(null)))[query] = soulContext.$.get(query)._;
+				soulContext.on('in', {
+					get: query,
+					put: {
+						'#': soulContext.soul,
+						'.': query,
+						':': soulContext.put[query],
+						'>': getState(root.graph[soulContext.soul], query)
+					}
 				});
-				if(tmp){ return }
-			} else
-			if('string' != typeof get){
-				var put = {}, meta = (back.put||{})._;
-				Gun.obj.map(back.put, function(v,k){
-					if(!Gun.text.match(k, get)){ return }
-					put[k] = v;
-				})
-				if(!Gun.obj.empty(put)){
-					put._ = meta;
-					back.on('in', {$: back.$, put: put, get: back.get})
-				}
-				if(tmp = at.lex){
-					tmp = (tmp._) || (tmp._ = function(){});
-					if(back.ack < tmp.ask){ tmp.ask = back.ack }
-					if(tmp.ask){ return }
-					tmp.ask = 1;
+				if (alreadyAsked) {
+					return;
 				}
 			}
-			*/
-			root.ask(ack, msg); // A3120 ?
+			root.ask(ack, msg);
 			return root.on('in', msg);
 		}
-		//if(root.now){ root.now[at.id] = root.now[at.id] || true; at.pass = {} }
-		if(get['.']){
-			if(at.get){
-				msg = {get: {'.': at.get}, $: at.$};
-				(back.ask || (back.ask = Object.create(null)))[at.get] = msg.$._; // TODO: PERFORMANCE? More elegant way?
-				return back.on('out', msg);
+		if (query['.']) {
+			if (context.get) {
+				msg = { get: { '.': context.get }, $: context.$ };
+				// TODO: PERF: more elegant way?
+				(parentContext.ask || (parentContext.ask = Object.create(null)))[context.get] = msg.$._;
+				return parentContext.on('out', msg);
 			}
-			msg = {get: at.lex? msg.get : {}, $: at.$};
-			return back.on('out', msg);
+			msg = { get: context.lex ? msg.get : {}, $: context.$ };
+			return parentContext.on('out', msg);
 		}
-		(at.ask || (at.ask = Object.create(null)))[''] = at;	 //at.ack = at.ack || -1;
-		if(at.get){
-			get['.'] = at.get;
-			(back.ask || (back.ask = Object.create(null)))[at.get] = msg.$._; // TODO: PERFORMANCE? More elegant way?
-			return back.on('out', msg);
+		(context.ask || (context.ask = Object.create(null)))[''] = context;
+		if (context.get) {
+			query['.'] = context.get;
+			// TODO: PERF: more elegant way?
+			(parentContext.ask || (parentContext.ask = Object.create(null)))[context.get] = msg.$._;
+			return parentContext.on('out', msg);
 		}
 	}
-	return back.on('out', msg);
-}; Gun.on.out = output;
+	return parentContext.on('out', msg);
+}
+Gun.on.out = output;
 
-function input(msg, cat){ cat = cat || this.as; // TODO: V8 may not be able to optimize functions with different parameter calls, so try to do benchmark to see if there is any actual difference.
-	var root = cat.root, gun = msg.$ || (msg.$ = cat.$), at = (gun||'')._ || no, tmp = msg.put||'', soul = tmp['#'], key = tmp['.'], change = (u !== tmp['='])? tmp['='] : tmp[':'], state = tmp['>'] || -Infinity, sat, cur; // eve = event, at = data at, cat = chain at, sat = sub at (children chains).
-	if(u !== msg.put && (u === tmp['#'] || u === tmp['.'] || (u === tmp[':'] && u === tmp['=']) || u === tmp['>'])){ // convert from old format
-		if(!valid(tmp)){
-			if(!(soul = ((tmp||'')._||'')['#'])){ console.log("chain not yet supported for", tmp, '...', msg, cat); return; }
-			gun = cat.root.$.get(soul);
-			return setTimeout.each(Object.keys(tmp).sort(), function(k){ // TODO: .keys( is slow // BUG? ?Some re-in logic may depend on this being sync?
-				if('_' == k || u === (state = state_is(tmp, k))){ return }
-				cat.on('in', {$: gun, put: {'#': soul, '.': k, '=': tmp[k], '>': state}, VIA: msg});
+// Chain 'in' handler: data arriving at a chain. Converts the legacy message format, avoids loops
+// (msg.seen), switches the message to this chain when needed, handles unlinks, updates the
+// chain caches if the state is not older than the root graph, calls listeners (context.any = get/on
+// callbacks, context.echo = linked chains), passes it to the matching child chain, then calls link().
+function input(msg, context) {
+	let soul;
+	let update;
+	let gun;
+	context = context || this.as;
+	const root = context.root;
+	gun = msg.$ || (msg.$ = context.$);
+	const dataContext = (gun || '')._ || EMPTY;
+	update = msg.put || '';
+	soul = update['#'];
+	let key = update['.'];
+	const change = update['='] !== undefined ? update['='] : update[':'];
+	let state = update['>'] || -Infinity;
+	let childContext;
+	let currentState;
+	if (
+		msg.put !== undefined &&
+		(update['#'] === undefined ||
+			update['.'] === undefined ||
+			(update[':'] === undefined && update['='] === undefined) ||
+			update['>'] === undefined)
+	) {
+		// Legacy format: put holds a value or a node instead of one field update. Convert and re-send.
+		if (!isValid(update)) {
+			soul = ((update || '')._ || '')['#'];
+			if (!soul) {
+				console.log('chain not yet supported for', update, '...', msg, context);
+				return;
+			}
+			gun = context.root.$.get(soul);
+			return setTimeout.each(Object.keys(update).sort(), (key) => {
+				// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
+				if (key == '_' || (state = getState(update, key)) === undefined) {
+					return;
+				}
+				context.on('in', {
+					$: gun,
+					put: { '#': soul, '.': key, '=': update[key], '>': state },
+					VIA: msg
+				});
 			});
 		}
-		cat.on('in', {$: at.back.$, put: {'#': soul = at.back.soul, '.': key = at.has || at.get, '=': tmp, '>': state_is(at.back.put, key)}, via: msg}); // TODO: This could be buggy! It assumes/approxes data, other stuff could have corrupted it.
+		// TODO: This could be buggy: it approximates the update from cached data that may have changed.
+		context.on('in', {
+			$: dataContext.back.$,
+			put: {
+				'#': (soul = dataContext.back.soul),
+				'.': (key = dataContext.has || dataContext.get),
+				'=': update,
+				'>': getState(dataContext.back.put, key)
+			},
+			via: msg
+		});
 		return;
 	}
-	if((msg.seen||'')[cat.id]){ return } (msg.seen || (msg.seen = function(){}))[cat.id] = cat; // help stop some infinite loops
-
-	if(cat !== at){ // don't worry about this when first understanding the code, it handles changing contexts on a message. A soul chain will never have a different context.
-		tmp = Object.assign(Object.create(null), msg); // make copy of message
-		tmp.get = cat.get || tmp.get;
-		if(!cat.soul && !cat.has){ // if we do not recognize the chain type
-			tmp.$$$ = tmp.$$$ || cat.$; // make a reference to wherever it came from.
-		} else
-		if(at.soul){ // a has (property) chain will have a different context sometimes if it is linked (to a soul chain). Anything that is not a soul or has chain, will always have different contexts.
-			tmp.$ = cat.$;
-			tmp.$$ = tmp.$$ || at.$;
-		}
-		msg = tmp; // use the message with the new context instead;
-	}
-	unlink(msg, cat);
-
-	if(((cat.soul/* && (cat.ask||'')['']*/) || msg.$$) && state >= (cur = state_is(root.graph[soul], key))){ // The root has an in-memory cache of the graph, but if our peer has asked for the data then we want a per deduplicated chain copy of the data that might have local edits on it.
-		(tmp = root.$.get(soul)._).put = state_ify(tmp.put, key, state, change, soul);
-	}
-	if(!at.soul /*&& (at.ask||'')['']*/ && state >= (u === cur ? state_is(root.graph[soul], key) : cur) && (sat = (root.$.get(soul)._.next||no)[key])){ // Same as above here, but for other types of chains. // TODO: Improve perf by preventing echoes recaching.
-		sat.put = change; // update cache
-		if('string' == typeof (tmp = valid(change))){
-			sat.put = root.$.get(tmp)._.put || change; // share same cache as what we're linked to.
-		}
-	}
-
-	this.to && this.to.next(msg); // 1st API job is to call all chain listeners.
-	// TODO: Make input more reusable by only doing these (some?) calls if we are a chain we recognize? This means each input listener would be responsible for when listeners need to be called, which makes sense, as they might want to filter.
-	cat.any && setTimeout.each(Object.keys(cat.any), function(any){ (any = cat.any[any]) && any(msg) },0,99); // 1st API job is to call all chain listeners. // TODO: .keys( is slow // BUG: Some re-in logic may depend on this being sync.
-	cat.echo && setTimeout.each(Object.keys(cat.echo), function(lat){ (lat = cat.echo[lat]) && lat.on('in', msg) },0,99); // & linked at chains // TODO: .keys( is slow // BUG: Some re-in logic may depend on this being sync.
-
-	if(((msg.$$||'')._||at).soul){ // comments are linear, but this line of code is non-linear, so if I were to comment what it does, you'd have to read 42 other comments first... but you can't read any of those comments until you first read this comment. What!? // shouldn't this match link's check?
-		// is there cases where it is a $$ that we do NOT want to do the following? 
-		if((sat = cat.next) && (sat = sat[key])){ // TODO: possible trick? Maybe have `ionmap` code set a sat? // TODO: Maybe we should do `cat.ask` instead? I guess does not matter.
-			tmp = Object.assign(Object.create(null), msg);
-			tmp.$ = (msg.$$||msg.$).get(tmp.get = key); delete tmp.$$; delete tmp.$$$;
-			sat.on('in', tmp);
-		}
-	}
-
-	link(msg, cat);
-}; Gun.on.in = input;
-
-function link(msg, cat){ cat = cat || this.as || msg.$._;
-	if(msg.$$ && this !== Gun.on){ return } // $$ means we came from a link, so we are at the wrong level, thus ignore it unless overruled manually by being called directly.
-	if(!msg.put || cat.soul){ return } // But you cannot overrule being linked to nothing, or trying to link a soul chain - that must never happen.
-	var put = msg.put||'', link = put['=']||put[':'], tmp;
-	var root = cat.root, tat = root.$.get(put['#']).get(put['.'])._;
-	if('string' != typeof (link = valid(link))){
-		if(this === Gun.on){ (tat.echo || (tat.echo = {}))[cat.id] = cat } // allow some chain to explicitly force linking to simple data.
-		return; // by default do not link to data that is not a link.
-	}
-	if((tat.echo || (tat.echo = {}))[cat.id] // we've already linked ourselves so we do not need to do it again. Except... (annoying implementation details)
-		&& !(root.pass||'')[cat.id]){ return } // if a new event listener was added, we need to make a pass through for it. The pass will be on the chain, not always the chain passed down. 
-	if(tmp = root.pass){ if(tmp[link+cat.id]){ return } tmp[link+cat.id] = 1 } // But the above edge case may "pass through" on a circular graph causing infinite passes, so we hackily add a temporary check for that.
-
-	(tat.echo||(tat.echo={}))[cat.id] = cat; // set ourself up for the echo! // TODO: BUG? Echo to self no longer causes problems? Confirm.
-
-	if(cat.has){ cat.link = link }
-	var sat = root.$.get(tat.link = link)._; // grab what we're linking to.
-	(sat.echo || (sat.echo = {}))[tat.id] = tat; // link it.
-	var tmp = cat.ask||''; // ask the chain for what needs to be loaded next!
-	if(tmp[''] || cat.lex){ // we might need to load the whole thing // TODO: cat.lex probably has edge case bugs to it, need more test coverage.
-		sat.on('out', {get: {'#': link}});
-	}
-	setTimeout.each(Object.keys(tmp), function(get, sat){ // if sub chains are asking for data. // TODO: .keys( is slow // BUG? ?Some re-in logic may depend on this being sync?
-		if(!get || !(sat = tmp[get])){ return }
-		sat.on('out', {get: {'#': link, '.': get}}); // go get it.
-	},0,99);
-}; Gun.on.link = link;
-
-function unlink(msg, cat){ // ugh, so much code for seemingly edge case behavior.
-	var put = msg.put||'', change = (u !== put['='])? put['='] : put[':'], root = cat.root, link, tmp;
-	if(u === change){ // 1st edge case: If we have a brand new database, no data will be found.
-		// TODO: BUG! because emptying cache could be async from below, make sure we are not emptying a newer cache. So maybe pass an Async ID to check against?
-		// TODO: BUG! What if this is a map? // Warning! Clearing things out needs to be robust against sync/async ops, or else you'll see `map val get put` test catastrophically fail because map attempts to link when parent graph is streamed before child value gets set. Need to differentiate between lack acks and force clearing.
-		if(cat.soul && u !== cat.put){ return } // data may not be found on a soul, but if a soul already has data, then nothing can clear the soul as a whole.
-		//if(!cat.has){ return }
-		tmp = (msg.$$||msg.$||'')._||'';
-		if(msg['@'] && (u !== tmp.put || u !== cat.put)){ return } // a "not found" from other peers should not clear out data if we have already found it.
-		//if(cat.has && u === cat.put && !(root.pass||'')[cat.id]){ return } // if we are already unlinked, do not call again, unless edge case. // TODO: BUG! This line should be deleted for "unlink deeply nested".
-		if(link = cat.link || msg.linked){
-			delete (root.$.get(link)._.echo||'')[cat.id];
-		}
-		if(cat.has){ // TODO: Empty out links, maps, echos, acks/asks, etc.?
-			cat.link = null;
-		}
-		cat.put = u; // empty out the cache if, for example, alice's car's color no longer exists (relative to alice) if alice no longer has a car.
-		// TODO: BUG! For maps, proxy this so the individual sub is triggered, not all subs.
-		setTimeout.each(Object.keys(cat.next||''), function(get, sat){ // empty out all sub chains. // TODO: .keys( is slow // BUG? ?Some re-in logic may depend on this being sync? // TODO: BUG? This will trigger deeper put first, does put logic depend on nested order? // TODO: BUG! For map, this needs to be the isolated child, not all of them.
-			if(!(sat = cat.next[get])){ return }
-			//if(cat.has && u === sat.put && !(root.pass||'')[sat.id]){ return } // if we are already unlinked, do not call again, unless edge case. // TODO: BUG! This line should be deleted for "unlink deeply nested".
-			if(link){ delete (root.$.get(link).get(get)._.echo||'')[sat.id] }
-			sat.on('in', msg['@'] ? {get: get, put: u, $: sat.$, '@': msg['@']} : {get: get, put: u, $: sat.$}); // TODO: BUG? Add recursive seen check?
-		},0,99);
+	// Stop messages that loop back to a chain they have visited.
+	if ((msg.seen || '')[context.id]) {
 		return;
 	}
-	if(cat.soul){ return } // a soul cannot unlink itself.
-	if(msg.$$){ return } // a linked chain does not do the unlinking, the sub chain does. // TODO: BUG? Will this cancel maps?
-	link = valid(change); // need to unlink anytime we are not the same link, though only do this once per unlink (and not on init).
-	tmp = msg.$._||'';
-	if(link === tmp.link || (cat.has && !tmp.link)){
-		if((root.pass||'')[cat.id] && 'string' !== typeof link){
+	(msg.seen || (msg.seen = function () {}))[context.id] = context;
 
+	if (context !== dataContext) {
+		// The message comes from another chain: pass on a copy with this chain as its context.
+		// (Soul chains never have a different context.)
+		update = Object.assign(Object.create(null), msg);
+		update.get = context.get || update.get;
+		if (!context.soul && !context.has) {
+			// Unknown (non-core) chain type: keep a reference to where the message came from.
+			update.$$$ = update.$$$ || context.$;
+		} else if (dataContext.soul) {
+			// A key chain that is linked to a soul chain: `$` is this chain, `$$` the linked one.
+			update.$ = context.$;
+			update.$$ = update.$$ || dataContext.$;
+		}
+		msg = update;
+	}
+	unlink(msg, context);
+
+	if ((context.soul || msg.$$) && state >= (currentState = getState(root.graph[soul], key))) {
+		// Cache for this peer's own chains. It may hold local edits that the root graph does not have.
+		update = root.$.get(soul)._;
+		update.put = setState(update.put, key, state, change, soul);
+	}
+	if (
+		!dataContext.soul &&
+		state >= (currentState === undefined ? getState(root.graph[soul], key) : currentState) &&
+		(childContext = (root.$.get(soul)._.next || EMPTY)[key])
+	) {
+		// The same for the key chain of this field. TODO: PERF: avoid re-caching on echoes.
+		childContext.put = change;
+		update = isValid(change);
+		if (typeof update === 'string') {
+			childContext.put = root.$.get(update)._.put || change; // share the cache of the node it links to
+		}
+	}
+
+	// Call listeners in order: this event, the chain's read callbacks, then linked chains.
+	if (this.to) {
+		this.to.next(msg);
+	}
+	// TODO: Only do this for chain types we recognize? Other listeners could then filter for themselves.
+	// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
+	if (context.any) {
+		setTimeout.each(
+			Object.keys(context.any),
+			(listener) => {
+				listener = context.any[listener];
+				if (listener) {
+					listener(msg);
+				}
+			},
+			0,
+			99
+		);
+	}
+	// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
+	if (context.echo) {
+		setTimeout.each(
+			Object.keys(context.echo),
+			(linkedContext) => {
+				linkedContext = context.echo[linkedContext];
+				if (linkedContext) {
+					linkedContext.on('in', msg);
+				}
+			},
+			0,
+			99
+		);
+	}
+
+	if (((msg.$$ || '')._ || dataContext).soul) {
+		// Data of a node: also pass it to the child chain of the changed key.
+		// TODO: Should this match the check in link()? Are there cases with `$$` that should be skipped?
+		childContext = context.next;
+		if (childContext && (childContext = childContext[key])) {
+			// TODO: use context.ask instead?
+			update = Object.assign(Object.create(null), msg);
+			update.$ = (msg.$$ || msg.$).get((update.get = key));
+			delete update.$$;
+			delete update.$$$;
+			childContext.on('in', update);
+		}
+	}
+
+	link(msg, context);
+}
+Gun.on.in = input;
+
+// If the incoming value is a link {'#': soul}, subscribe this chain to the linked soul's
+// chain (via 'echo') so updates on that node flow here, then request whatever child
+// chains asked for (whole node or specific keys).
+function link(msg, context) {
+	context = context || this.as || msg.$._;
+	// `$$` means we came from a link and are at the wrong level, unless called directly by map().
+	if (msg.$$ && this !== Gun.on) {
+		return;
+	}
+	// Never link to nothing, and never link a soul chain.
+	if (!msg.put || context.soul) {
+		return;
+	}
+	const put = msg.put || '';
+	let linkedSoul = put['='] || put[':'];
+	const root = context.root;
+	const linkingContext = root.$.get(put['#']).get(put['.'])._;
+	linkedSoul = isValid(linkedSoul);
+	if (typeof linkedSoul !== 'string') {
+		// map() links to simple data on purpose.
+		if (this === Gun.on) {
+			(linkingContext.echo || (linkingContext.echo = {}))[context.id] = context;
+		}
+		return; // otherwise only links can be linked
+	}
+	if (
+		(linkingContext.echo || (linkingContext.echo = {}))[context.id] && // already linked
+		!(root.pass || '')[context.id]
+	) {
+		return;
+	} // ...unless a new listener was added, which needs one pass through the existing links.
+	// A circular graph would make that pass endless, so allow each link only once per pass.
+	let passes = root.pass;
+	if (passes) {
+		if (passes[linkedSoul + context.id]) {
+			return;
+		}
+		passes[linkedSoul + context.id] = 1;
+	}
+
+	// TODO: BUG? Confirm that echoing to itself no longer causes problems.
+	(linkingContext.echo || (linkingContext.echo = {}))[context.id] = context;
+
+	if (context.has) {
+		context.link = linkedSoul;
+	}
+	const linkedContext = root.$.get((linkingContext.link = linkedSoul))._;
+	(linkedContext.echo || (linkedContext.echo = {}))[linkingContext.id] = linkingContext;
+	passes = context.ask || ''; // which data the child chains are waiting for
+	if (passes[''] || context.lex) {
+		// They need the whole node. TODO: LEX probably has edge case bugs here; needs more tests.
+		linkedContext.on('out', { get: { '#': linkedSoul } });
+	}
+	setTimeout.each(
+		Object.keys(passes),
+		(key, childContext) => {
+			// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
+			if (!key || !(childContext = passes[key])) {
+				return;
+			}
+			childContext.on('out', { get: { '#': linkedSoul, '.': key } });
+		},
+		0,
+		99
+	);
+}
+Gun.on.link = link;
+
+// When a value becomes undefined (not found) or changes to a different link, clear this
+// chain's cache and echo subscription and tell child chains their data is gone (put: undefined).
+function unlink(msg, context) {
+	let linkedSoul;
+	const put = msg.put || '';
+	const change = put['='] !== undefined ? put['='] : put[':'];
+	const root = context.root;
+	let source;
+	if (change === undefined) {
+		// Not found, for example in a brand new database.
+		// TODO: BUG! Clearing could happen late and empty a newer cache. Pass an id to check against?
+		// TODO: BUG! What if this is a map? Clearing must be robust against synchronous and asynchronous
+		// replies: map links while the parent is streamed, before the child value is set (see the
+		// `map val get put` test). "No reply" and "force clear" need to be told apart.
+		// A field may be missing, but nothing can clear a soul that has data.
+		if (context.soul && context.put !== undefined) {
+			return;
+		}
+		source = (msg.$$ || msg.$ || '')._ || '';
+		// Another peer's "not found" must not clear data that we have.
+		if (msg['@'] && (source.put !== undefined || context.put !== undefined)) {
+			return;
+		}
+		linkedSoul = context.link || msg.linked;
+		if (linkedSoul) {
+			delete (root.$.get(linkedSoul)._.echo || '')[context.id];
+		}
+		if (context.has) {
+			// TODO: Also empty links, maps, echoes, acks and asks?
+			context.link = null;
+		}
+		// For example: Alice no longer has a car, so the color of Alice's car is gone too.
+		context.put = undefined;
+		// TODO: BUG! For maps, only the child concerned should be triggered, not all of them.
+		setTimeout.each(
+			Object.keys(context.next || ''),
+			(key, childContext) => {
+				// Empty the child chains. TODO: PERF: Object.keys is slow.
+				// TODO: BUG? This triggers deeper chains first; does put depend on that order?
+				childContext = context.next[key];
+				if (!childContext) {
+					return;
+				}
+				if (linkedSoul) {
+					delete (root.$.get(linkedSoul).get(key)._.echo || '')[childContext.id];
+				}
+				// TODO: BUG? Add a check against endless recursion?
+				childContext.on(
+					'in',
+					msg['@']
+						? { get: key, put: undefined, $: childContext.$, '@': msg['@'] }
+						: { get: key, put: undefined, $: childContext.$ }
+				);
+			},
+			0,
+			99
+		);
+		return;
+	}
+	// A soul cannot unlink itself.
+	if (context.soul) {
+		return;
+	}
+	// The child chain unlinks, not the linked chain. TODO: BUG? Does this cancel maps?
+	if (msg.$$) {
+		return;
+	}
+	// Unlink whenever the link changed, but only once, and not when it is first set.
+	linkedSoul = isValid(change);
+	source = msg.$._ || '';
+	if (linkedSoul === source.link || (context.has && !source.link)) {
+		if ((root.pass || '')[context.id] && typeof linkedSoul !== 'string') {
 		} else {
 			return;
 		}
 	}
-	delete (tmp.echo||'')[cat.id];
-	unlink({get: cat.get, put: u, $: msg.$, linked: msg.linked = msg.linked || tmp.link}, cat); // unlink our sub chains.
-}; Gun.on.unlink = unlink;
+	delete (source.echo || '')[context.id];
+	unlink(
+		{ get: context.get, put: undefined, $: msg.$, linked: (msg.linked = msg.linked || source.link) },
+		context
+	);
+}
+Gun.on.unlink = unlink;
 
-function ack(msg, ev){
-	//if(!msg['%'] && (this||'').off){ this.off() } // do NOT memory leak, turn off listeners! Now handled by .ask itself
-	// manhattan:
-	var as = this.as, at = as.$._, root = at.root, get = as.get||'', tmp = (msg.put||'')[get['#']]||'';
-	if(!msg.put || ('string' == typeof get['.'] && u === tmp[get['.']])){
-		if(u !== at.put){ return }
-		if(!at.soul && !at.has){ return } // TODO: BUG? For now, only core-chains will handle not-founds, because bugs creep in if non-core chains are used as $ but we can revisit this later for more powerful extensions.
-		at.ack = (at.ack || 0) + 1;
-		at.on('in', {
-			get: at.get,
-			put: at.put = u,
-			$: at.$,
+// Reply handler for a GET sent from output(). A not-found is sent down the chain as
+// 'in' with put: undefined (only for soul/key chains with no cached data). Data is marked
+// 'miss' and merged through Gun.on.put (HAM).
+function ack(msg, event) {
+	const request = this.as;
+	const context = request.$._;
+	const query = request.get || '';
+	const node = (msg.put || '')[query['#']] || '';
+	if (!msg.put || (typeof query['.'] === 'string' && node[query['.']] === undefined)) {
+		if (context.put !== undefined) {
+			return;
+		}
+		// TODO: Only core chains handle "not found" for now, because other chain types caused bugs.
+		if (!context.soul && !context.has) {
+			return;
+		}
+		context.ack = (context.ack || 0) + 1;
+		context.on('in', {
+			get: context.get,
+			put: (context.put = undefined),
+			$: context.$,
 			'@': msg['@']
 		});
-		/*(tmp = at.Q) && setTimeout.each(Object.keys(tmp), function(id){ // TODO: Temporary testing, not integrated or being used, probably delete.
-			Object.keys(msg).forEach(function(k){ tmp[k] = msg[k] }, tmp = {}); tmp['@'] = id; // copy message
-			root.on('in', tmp);
-		}); delete at.Q;*/
 		return;
 	}
-	(msg._||{}).miss = 1;
+	(msg._ || {}).miss = 1;
 	Gun.on.put(msg);
-	return; // eom
 }
 
-var no = Object.create(null), u, text_rand = String.random, valid = Gun.valid, obj_has = Object.has, state = Gun.state, state_is = state.is, state_ify = state.ify;
+EMPTY = Object.create(null);
+randomText = String.random;
+isValid = Gun.valid;
+objectHas = Object.has;
+const State = Gun.state;
+getState = State.is;
+setState = State.ify;
 	
 }());

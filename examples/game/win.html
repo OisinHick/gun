@@ -66,7 +66,9 @@
 		<!-- just like in real life, looking pretty attracts attention, so show off and look glamorous! -->
 		<img class="unit blink" src="" style="min-width: 10em; width: 80%;">
 	</div>
-	<script>location.hash = ''</script>
+	<script>
+		location.hash = '';
+	</script>
 	<script src="https://cdn.jsdelivr.net/npm/gun/lib/fun.js"></script>
 </div>
 
@@ -207,32 +209,34 @@
 		</div>
 	</div>
 	<script>
-	;(function(){
-		var go, life = $('#hudlife').data();
-		$(window).on('hashchange', function(){
-			if(location.hash != '#swim'){ return }
-			$('#hudlife').text($('#hudlife').data().is = 100);
-			$('#hud .life').removeClass('down');
-			go = setInterval(function(){
-				if(0 >= life.is){
-					location.hash = 'die';
-					clearInterval(go);
-					go = false;
+		(function () {
+			let timer;
+			const life = $('#hudlife').data();
+			$(window).on('hashchange', () => {
+				if (location.hash != '#swim') {
 					return;
 				}
-				$('#hudlife').text(life.is -= 1);
-			}, 100);
-		})
-		$('#swim a').on('click', function(){
-			$('#hudlife').text((life.is += 5) < 100? life.is : 100);
-			if(100 <= life.is){
-				location.hash = 'won';
-				clearInterval(go);
-				go = false;
-				return;
-			}
-		});
-	}());
+				$('#hudlife').text(($('#hudlife').data().is = 100));
+				$('#hud .life').removeClass('down');
+				timer = setInterval(() => {
+					if (life.is <= 0) {
+						location.hash = 'die';
+						clearInterval(timer);
+						timer = false;
+						return;
+					}
+					$('#hudlife').text((life.is -= 1));
+				}, 100);
+			});
+			$('#swim a').on('click', () => {
+				$('#hudlife').text((life.is += 5) < 100 ? life.is : 100);
+				if (life.is >= 100) {
+					location.hash = 'won';
+					clearInterval(timer);
+					timer = false;
+				}
+			});
+		})();
 	</script>
 </div>
 
@@ -246,60 +250,54 @@
 	</div>
 	<script src="https://cdn.jsdelivr.net/gh/amark/gun/lib/meta.js"></script>
 	<script>
-		meta.edit({name: "Add", combo: ['A']});
+		meta.edit({ name: 'Add', combo: ['A'] });
 		meta.edit({
-			name: "Timer",
-			combo: ['A','T'],
-			on: function(){
-				console.log("up");
+			name: 'Timer',
+			combo: ['A', 'T'],
+			on: function () {
+				console.log('up');
 				this.to = this.to || setInterval(this.on, 100);
-				$("html, body").stop().animate({ scrollTop: $(window).scrollTop()-100 }, 100);
-				p.css({top: --p.y +'%'});
+				$('html, body')
+					.stop()
+					.animate({ scrollTop: $(window).scrollTop() - 100 }, 100);
+				p.css({ top: --p.y + '%' });
 			},
-			use: function(){},
-			up: function(){ clearTimeout(this.to); this.to = 0 }
+			use: function () {},
+			up: function () {
+				clearTimeout(this.to);
+				this.to = 0;
+			}
 		});
 		meta.edit({
-			name: "Delete",
-			combo: ['A','D'],
-			on: function(){
+			name: 'Delete',
+			combo: ['A', 'D'],
+			on: function () {
 				$(meta.tap.on).remove();
 			},
-			use: function(){},
-			up: function(){}
+			use: function () {},
+			up: function () {}
 		});
 		meta.edit({
-			name: "Button",
-			combo: ['A','B'],
-			on: function(){
-				$(meta.tap.on).append("<a class='unit yak'><button>Button</button></a>")
+			name: 'Button',
+			combo: ['A', 'B'],
+			on: function () {
+				$(meta.tap.on).append("<a class='unit yak'><button>Button</button></a>");
 			},
-			use: function(){},
-			up: function(){}
+			use: function () {},
+			up: function () {}
 		});
 		meta.edit({
-			name: "Edit",
+			name: 'Edit',
 			combo: ['E'],
-			on: function(){
-				$('body').attr('contenteditable', 'true' == $('body').attr('contenteditable')? false : true);
+			on: function () {
+				$('body').attr('contenteditable', $('body').attr('contenteditable') != 'true');
 			},
-			use: function(){},
-			up: function(){ }
+			use: function () {},
+			up: function () {}
 		});
 	</script>
 	<script>
-		window.requestAnimationFrame(function frame(){
-			return;
-			window.requestAnimationFrame(frame);
-			if(location.hash != '#won'){ return }
-			var p = $('#won a').offset();
-			var bx = p.left, by = p.top, mx = meta.tap.x, my = meta.tap.y;
-			bx = mx - bx; by = my - by;
-			var d = Math.sqrt(bx*bx + by*by);
-				console.log(bx, by, mx, my, d);
-			if(d > 250){ return }
-			$('#won a').css({position: 'fixed', left: bx + (Math.random()*100), top: by + (Math.random()*100)});
-		})
+		window.requestAnimationFrame(() => {});
 	</script>
 </div>
 

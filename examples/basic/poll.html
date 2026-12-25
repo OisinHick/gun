@@ -8,12 +8,13 @@
 	<script src="../../../gun/gun.js"></script>
 	<script src="../../../gun/sea.js"></script>
 	<!-- script src="../../../gun/axe.js"></script -->
-	<script> // main init!
-	var app = {
-		view: $, // replace with not jquery!
-		data: GUN('http://localhost:8765/gun'), // peer-to-peer database!
-	};
-	app.user = app.data.user().recall({sessionStorage: true});
+	<script>
+		// main init!
+		var app = {
+			view: $, // replace with not jquery!
+			data: GUN('http://localhost:8765/gun') // peer-to-peer database!
+		};
+		app.user = app.data.user().recall({ sessionStorage: true });
 	</script>
 
 </head>
@@ -32,26 +33,20 @@
 	  <input id="up" type="button" value="sign up" onclick="app.register()" class="act gap sap rim">
 	</form>
 	<script>
-	app.login = function(eve){
-		if(app.error(eve)){ return }
-	  app.data.user().auth(
-	  	app.view('#alias').val(),
-	  	app.view('#pass').val(),
-	  	app.error
-	  );
-	};
+		app.login = function (event) {
+			if (app.error(event)) {
+				return;
+			}
+			app.data.user().auth(app.view('#alias').val(), app.view('#pass').val(), app.error);
+		};
 
-	app.register = function(eve){
-	  app.data.user().create(
-	  	app.view('#alias').val(),
-	  	app.view('#pass').val(),
-	  	app.login
-	  );
-	};
+		app.register = function (event) {
+			app.data.user().create(app.view('#alias').val(), app.view('#pass').val(), app.login);
+		};
 
-	app.data.on('auth', function(eve){
-	  app.view('#sign').hide(); // hide login form upon logging in.
-	});
+		app.data.on('auth', (ack) => {
+			app.view('#sign').hide(); // hide login form upon logging in.
+		});
 	</script>
 </div>
 
@@ -67,24 +62,29 @@
 	}
 	</style>
 	<script>
-	(window.onhashchange = async function(){
-		app.poll = app.data.get(location.hash.slice(1));
-		app.poll.map().on(function(data, id){
-			app.render(id = 'p'+String.hash(id), '.q', '#poll', data).css({order: data.how}).data('as',{$:this});
-			console.log("poll?", id, data);
-		});
-	})();
-	app.render = function(id, model, onto, data){
-		var ui = $(
-			$('#'+id).get(0) ||
-			$('.model').find(model).clone(true).attr('id', id).appendTo(onto)
-		);
-		$.each(data, function(field, val){
-			if($.isPlainObject(val)){ return }
-			ui.find("[name='" + field + "']").val(val).text(val);
-		});
-		return ui;
-	}
+		(window.onhashchange = async function () {
+			app.poll = app.data.get(location.hash.slice(1));
+			app.poll.map().on(function (data, id) {
+				app
+					.render((id = 'p' + String.hash(id)), '.q', '#poll', data)
+					.css({ order: data.how })
+					.data('as', { $: this });
+				console.log('poll?', id, data);
+			});
+		})();
+		app.render = function (id, model, onto, data) {
+			const element = $($('#' + id).get(0) || $('.model').find(model).clone(true).attr('id', id).appendTo(onto));
+			$.each(data, (field, value) => {
+				if ($.isPlainObject(value)) {
+					return;
+				}
+				element
+					.find("[name='" + field + "']")
+					.val(value)
+					.text(value);
+			});
+			return element;
+		};
 	</script>
 	<div class="model">
 		<div class="q">
@@ -108,31 +108,46 @@
 	<button id="add" onclick="app.add()" class="green whitet act">+</button>
 	<span class="hint">add new title, text, question...</span>
 	<script>
-	app.add = async function(){
-		if(app.error(app.user)){ return }
-		var tmp = await (app.poll = app.poll || app.data.get(location.hash.slice(1)));
-		if(!tmp){ app.poll = app.user.get('poll').set({}) }
-		app.poll.set({how: tmp = Object.keys(tmp||'').length || 1, what: "Question " + tmp });
-		if(!location.hash){ location.hash = (await app.poll)._['#'] }
-	}
-</script>
+		app.add = async function () {
+			if (app.error(app.user)) {
+				return;
+			}
+			let questions = await (app.poll = app.poll || app.data.get(location.hash.slice(1)));
+			if (!questions) {
+				app.poll = app.user.get('poll').set({});
+			}
+			app.poll.set({
+				how: (questions = Object.keys(questions || '').length || 1),
+				what: 'Question ' + questions
+			});
+			if (!location.hash) {
+				location.hash = (await app.poll)._['#'];
+			}
+		};
+	</script>
 </div>
 
 <span id="error">
 	<span id="err"></span>
 	<script>
-	app.error = function(eve){
-		app.view('#err').text('').hide();
-		if(!eve){ return }
-		if(eve.preventDefault){
-			eve.preventDefault();
-			return;
-		}
-		if(eve._ && !eve.is){ eve = {err: "Not signed in!"} }
-		if(!eve.err){ return }
-		app.view('#err').text(eve.err).show();
-		return true;
-	}
+		app.error = function (result) {
+			app.view('#err').text('').hide();
+			if (!result) {
+				return;
+			}
+			if (result.preventDefault) {
+				result.preventDefault();
+				return;
+			}
+			if (result._ && !result.is) {
+				result = { err: 'Not signed in!' };
+			}
+			if (!result.err) {
+				return;
+			}
+			app.view('#err').text(result.err).show();
+			return true;
+		};
 	</script>
 </span>
 

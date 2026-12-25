@@ -1,4 +1,2 @@
-// if(!(typeof navigator == "undefined") && navigator.product == "ReactNative"){
-//     require("./lib/mobile.js");
-// }
+// Entry point for bundlers that target browsers: only gun.js, without the Node server parts.
 module.exports = require('./gun.js');

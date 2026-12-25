@@ -1,18 +1,38 @@
 ;(function(){
 
+let logger;
+let eachKey;
+let setState;
+let getState;
+let EMPTY;
+let runInTurn;
+let isValid;
+let hasOwn;
+let randomText;
+let objectHas;
 
-function Gun(o){
-	if(o instanceof Gun){ return (this._ = {$: this}).$ }
-	if(!(this instanceof Gun)){ return new Gun(o) }
-	return Gun.create(this._ = {$: this, opt: o});
+// new Gun(options), Gun(options), or Gun(gunInstance) for an empty chain object.
+function Gun(options) {
+	if (options instanceof Gun) {
+		return (this._ = { $: this }).$;
+	}
+	if (!(this instanceof Gun)) {
+		return new Gun(options);
+	}
+	return Gun.create((this._ = { $: this, opt: options }));
 }
 
-Gun.is = function($){ return ($ instanceof Gun) || ($ && $._ && ($ === $._.$)) || false }
+// Is this a gun chain?
+Gun.is = function (candidate) {
+	return candidate instanceof Gun || (candidate && candidate._ && candidate === candidate._.$) || false;
+};
 
-Gun.version = 0.2020;
+Gun.version = 0.202;
 
+// Methods added to Gun.chain are available on every chain; this is the plugin API.
 Gun.chain = Gun.prototype;
-Gun.chain.toJSON = function(){};
+// Chains are circular, so JSON.stringify must skip them.
+Gun.chain.toJSON = function () {};
 
 require('./shim');
 Gun.valid = require('./valid');
@@ -21,332 +41,760 @@ Gun.on = require('./onto');
 Gun.dup = require('./dup');
 Gun.ask = require('./ask');
 
-;(function(){
-	Gun.create = function(at){
-		at.root = at.root || at;
-		at.graph = at.graph || Object.create(null);
-		at.next = at.next || Object.create(null);
-		at.on = at.on || Gun.on;
-		at.ask = at.ask || Gun.ask();
-		at.dup = at.dup || Gun.dup();
-		var gun = at.$.opt(at.opt);
-		if(!at.once){
-			at.on('in', universe, at);
-			at.on('out', universe, at);
-			at.on('put', map, at);
-			Gun.on('create', at);
-			at.on('create', at);
+(function () {
+	let warnIfFlooded;
+	let stringify;
+	let MAX_TIMEOUT;
+	let State;
+	let recordsMerged;
+	let excerpt;
+	let INVALID_GRAPH;
+	let countStartedAt;
+	// Initialize a root context: graph (in-memory nodes by soul), next (child soul chains),
+	// event emitter, ask and dup. Applies options via .opt(), then wires the root 'in'/'out'
+	// events to universe() and 'put' to map(), and fires the global and local 'create' hooks.
+	Gun.create = function (rootContext) {
+		rootContext.root = rootContext.root || rootContext;
+		rootContext.graph = rootContext.graph || Object.create(null);
+		rootContext.next = rootContext.next || Object.create(null);
+		rootContext.on = rootContext.on || Gun.on;
+		rootContext.ask = rootContext.ask || Gun.ask();
+		rootContext.dup = rootContext.dup || Gun.dup();
+		const gun = rootContext.$.opt(rootContext.opt);
+		if (!rootContext.once) {
+			rootContext.on('in', universe, rootContext);
+			rootContext.on('out', universe, rootContext);
+			rootContext.on('put', map, rootContext);
+			Gun.on('create', rootContext);
+			rootContext.on('create', rootContext);
 		}
-		at.once = 1;
+		rootContext.once = 1;
 		return gun;
-	}
-	function universe(msg){
-		// TODO: BUG! msg.out = null being set!
-		//if(!F){ var eve = this; setTimeout(function(){ universe.call(eve, msg,1) },Math.random() * 100);return; } // ADD F TO PARAMS!
-		if(!msg){ return }
-		if(msg.out === universe){ this.to.next(msg); return }
-		var eve = this, as = eve.as, at = as.at || as, gun = at.$, dup = at.dup, tmp, DBG = msg.DBG;
-		if('string' != typeof (tmp = msg['#']) || !tmp || !obj_has(msg, '#')){ tmp = msg['#'] = text_rand(9) }
-		if(dup.check(tmp)){ return } dup.track(tmp);
-		tmp = msg._; msg._ = ('function' == typeof tmp)? tmp : function(){};
-		(msg.$ && (msg.$ === (msg.$._||'').$)) || (msg.$ = gun);
-		var graph = (tmp = msg.put) && has.call(msg, 'put') && tmp;
-		if(!graph && msg['@'] && has.call(msg, '@')){ ack(msg) }
-		if(!((tmp = msg['@']) && has.call(msg, '@') && at.ask(tmp, msg))){ // is this machine listening for an ack?
-			DBG && (DBG.u = +new Date);
-			if(graph){ put(msg); return } else
-			if(msg.get && has.call(msg, 'get')){ Gun.on.get(msg, gun) }
+	};
+	// Root handler for every 'in' and 'out' message. Gives the message an id and drops
+	// duplicates (dup). Acks ('@') go to the waiting ask() callback. Puts go to put() (HAM
+	// merge, which relays when done); gets go to Gun.on.get. Other messages pass to the next
+	// listener and are then relayed on 'out' (to the mesh), tagged msg.out = universe so
+	// the root does not process them twice.
+	function universe(msg) {
+		// TODO: BUG! msg.out is sometimes set to null.
+		if (!msg) {
+			return;
 		}
-		DBG && (DBG.uc = +new Date);
-		eve.to.next(msg);
-		DBG && (DBG.ua = +new Date);
-		if(msg.nts || msg.NTS){ return } // TODO: This shouldn't be in core, but fast way to prevent NTS spread. Delete this line after all peers have upgraded to newer versions.
-		msg.out = universe; at.on('out', msg);
-		DBG && (DBG.ue = +new Date);
+		if (msg.out === universe) {
+			this.to.next(msg);
+			return;
+		}
+		const listener = this;
+		const listenerContext = listener.as;
+		const rootContext = listenerContext.at || listenerContext;
+		const gun = rootContext.$;
+		const dup = rootContext.dup;
+		let field;
+		const debug = msg.DBG;
+		field = msg['#'];
+		if (typeof field !== 'string' || !field || !objectHas(msg, '#')) {
+			field = msg['#'] = randomText(9);
+		}
+		if (dup.check(field)) {
+			return;
+		}
+		dup.track(field);
+		field = msg._;
+		msg._ = typeof field === 'function' ? field : function () {};
+		if (!(msg.$ && msg.$ === (msg.$._ || '').$)) {
+			msg.$ = gun;
+		}
+		field = msg.put;
+		const incomingGraph = field && hasOwn.call(msg, 'put') && field;
+		if (!incomingGraph && msg['@'] && hasOwn.call(msg, '@')) {
+			ack(msg);
+		}
+		field = msg['@'];
+		if (!(field && hasOwn.call(msg, '@') && rootContext.ask(field, msg))) {
+			// Not a reply that this machine was waiting for.
+			if (debug) {
+				debug.u = Date.now();
+			}
+			if (incomingGraph) {
+				put(msg);
+				return;
+			} else if (msg.get && hasOwn.call(msg, 'get')) {
+				Gun.on.get(msg, gun);
+			}
+		}
+		if (debug) {
+			debug.uc = Date.now();
+		}
+		listener.to.next(msg);
+		if (debug) {
+			debug.ua = Date.now();
+		}
+		// TODO: Not a core concern, but a quick way to stop old NTS messages from spreading.
+		// Delete this once all peers run newer versions.
+		if (msg.nts || msg.NTS) {
+			return;
+		}
+		msg.out = universe;
+		rootContext.on('out', msg);
+		if (debug) {
+			debug.ue = Date.now();
+		}
 	}
-	function put(msg){
-		if(!msg){ return }
-		var ctx = msg._||'', root = ctx.root = ((ctx.$ = msg.$||'')._||'').root;
-		if(msg['@'] && ctx.faith && !ctx.via && !ctx.miss && obj_has(msg, '@') && obj_has(ctx, 'faith')){ // TODO: AXE may split/route based on 'put' what should we do here? Detect @ in AXE? I think we don't have to worry, as DAM will route it on @.
+	// Incoming graph write. Validates each node (meta, soul, state map) and each field
+	// (numeric state, valid value), dropping bad parts and reporting an error ack. Valid fields
+	// go to ham() one at a time, 9 per turn. ctx.stun counts outstanding work; fire(ctx)
+	// completes the batch once it reaches 0. Large graphs continue in later turns.
+	function put(msg) {
+		let meta;
+		let firstError;
+		let error;
+		let states;
+		let node;
+		let soul;
+		let keys;
+		let startedIndex;
+		if (!msg) {
+			return;
+		}
+		const ctx = msg._ || '';
+		const root = (ctx.root = ((ctx.$ = msg.$ || '')._ || '').root);
+		if (
+			msg['@'] &&
+			ctx.faith &&
+			!ctx.via &&
+			!ctx.miss &&
+			objectHas(msg, '@') &&
+			objectHas(ctx, 'faith')
+		) {
+			// A trusted local reply was already validated: only relay it. TODO: AXE may route on 'put' instead.
 			msg.out = universe;
 			root.on('out', msg);
 			return;
 		}
-		var put = msg.put;
-		if(!Object.plain(put)){ return }
-		ctx.latch = root.hatch; ctx.match = root.hatch = [];
-		var DBG = ctx.DBG = msg.DBG, S = +new Date; CT = CT || S;
-		if(put['#'] && put['.']){ /*root && root.on('put', msg);*/ return } // TODO: BUG! This needs to call HAM instead.
-		DBG && (DBG.p = S);
+		const graphUpdate = msg.put;
+		if (!Object.plain(graphUpdate)) {
+			return;
+		}
+		ctx.latch = root.hatch;
+		ctx.match = root.hatch = [];
+		const debug = (ctx.DBG = msg.DBG);
+		const startedAt = Date.now();
+		countStartedAt = countStartedAt || startedAt;
+		// TODO: BUG! A single-field update should go through ham() instead.
+		if (graphUpdate['#'] && graphUpdate['.']) {
+			return;
+		}
+		if (debug) {
+			debug.p = startedAt;
+		}
 		ctx['#'] = msg['#'];
 		ctx.msg = msg;
 		ctx.all = 0;
 		ctx.lag = 0;
 		ctx.stun = 1;
-		var nl = Object.keys(put);//.sort(); // TODO: This is unbounded operation, large graphs will be slower. Write our own CPU scheduled sort? Or somehow do it in below? Keys itself is not O(1) either, create ES5 shim over ?weak map? or custom which is constant.
-		console.STAT && console.STAT(S, ((DBG||ctx).pk = +new Date) - S, 'put sort');
-		var ni = 0, nj, kl, soul, node, states, err, bad, tmp;
-		(function pop(o){
-			if(nj != ni){ nj = ni;
-				if(!(soul = nl[ni])){
-					console.STAT && console.STAT(S, ((DBG||ctx).pd = +new Date) - S, 'put');
-					if(bad){
+		// TODO: PERF: Object.keys is unbounded work for very large graphs.
+		const souls = Object.keys(graphUpdate);
+		if (console.STAT) {
+			console.STAT(startedAt, ((debug || ctx).pk = Date.now()) - startedAt, 'put sort');
+		}
+		let soulIndex = 0;
+		(function processNext(fieldsThisTurn) {
+			if (startedIndex != soulIndex) {
+				startedIndex = soulIndex;
+				soul = souls[soulIndex];
+				if (!soul) {
+					if (console.STAT) {
+						console.STAT(startedAt, ((debug || ctx).pd = Date.now()) - startedAt, 'put');
+					}
+					if (firstError) {
 						delete msg['##'];
-						if(!ctx.all){ msg.err = bad; }
-						root.on('in', {'@': ctx['#'], err: bad});
+						if (!ctx.all) {
+							msg.err = firstError;
+						}
+						root.on('in', { '@': ctx['#'], err: firstError });
 					}
 					fire(ctx);
 					return;
 				}
-				if(!(node = put[soul]) || !Object.plain(node)){ err = ERR+cut(soul)+"no node." } else
-				if(!(tmp = node._) || !obj_has(node, '_') || !Object.plain(tmp)){ err = ERR+cut(soul)+"no meta." } else
-				if(soul !== tmp['#'] || !obj_has(tmp, '#')){ err = ERR+cut(soul)+"soul not same." } else
-				if(!(states = tmp['>']) || !obj_has(tmp, '>') || !Object.plain(states)){ err = ERR+cut(soul)+"no state." }
-				kl = Object.keys(node||{}); // TODO: .keys( is slow
+				node = graphUpdate[soul];
+				if (!node || !Object.plain(node)) {
+					error = INVALID_GRAPH + excerpt(soul) + 'no node.';
+				} else if (!(meta = node._) || !objectHas(node, '_') || !Object.plain(meta)) {
+					error = INVALID_GRAPH + excerpt(soul) + 'no meta.';
+				} else if (soul !== meta['#'] || !objectHas(meta, '#')) {
+					error = INVALID_GRAPH + excerpt(soul) + 'soul not same.';
+				} else if (!(states = meta['>']) || !objectHas(meta, '>') || !Object.plain(states)) {
+					error = INVALID_GRAPH + excerpt(soul) + 'no state.';
+				}
+				// TODO: PERF: Object.keys is slow
+				keys = Object.keys(node || {});
 			}
-			if(err){
-				bad = bad || err; err = u;
+			if (error) {
+				firstError = firstError || error;
+				error = undefined;
 				ctx.cut = 1;
-				delete put[soul];
-				++ni; kl = null; pop(o);
+				delete graphUpdate[soul];
+				++soulIndex;
+				keys = null;
+				processNext(fieldsThisTurn);
 				return;
 			}
-			var i = 0, key; o = o || 0;
-			while(o++ < 9 && (key = kl[i++])){
-				if('_' === key){ continue }
-				var val = node[key], state = states[key];
-				if(('number' !== typeof state) || (state - state !== 0) || !has.call(states, key)){ bad = bad || (ERR+cut(key)+"on"+cut(soul)+"no state."); delete node[key]; delete states[key]; continue }
-				if(!valid(val)){ bad = bad || (ERR+cut(key)+"on"+cut(soul)+"bad "+(typeof val)+cut(val)); delete node[key]; delete states[key]; continue }
-				//ctx.all++; //ctx.ack[soul+key] = '';
-				ham(val, key, soul, state, msg);
-				++C; // courtesy count;
+			let keyIndex = 0;
+			let key;
+			fieldsThisTurn = fieldsThisTurn || 0;
+			while (fieldsThisTurn++ < 9 && (key = keys[keyIndex++])) {
+				if (key === '_') {
+					continue;
+				}
+				const value = node[key];
+				const state = states[key];
+				if (typeof state !== 'number' || state - state !== 0 || !hasOwn.call(states, key)) {
+					firstError = firstError || INVALID_GRAPH + excerpt(key) + 'on' + excerpt(soul) + 'no state.';
+					delete node[key];
+					delete states[key];
+					continue;
+				}
+				if (!isValid(value)) {
+					firstError =
+						firstError ||
+						INVALID_GRAPH + excerpt(key) + 'on' + excerpt(soul) + 'bad ' + typeof value + excerpt(value);
+					delete node[key];
+					delete states[key];
+					continue;
+				}
+				ham(value, key, soul, state, msg);
+				++recordsMerged; // only used for the "syncing 1K+ records a second" warning
 			}
-			if(i < kl.length){ kl = kl.slice(i); turn(pop); return }
-			++ni; kl = null; pop(o);
-		}());
-	} Gun.on.put = put;
-	// TODO: MARK!!! clock below, reconnect sync, SEA certify wire merge, User.auth taking multiple times, // msg put, put, say ack, hear loop...
-	// WASIS BUG! local peer not ack. .off other people: .open
-	var gen = 0;
-	function ham(val, key, soul, state, msg){
-		var ctx = msg._||'', root = ctx.root, graph = root.graph, lot, tmp;
-		var vertex = graph[soul] || no, was = state_is(vertex, key, 1), known = (u !== (tmp = vertex[key]) && has.call(vertex, key)) ? tmp : u;
-		
-		var DBG = ctx.DBG; if(tmp = console.STAT){ if(!graph[soul] || !known){ tmp.has = (tmp.has || 0) + 1 } }
+			if (keyIndex < keys.length) {
+				keys = keys.slice(keyIndex);
+				runInTurn(processNext);
+				return;
+			}
+			++soulIndex;
+			keys = null;
+			processNext(fieldsThisTurn);
+		})();
+	}
+	Gun.on.put = put;
+	// Counts graph changes, so that map() can tell whether anything changed since ham() checked.
+	let graphGeneration = 0;
+	// HAM conflict resolution for one field (the CRDT core):
+	//  - state in the future: defer and retry when the clock reaches it (max ~24.8 days).
+	//  - state older than ours: ignore it (and let mesh.fix push our newer value back to that peer).
+	//  - same state: ignore unless the value wins the tie-break (larger JSON.stringify string).
+	// Otherwise emit root 'put' with a single-field update {'#', '.', ':', '>'} for map() and storage.
+	function ham(value, key, soul, state, msg) {
+		const ctx = msg._ || '';
+		const root = ctx.root;
+		const graph = root.graph;
+		const currentNode = graph[soul] || EMPTY;
+		const currentState = getState(currentNode, key, 1);
+		let scratch = currentNode[key];
+		const currentValue = scratch !== undefined && hasOwn.call(currentNode, key) ? scratch : undefined;
 
-		var now = State(), u;
-		if(state > now){
-			ctx.lag++; // TODO: verify SEA before HAM deferral so invalid future writes aren't relayed or timer-queued.
-			setTimeout(function(){ ham(val, key, soul, state, msg) }, (tmp = state - now) > MD? MD : tmp); // Max Defer 32bit. :(
-			console.STAT && console.STAT(((DBG||ctx).Hf = +new Date), tmp, 'future');
+		const debug = ctx.DBG;
+		scratch = console.STAT;
+		if (scratch) {
+			if (!graph[soul] || !currentValue) {
+				scratch.has = (scratch.has || 0) + 1;
+			}
+		}
+
+		const now = State();
+		if (state > now) {
+			// TODO: verify SEA before HAM deferral so invalid future writes aren't relayed or timer-queued.
+			ctx.lag++;
+			// setTimeout only supports 32-bit delays.
+			setTimeout(
+				() => {
+					ham(value, key, soul, state, msg);
+				},
+				(scratch = state - now) > MAX_TIMEOUT ? MAX_TIMEOUT : scratch
+			);
+			if (console.STAT) {
+				console.STAT(((debug || ctx).Hf = Date.now()), scratch, 'future');
+			}
 			return;
 		}
-		if(state < was){ if(ctx.via && msg['@'] && ctx.via.url && root.opt.mesh && root.opt.mesh.fix){ root.opt.mesh.fix(soul, key, was, known, ctx.via, msg['@']) } return }
-		if(state === was && !(ctx.faith && obj_has(ctx, 'faith'))){ // TODO: BUG? Can this be used for cache miss as well? // Yes this was a bug, need to check cache miss for RAD tests, but should we care about the faith check now? Probably not.
-			if(val === known || L(val) <= L(known)){ /*console.log("same");*/ /*same;*/ if(!(ctx.miss && obj_has(ctx, 'miss'))){ return } } // same
+		if (state < currentState) {
+			if (ctx.via && msg['@'] && ctx.via.url && root.opt.mesh && root.opt.mesh.fix) {
+				root.opt.mesh.fix(soul, key, currentState, currentValue, ctx.via, msg['@']);
+			}
+			return;
 		}
-		ctx.stun++; // TODO: 'forget' feature in SEA tied to this, bad approach, but hacked in for now. Any changes here must update there.
-		var aid = msg['#']+ctx.all++, id = {toString: function(){ return aid }, _: ctx}; id.toJSON = id.toString; // this *trick* makes it compatible between old & new versions.
-		root.dup.track(id)['#'] = msg['#']; // fixes new OK acks for RPC like RTC.
-		DBG && (DBG.ph = DBG.ph || +new Date);
-		root.on('put', {'#': id, '@': msg['@'], put: {'#': soul, '.': key, ':': val, '>': state}, ok: msg.ok, _: ctx, g: (state === was)? -1 : gen});
+		if (state === currentState && !(ctx.faith && objectHas(ctx, 'faith'))) {
+			// Same state: only a larger value wins, except for cache misses, which must still be delivered.
+			if (value === currentValue || stringify(value) <= stringify(currentValue)) {
+				if (!(ctx.miss && objectHas(ctx, 'miss'))) {
+					return;
+				}
+			}
+		}
+		// TODO: SEA's 'forget' feature depends on this counter. Change both together.
+		ctx.stun++;
+		// An id object that turns into a string when sent, but still leads back to ctx for local acks.
+		const ackId = msg['#'] + ctx.all++;
+		const id = {
+			toString: function () {
+				return ackId;
+			},
+			_: ctx
+		};
+		id.toJSON = id.toString;
+		root.dup.track(id)['#'] = msg['#']; // so that acks for RPC-style messages (such as WebRTC) find the original message
+		if (debug) {
+			debug.ph = debug.ph || Date.now();
+		}
+		root.on('put', {
+			'#': id,
+			'@': msg['@'],
+			put: { '#': soul, '.': key, ':': value, '>': state },
+			ok: msg.ok,
+			_: ctx,
+			g: state === currentState ? -1 : graphGeneration
+		});
 	}
-	function map(msg){
-		var DBG; if(DBG = (msg._||'').DBG){ DBG.pa = +new Date; DBG.pm = DBG.pm || +new Date}
-      	var eve = this, root = eve.as, graph = root.graph, ctx = msg._, put = msg.put, soul = put['#'], key = put['.'], val = put[':'], state = put['>'], id = msg['#'], tmp;
-      	if(msg.g !== gen && stale(ctx, graph, soul, key, val, state)){ return fire(ctx) }
-      	if((tmp = bag(ctx, soul)) && (tmp[key] !== val || !tmp._ || !tmp._['>'] || tmp._['>'][key] !== state || !has.call(tmp, key))){ state_ify(tmp, key, state, val, soul) } // necessary! or else out messages do not get SEA transforms.
-      	//var bytes = ((graph[soul]||'')[key]||'').length||1;
-		graph[soul] = state_ify(graph[soul], key, state, val, soul);
-		++gen;
-		if(tmp = (root.next||no)[soul]){
-			//tmp.bytes = (tmp.bytes||0) + ((val||'').length||1) - bytes;
-			//if(tmp.bytes > 2**13){ Gun.log.once('byte-limit', "Note: In the future, GUN peers will enforce a ~4KB query limit. Please see https://gun.eco/docs/Page") }
-			tmp.on('in', msg)
+	// Root 'put' listener: applies an accepted field to root.graph. If the graph changed since
+	// ham() checked it (gen counter), re-checks staleness first. Also updates the outgoing message
+	// copy, notifies the soul's chain (root.next[soul]) with 'in', then passes on to storage adapters.
+	function map(msg) {
+		const debug = (msg._ || '').DBG;
+		if (debug) {
+			debug.pa = Date.now();
+			debug.pm = debug.pm || Date.now();
+		}
+		const listener = this;
+		const root = listener.as;
+		const graph = root.graph;
+		const ctx = msg._;
+		const put = msg.put;
+		const soul = put['#'];
+		const key = put['.'];
+		const value = put[':'];
+		const state = put['>'];
+		if (msg.g !== graphGeneration && dropIfStale(ctx, graph, soul, key, value, state)) {
+			return fire(ctx);
+		}
+		// Needed so that outgoing messages contain SEA's transformed values.
+		let target = nodeInMessage(ctx, soul);
+		if (
+			target &&
+			(target[key] !== value ||
+				!target._ ||
+				!target._['>'] ||
+				target._['>'][key] !== state ||
+				!hasOwn.call(target, key))
+		) {
+			setState(target, key, state, value, soul);
+		}
+		graph[soul] = setState(graph[soul], key, state, value, soul);
+		++graphGeneration;
+		target = (root.next || EMPTY)[soul];
+		if (target) {
+			target.on('in', msg);
 		}
 		fire(ctx);
-		eve.to.next(msg);
+		listener.to.next(msg);
 	}
-	function fire(ctx, msg){ var root;
-		if(ctx.stop){ return }
-		if(!ctx.err && 0 < --ctx.stun){ return } // TODO: 'forget' feature in SEA tied to this, bad approach, but hacked in for now. Any changes here must update there.
+	// Called as each unit of put work finishes; acts only when ctx.stun reaches 0 (or on error).
+	// Then runs the batch-end "hatch" callbacks queued by readers and relays the
+	// original put on 'out' to peers, unless it errored or nothing new was accepted.
+	function fire(ctx, msg) {
+		if (ctx.stop) {
+			return;
+		}
+		// TODO: SEA's 'forget' feature depends on this counter. Change both together.
+		if (!ctx.err && --ctx.stun > 0) {
+			return;
+		}
 		ctx.stop = 1;
-		if(!(root = ctx.root)){ return }
-		var tmp = ctx.match; tmp.end = 1;
-		if(tmp === root.hatch){ if(!(tmp = ctx.latch) || tmp.end){ delete root.hatch } else { root.hatch = tmp } }
-		ctx.hatch && ctx.hatch(); // TODO: rename/rework how put & this interact.
-		setTimeout.each(ctx.match, function(cb){cb && cb()}); 
-		if(!(msg = ctx.msg) || ctx.err || msg.err){ return }
-		if((!ctx.all && !ctx.lag) || (ctx.cut && msg.put && Object.empty(msg.put))){ return }
+		const root = ctx.root;
+		if (!root) {
+			return;
+		}
+		const batch = ctx.match;
+		batch.end = 1;
+		if (batch === root.hatch) {
+			const previousBatch = ctx.latch;
+			if (!previousBatch || previousBatch.end) {
+				delete root.hatch;
+			} else {
+				root.hatch = previousBatch;
+			}
+		}
+		if (ctx.hatch) {
+			ctx.hatch();
+		} // TODO: rework how this and put interact.
+		setTimeout.each(ctx.match, (callback) => {
+			if (callback) {
+				callback();
+			}
+		});
+		msg = ctx.msg;
+		if (!msg || ctx.err || msg.err) {
+			return;
+		}
+		if ((!ctx.all && !ctx.lag) || (ctx.cut && msg.put && Object.empty(msg.put))) {
+			return;
+		}
 		msg.out = universe;
 		ctx.root.on('out', msg);
 
-		CF(); // courtesy check;
+		warnIfFlooded();
 	}
-	function ack(msg){ // aggregate ACKs.
-		var tmp, id = ((tmp = msg['@']) && has.call(msg, '@') && tmp) || '', ctx, ok;
-		if(!(ctx = id._)){
-			if('string' != typeof id){ return }
-			var dup = (dup = msg.$) && (dup = dup._) && (dup = dup.root) && (dup = dup.dup);
-			if(!(dup = dup.check(id))){ return }
-			msg['@'] = dup['#'] || msg['@']; // This doesn't do anything anymore, backtrack it to something else?
+	// Collects acks for the per-field ids that ham() created. sendCombinedAck(ctx) sends one
+	// ack ('@' = original put id) once all fields are acked and no work is pending.
+	function ack(msg) {
+		const ackedId = msg['@'];
+		const id = (ackedId && hasOwn.call(msg, '@') && ackedId) || '';
+		const ctx = id._;
+		if (!ctx) {
+			if (typeof id !== 'string') {
+				return;
+			}
+			let tracked = msg.$;
+			tracked = tracked && (tracked = tracked._) && (tracked = tracked.root) && (tracked = tracked.dup);
+			tracked = tracked.check(id);
+			if (!tracked) {
+				return;
+			}
+			// TODO: This no longer has any effect here. Remove?
+			msg['@'] = tracked['#'] || msg['@'];
 			return;
 		}
-		ctx.acks = (ctx.acks||0) + 1;
-		if(ctx.err = msg.err){
+		ctx.acks = (ctx.acks || 0) + 1;
+		if ((ctx.err = msg.err)) {
 			msg['@'] = ctx['#'];
-			fire(ctx); // TODO: BUG? How it skips/stops propagation of msg if any 1 item is error, this would assume a whole batch/resync has same malicious intent.
+			// TODO: BUG? One failing field stops the whole batch, as if all of it was malicious.
+			fire(ctx);
 		}
 		ctx.ok = msg.ok || ctx.ok;
-		if(!ctx.stop && !ctx.crack){ ctx.crack = ctx.match && ctx.match.push(function(){back(ctx)}) } // handle synchronous acks. NOTE: If a storage peer ACKs synchronously then the PUT loop has not even counted up how many items need to be processed, so ctx.STOP flags this and adds only 1 callback to the end of the PUT loop.
-		back(ctx);
+		// Storage may ack synchronously, before the put loop has counted its fields. In that case
+		// check again once, at the end of the loop.
+		if (!ctx.stop && !ctx.crack) {
+			ctx.crack =
+				ctx.match &&
+				ctx.match.push(() => {
+					sendCombinedAck(ctx);
+				});
+		}
+		sendCombinedAck(ctx);
 	}
-	function back(ctx){
-		if(!ctx || !ctx.root){ return }
-		if(ctx.stun || ctx.acks !== ctx.all){ return }
-		ctx.root.on('in', {'@': ctx['#'], err: ctx.err, ok: ctx.err? u : ctx.ok || {'':1}});
+	function sendCombinedAck(ctx) {
+		if (!ctx || !ctx.root) {
+			return;
+		}
+		if (ctx.stun || ctx.acks !== ctx.all) {
+			return;
+		}
+		ctx.root.on('in', { '@': ctx['#'], err: ctx.err, ok: ctx.err ? undefined : ctx.ok || { '': 1 } });
 	}
 
-	function bag(ctx, soul){ var tmp;
-		return (tmp = ctx.msg) && has.call(ctx, 'msg') && (tmp = tmp.put) && has.call(tmp, soul) && tmp[soul];
+	// The node with this soul in the message being processed, if any.
+	function nodeInMessage(ctx, soul) {
+		let source = ctx.msg;
+		return (
+			source &&
+			hasOwn.call(ctx, 'msg') &&
+			(source = source.put) &&
+			hasOwn.call(source, soul) &&
+			source[soul]
+		);
 	}
-	function strip(ctx, soul, key){
-		var lot = bag(ctx, soul);
-		if(!lot){ return } delete lot[key];
-		if(lot._ && lot._['>']){ delete lot._['>'][key] }
-		if(Object.keys(lot).length <= 1){ ctx.cut = 1; delete ctx.msg.put[soul] }
+	// Drop a rejected field from the message, so that it is not relayed.
+	function removeField(ctx, soul, key) {
+		const node = nodeInMessage(ctx, soul);
+		if (!node) {
+			return;
+		}
+		delete node[key];
+		if (node._ && node._['>']) {
+			delete node._['>'][key];
+		}
+		if (Object.keys(node).length <= 1) {
+			ctx.cut = 1;
+			delete ctx.msg.put[soul];
+		}
 	}
-	function stale(ctx, graph, soul, key, val, state){
-		var vertex = graph[soul] || no, was = state_is(vertex, key, 1), tmp;
-		var known = (u !== (tmp = vertex[key]) && has.call(vertex, key)) ? tmp : u;
-		if(state < was || (state === was && !(ctx.faith && obj_has(ctx, 'faith')) && (val === known || L(val) <= L(known)) && !(ctx.miss && obj_has(ctx, 'miss')))){
-			strip(ctx, soul, key);
+	// Same rules as ham(). Removes the field from the message and returns true if it lost.
+	function dropIfStale(ctx, graph, soul, key, value, state) {
+		const currentNode = graph[soul] || EMPTY;
+		const currentState = getState(currentNode, key, 1);
+		const storedValue = currentNode[key];
+		const currentValue =
+			storedValue !== undefined && hasOwn.call(currentNode, key) ? storedValue : undefined;
+		if (
+			state < currentState ||
+			(state === currentState &&
+				!(ctx.faith && objectHas(ctx, 'faith')) &&
+				(value === currentValue || stringify(value) <= stringify(currentValue)) &&
+				!(ctx.miss && objectHas(ctx, 'miss')))
+		) {
+			removeField(ctx, soul, key);
 			return true;
 		}
 	}
 
-	var ERR = "Error: Invalid graph!";
-	var cut = function(s){ return " '"+(''+s).slice(0,9)+"...' " }
-	var L = JSON.stringify, MD = 2147483647, State = Gun.state;
-	var C = 0, CT, CF = function(){if(C>999 && (C/-(CT - (CT = +new Date))>1)){Gun.window && console.log("Warning: You're syncing 1K+ records a second, faster than DOM can update - consider limiting query.");CF=function(){C=0}}};
-
-}());
-
-;(function(){
-	Gun.on.get = function(msg, gun){
-		var root = gun._, get = msg.get;
-		if(!Object.plain(get)){ return }
-		var soul = get['#'], has = get['.'];
-		if('string' != typeof soul){ return root.on('get', msg) }
-		var node = root.graph[soul], next = root.next || (root.next = Object.create(null)), at = next[soul];
-
-		// TODO: Azarattum bug, what is in graph is not same as what is in next. Fix!
-
-		// queue concurrent GETs?
-		// TODO: consider tagging original message into dup for DAM.
-		// TODO: ^ above? In chat app, 12 messages resulted in same peer asking for `#user.pub` 12 times. (same with #user GET too, yipes!) // DAM note: This also resulted in 12 replies from 1 peer which all had same ##hash but none of them deduped because each get was different.
-		// TODO: Moving quick hacks fixing these things to axe for now.
-		// TODO: a lot of GET #foo then GET #foo."" happening, why?
-		// TODO: DAM's ## hash check, on same get ACK, producing multiple replies still, maybe JSON vs YSON?
-		// TMP note for now: viMZq1slG was chat LEX query #.
-		/*if(gun !== (tmp = msg.$) && (tmp = (tmp||'')._)){
-			if(tmp.Q){ tmp.Q[msg['#']] = ''; return } // chain does not need to ask for it again.
-			tmp.Q = {};
-		}*/
-		/*if(u === has){
-			if(at.Q){
-				//at.Q[msg['#']] = '';
-				//return;
+	INVALID_GRAPH = 'Error: Invalid graph!';
+	excerpt = function (value) {
+		return " '" + ('' + value).slice(0, 9) + "...' ";
+	};
+	stringify = JSON.stringify;
+	MAX_TIMEOUT = 2147483647;
+	State = Gun.state;
+	recordsMerged = 0;
+	// Warn once when records come in faster than 1000 a second in a browser, then only reset the counter.
+	warnIfFlooded = function () {
+		if (recordsMerged > 999 && recordsMerged / -(countStartedAt - (countStartedAt = Date.now())) > 1) {
+			if (Gun.window) {
+				console.log(
+					"Warning: You're syncing 1K+ records a second, faster than DOM can update - consider limiting query."
+				);
 			}
-			at.Q = {};
-		}*/
-		var ctx = msg._||{}, DBG = ctx.DBG = msg.DBG;
-		DBG && (DBG.g = +new Date);
-		//console.log("GET:", get, node, has, at);
-		//if(!node && !at){ return root.on('get', msg) }
-		//if(has && node){ // replace 2 below lines to continue dev?
-		if(!node){ return root.on('get', msg) }
-		var own;
-		if(has){
-			own = 'string' == typeof has && u !== node[has] && obj_has(node, has);
-			if(!own){
-				if('string' != typeof has || !((at||no).next||no)[has]){ root.on('get', msg); return }
-			}
-			node = state_ify({}, has, own ? state_is(node, has) : u, own ? node[has] : u, soul);
-			// If we have a key in-memory, do we really need to fetch?
-			// Maybe... in case the in-memory key we have is a local write
-			// we still need to trigger a pull/merge from peers.
+			warnIfFlooded = function () {
+				recordsMerged = 0;
+			};
 		}
-		//Gun.window? Gun.obj.copy(node) : node; // HNPERF: If !browser bump Performance? Is this too dangerous to reference root graph? Copy / shallow copy too expensive for big nodes. Gun.obj.to(node); // 1 layer deep copy // Gun.obj.copy(node); // too slow on big nodes
-		node && ack(msg, node, !has || own);
-		root.on('get', msg); // send GET to storage adapters.
-	}
-	function ack(msg, node, ram){
-		var S = +new Date, ctx = msg._||{}, DBG = ctx.DBG = msg.DBG;
-		var to = msg['#'], id = text_rand(9), keys = Object.keys(node||'').sort(), soul = ((node||'')._||'')['#'], kl = keys.length, j = 0, root = msg.$._.root, F = ram || (node === root.graph[soul]);
-		console.STAT && console.STAT(S, ((DBG||ctx).gk = +new Date) - S, 'got keys');
-		// PERF: Consider commenting this out to force disk-only reads for perf testing? // TODO: .keys( is slow
-		node && (function go(){
-			S = +new Date;
-			var i = 0, k, put = {}, tmp;
-			while(i < 9 && (k = keys[i++])){
-				state_ify(put, k, state_is(node, k), node[k], soul);
-			}
-			(tmp = (i < keys.length) ? (keys = keys.slice(i)).length : 0);
-			(i = Object.create(null))[soul] = put; put = i;
-			var faith; if(F){ faith = function(){}; faith.ram = faith.faith = true; } // HNPERF: We're testing performance improvement by skipping going through security again, but this should be audited.
-			console.STAT && console.STAT(S, -(S - (S = +new Date)), 'got copied some');
-			DBG && (DBG.ga = +new Date);
-			root.on('in', {'@': to, '#': id, put: put, '%': (tmp? (id = text_rand(9)) : u), $: root.$, _: faith, DBG: DBG});
-			console.STAT && console.STAT(S, +new Date - S, 'got in');
-			if(!tmp){ return }
-			setTimeout.turn(go);
-		}());
-		if(!node){ root.on('in', {'@': msg['#']}) } // TODO: I don't think I like this, the default lS adapter uses this but "not found" is a sensitive issue, so should probably be handled more carefully/individually.
-	} Gun.on.get.ack = function(msg, node){ return ack(msg, node) };
-}());
+	};
+})();
 
-;(function(){
-	Gun.chain.opt = function(opt){
+(function () {
+	// Answer a GET from the in-memory graph. If the node (or requested field) is in memory,
+	// reply via ack(). In every case also emit root 'get' so storage adapters and peers can
+	// respond, because what is in memory may only be a local, unmerged copy.
+	Gun.on.get = function (msg, gun) {
+		const root = gun._;
+		const query = msg.get;
+		if (!Object.plain(query)) {
+			return;
+		}
+		const soul = query['#'];
+		const key = query['.'];
+		if (typeof soul !== 'string') {
+			return root.on('get', msg);
+		}
+		let node = root.graph[soul];
+		const next = root.next || (root.next = Object.create(null));
+		const soulContext = next[soul];
+
+		// TODO: BUG (reported by Azarattum): the graph and root.next can disagree.
+
+		// TODO: Queue concurrent GETs for the same data? One peer has been seen asking 12 times for the
+		// same soul and getting 12 replies with the same hash, not deduplicated because each GET had
+		// its own id. AXE currently works around some of this.
+		const ctx = msg._ || {};
+		const debug = (ctx.DBG = msg.DBG);
+		if (debug) {
+			debug.g = Date.now();
+		}
+		if (!node) {
+			return root.on('get', msg);
+		}
+		let hasField;
+		if (key) {
+			hasField = typeof key === 'string' && node[key] !== undefined && objectHas(node, key);
+			if (!hasField) {
+				if (typeof key !== 'string' || !((soulContext || EMPTY).next || EMPTY)[key]) {
+					root.on('get', msg);
+					return;
+				}
+			}
+			node = setState(
+				{},
+				key,
+				hasField ? getState(node, key) : undefined,
+				hasField ? node[key] : undefined,
+				soul
+			);
+			// Even with the field in memory a request must go out, because the local copy may be a
+			// local write that still has to be merged with the peers' data.
+		}
+		if (node) {
+			ack(msg, node, !key || hasField);
+		}
+		root.on('get', msg);
+	};
+	// Stream a node back as 'in' replies to a GET, 9 fields per turn. '%' marks that more
+	// chunks follow. Replies from RAM carry a `faith` flag so they can skip re-validation.
+	// Gun.on.get.ack is the public form used by storage adapters (e.g. localStorage below).
+	function ack(msg, node, fromMemory) {
+		let startedAt = Date.now();
+		const ctx = msg._ || {};
+		const debug = (ctx.DBG = msg.DBG);
+		const requestId = msg['#'];
+		let replyId = randomText(9);
+		let keys = Object.keys(node || '').sort();
+		const soul = ((node || '')._ || '')['#'];
+		const root = msg.$._.root;
+		const isTrusted = fromMemory || node === root.graph[soul];
+		if (console.STAT) {
+			console.STAT(startedAt, ((debug || ctx).gk = Date.now()) - startedAt, 'got keys');
+		}
+		// TODO: PERF: Object.keys is slow
+		if (node) {
+			(function sendChunk() {
+				startedAt = Date.now();
+				let chunk = 0;
+				let key;
+				let fields = {};
+				while (chunk < 9 && (key = keys[chunk++])) {
+					setState(fields, key, getState(node, key), node[key], soul);
+				}
+				const keysLeft = chunk < keys.length ? (keys = keys.slice(chunk)).length : 0;
+				chunk = Object.create(null);
+				chunk[soul] = fields;
+				fields = chunk;
+				// PERF: data from RAM skips the security checks. This should be audited.
+				let faith;
+				if (isTrusted) {
+					faith = function () {};
+					faith.ram = faith.faith = true;
+				}
+				if (console.STAT) {
+					console.STAT(startedAt, -(startedAt - (startedAt = Date.now())), 'got copied some');
+				}
+				if (debug) {
+					debug.ga = Date.now();
+				}
+				root.on('in', {
+					'@': requestId,
+					'#': replyId,
+					put: fields,
+					'%': keysLeft ? (replyId = randomText(9)) : undefined,
+					$: root.$,
+					_: faith,
+					DBG: debug
+				});
+				if (console.STAT) {
+					console.STAT(startedAt, Date.now() - startedAt, 'got in');
+				}
+				if (!keysLeft) {
+					return;
+				}
+				setTimeout.turn(sendChunk);
+			})();
+		}
+		// TODO: "Not found" is a sensitive answer; storage adapters should handle it individually.
+		if (!node) {
+			root.on('in', { '@': msg['#'] });
+		}
+	}
+	Gun.on.get.ack = function (msg, node) {
+		return ack(msg, node);
+	};
+})();
+
+(function () {
+	// Merge options into root.opt. A string or array of peer URLs becomes the opt.peers map
+	// keyed by URL. Fires the global Gun.on('opt') hook, where plugins (websocket, server, ...)
+	// attach themselves, and sets a default opt.uuid soul generator.
+	Gun.chain.opt = function (opt) {
 		opt = opt || {};
-		var gun = this, at = gun._, tmp = opt.peers || opt;
-		if(!Object.plain(opt)){ opt = {} }
-		if(!Object.plain(at.opt)){ at.opt = opt }
-		if('string' == typeof tmp){ tmp = [tmp] }
-		if(!Object.plain(at.opt.peers)){ at.opt.peers = Object.create(null) }
-		if(tmp instanceof Array){
-			opt.peers = Object.create(null);
-			tmp.forEach(function(url){ if(!url){ return }
-				var p = {}; p.id = p.url = url;
-				opt.peers[url] = at.opt.peers[url] = at.opt.peers[url] || p;
-				if(at.opt.mesh && at.opt.mesh.fix && at.opt.mesh.fix.up){ at.opt.mesh.fix.up() }
-			})
+		const gun = this;
+		const context = gun._;
+		let peers = opt.peers || opt;
+		if (!Object.plain(opt)) {
+			opt = {};
 		}
-		obj_each(opt, function each(k){ var v = this[k];
-			if((this && this.hasOwnProperty(k)) || 'string' == typeof v || Object.empty(v)){ this[k] = v; return }
-			if(v && v.constructor !== Object && !(v instanceof Array)){ return }
-			obj_each(v, each);
+		if (!Object.plain(context.opt)) {
+			context.opt = opt;
+		}
+		if (typeof peers === 'string') {
+			peers = [peers];
+		}
+		if (!Object.plain(context.opt.peers)) {
+			context.opt.peers = Object.create(null);
+		}
+		if (peers instanceof Array) {
+			opt.peers = Object.create(null);
+			peers.forEach((url) => {
+				if (!url) {
+					return;
+				}
+				const peer = {};
+				peer.id = peer.url = url;
+				opt.peers[url] = context.opt.peers[url] = context.opt.peers[url] || peer;
+				if (context.opt.mesh && context.opt.mesh.fix && context.opt.mesh.fix.up) {
+					context.opt.mesh.fix.up();
+				}
+			});
+		}
+		// Drop non-plain option values (class instances) from nested options.
+		eachKey(opt, function each(key) {
+			const value = this[key];
+			if ((this && this.hasOwnProperty(key)) || typeof value === 'string' || Object.empty(value)) {
+				this[key] = value;
+				return;
+			}
+			if (value && value.constructor !== Object && !(value instanceof Array)) {
+				return;
+			}
+			eachKey(value, each);
 		});
-		at.opt.from = opt;
-		Gun.on('opt', at);
-		at.opt.uuid = at.opt.uuid || function uuid(l){ return Gun.state().toString(36).replace('.','') + String.random(l||12) }
+		context.opt.from = opt;
+		Gun.on('opt', context);
+		context.opt.uuid =
+			context.opt.uuid ||
+			function uuid(length) {
+				return Gun.state().toString(36).replace('.', '') + String.random(length || 12);
+			};
 		return gun;
+	};
+})();
+
+eachKey = function (object, visit) {
+	Object.keys(object).forEach(visit, object);
+};
+hasOwn = Object.prototype.hasOwnProperty;
+objectHas = Object.has;
+randomText = String.random;
+runInTurn = setTimeout.turn;
+isValid = Gun.valid;
+getState = Gun.state.is;
+setState = Gun.state.ify;
+EMPTY = Object.create(null);
+
+// Gun.log(...): console.log unless Gun.log.off is set; returns the message text.
+// Gun.log.once(topic, message): log a message only the first time.
+Gun.log = function () {
+	if (!Gun.log.off) {
+		logger.log.apply(logger, arguments);
 	}
-}());
+	return [].slice.call(arguments).join(' ');
+};
+Gun.log.once = function (topic, message, counts) {
+	counts = Gun.log.once;
+	counts[topic] = counts[topic] || 0;
+	return counts[topic]++ || Gun.log(message);
+};
 
-var obj_each = function(o,f){ Object.keys(o).forEach(f,o) }, has = Object.prototype.hasOwnProperty, obj_has = Object.has, text_rand = String.random, turn = setTimeout.turn, valid = Gun.valid, state_is = Gun.state.is, state_ify = Gun.state.ify, u, no = Object.create(null), C;
-
-Gun.log = function(){ return (!Gun.log.off && C.log.apply(C, arguments)), [].slice.call(arguments).join(' ') };
-Gun.log.once = function(w,s,o){ return (o = Gun.log.once)[w] = o[w] || 0, o[w]++ || Gun.log(s) };
-
-if(typeof window !== "undefined"){ (window.GUN = window.Gun = Gun).window = window }
-try{ if(typeof MODULE !== "undefined"){ MODULE.exports = Gun } }catch(e){}
+if (typeof window !== 'undefined') {
+	(window.GUN = window.Gun = Gun).window = window;
+}
+try {
+	if (typeof moduleRef !== 'undefined') {
+		moduleRef.exports = Gun;
+	}
+} catch (e) {}
 module.exports = Gun;
 
-(Gun.window||{}).console = (Gun.window||{}).console || {log: function(){}};
-(C = console).only = function(i, s){ return (C.only.i && i === C.only.i && C.only.i++) && (C.log.apply(C, arguments) || s) };
+(Gun.window || {}).console = (Gun.window || {}).console || { log: function () {} };
+logger = console;
+// Debug helper: logs only while console.only.i equals `level`, which then goes up by one.
+logger.only = function (level, result) {
+	return (
+		logger.only.i &&
+		level === logger.only.i &&
+		logger.only.i++ &&
+		(logger.log.apply(logger, arguments) || result)
+	);
+};
 
-;"Please do not remove welcome log unless you are paying for a monthly sponsorship, thanks!";
-Gun.log.once("welcome", "Hello wonderful person! :) Thanks for using GUN, please ask for help on http://chat.gun.eco if anything takes you longer than 5min to figure out!");
+('Please do not remove welcome log unless you are paying for a monthly sponsorship, thanks!');
+Gun.log.once(
+	'welcome',
+	'Hello wonderful person! :) Thanks for using GUN, please ask for help on http://chat.gun.eco if anything takes you longer than 5min to figure out!'
+);
 	
 }());

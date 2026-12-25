@@ -1,3 +1,6 @@
+// The GUN server that grail.js starts, crashes and starts again. It joins the PANIC server as a
+// client, so that the test can control it.
+
 var panic = require('panic-client');
 var ports = require('./ports');
 var Gun = require('gun');

@@ -35,23 +35,25 @@
 		<script src="../../gun/lib/time.js"></script>
 		<script src="../../gun/lib/upload.js"></script>
 		<script>
-			;(() => {
-				function S(){};
+			// A small social app. `S` holds what the page scripts below share: gun, user and tell().
+			(() => {
+				function S() {}
 				window.S = S;
-				try{localStorage.clear();//sessionStorage.clear();
-				}catch(e){}
-				S.gun = Gun(location.host? location.origin+'/gun' : 'http://localhost:8765/gun');
-				//S.gun = Gun('http://localhost:8765/gun');
-				//S.gun = Gun();
+				try {
+					localStorage.clear();
+				} catch (e) {}
+				S.gun = Gun(location.host ? location.origin + '/gun' : 'http://localhost:8765/gun');
 				S.app = S.gun.get('examples/social/2');
 				S.user = S.gun.user();
-				S.tell = (what, n) => {
-					var e = $('#tell').find('p');
-					e.addClass('notify').text(what);
+				S.tell = (what, duration) => {
+					const box = $('#tell').find('p');
+					box.addClass('notify').text(what);
 					clearTimeout(S.tell.to);
-					S.tell.to = setTimeout(() => { e.removeClass('notify') }, n || 2500);
+					S.tell.to = setTimeout(() => {
+						box.removeClass('notify');
+					}, duration || 2500);
 					return what;
-				}
+				};
 				this.S = S;
 			})();
 		</script>
@@ -96,62 +98,85 @@
 					<script>
 						$.as.route.page('hi', () => {
 							$('#hpass').on('focus', () => {
-								var alias = $("#halias").val();
-								if(!alias){ return }
+								const alias = $('#halias').val();
+								if (!alias) {
+									return;
+								}
 								$('#alias').val(alias);
 								$.as.route('sign');
 								$('#pass').focus();
 							});
-							setTimeout(() => { 
+							setTimeout(() => {
 								$('#halias').focus();
 								window.faces('#faces', 100);
 								window.faces('#faces2', 40);
-							},1);
+							}, 1);
 						});
-						if(!location.hash){
+						if (!location.hash) {
 							$.as.route('hi');
 						}
 					</script>
 				</div>
 			</div>
 			<script>
-				;(window.faces = function faces(id, lim, i){
-					//return
-					if(!$('#hi').is(':visible')){ return }
-					if(!id){ return }
-					if(!faces.on){ faces.on = id }
-					if(faces.on != id){
-						faces.was = faces.was || {};
-						if(faces.was[id]){ return }
-						(faces.next = faces.next || []).push([faces.was[id] = id, lim]);
+				// Decoration: fill an element with random faces, one element at a time.
+				window.faces = function faces(id, limit, count) {
+					if (!$('#hi').is(':visible')) {
 						return;
 					}
-					if(i >= (lim || 100)){
+					if (!id) {
+						return;
+					}
+					if (!faces.on) {
+						faces.on = id;
+					}
+					if (faces.on != id) {
+						faces.was = faces.was || {};
+						if (faces.was[id]) {
+							return;
+						}
+						(faces.next = faces.next || []).push([(faces.was[id] = id), limit]);
+						return;
+					}
+					if (count >= (limit || 100)) {
 						faces.on = null;
-						var tmp = faces.next && faces.next.shift();
-						tmp && faces(tmp[0], tmp[1]);
+						const next = faces.next && faces.next.shift();
+						if (next) {
+							faces(next[0], next[1]);
+						}
 						return;
 					}
 					$.ajax({
-					  url: 'https://randomuser.me/api/',
-					  dataType: 'json',
-					  success: (data) => {
-					    faces(id, lim || 100, (i || 0) + 1);
-					    if(!data || !data.results){ return }
-					    var tmp = data.results[0];
-					 		if(!tmp || !(tmp = tmp.picture)){ return }
-					  	tmp = tmp.thumbnail;
-					  	if(!tmp || faces[tmp]){ return }
-					  	faces[tmp] = true;
-					  	tmp = $('<img>').attr('src', tmp).fadeIn().appendTo(id || '#faces');
-					  	
-					  	tmp = tmp.offset(); 
-					  	var r = Math.random() * 30;
-					  	window.fun && window.fun({x: tmp.left - r, y: tmp.top - $(window).scrollTop() - r});
-					  }
+						url: 'https://randomuser.me/api/',
+						dataType: 'json',
+						success: (data) => {
+							faces(id, limit || 100, (count || 0) + 1);
+							if (!data || !data.results) {
+								return;
+							}
+							let found = data.results[0];
+							if (!found || !(found = found.picture)) {
+								return;
+							}
+							found = found.thumbnail;
+							if (!found || faces[found]) {
+								return;
+							}
+							faces[found] = true;
+							found = $('<img>')
+								.attr('src', found)
+								.fadeIn()
+								.appendTo(id || '#faces');
+
+							found = found.offset();
+							const offset = Math.random() * 30;
+							if (window.fun) {
+								window.fun({ x: found.left - offset, y: found.top - $(window).scrollTop() - offset });
+							}
+						}
 					});
 					return faces;
-				});
+				};
 			</script>
 			<div class="pad ditch">
 				<p class="loud"><i>Your friend has invited you to add a privacy extension to your browser:</i></p>
@@ -224,26 +249,39 @@
 				<p class="tos"><a href="#forgot">Forgot password?</a></p>
 			</form>
 			<script>
-				;(() => {
+				(() => {
+					let check;
 					S.route = location.hash.slice(1);
-					$('#up').on('click', (e) => {
-						var form = check();
-						if(!form){ return }
-						$("#up").addClass('pulse');
+					$('#up').on('click', (event) => {
+						const form = check();
+						if (!form) {
+							return;
+						}
+						$('#up').addClass('pulse');
 						S.user.create(form.alias, form.pass, (ack) => {
-							if(!ack.wait){ $("#up").removeClass('pulse') }
-							if(ack.err){ return S.tell(ack.err) }
+							if (!ack.wait) {
+								$('#up').removeClass('pulse');
+							}
+							if (ack.err) {
+								return S.tell(ack.err);
+							}
 							check.up = true;
 							S.user.auth(form.alias, form.pass);
 						});
 					});
-					$('#inup').on('submit', (e) => {
-						var form = check();
-						if(!form){ return }
-						$("#in").addClass('pulse');
+					$('#inup').on('submit', (event) => {
+						const form = check();
+						if (!form) {
+							return;
+						}
+						$('#in').addClass('pulse');
 						S.user.auth(form.alias, form.pass, (ack) => {
-							if(!ack.wait){ $("#in").removeClass('pulse') }
-							if(ack.err){ return S.tell(ack.err) }
+							if (!ack.wait) {
+								$('#in').removeClass('pulse');
+							}
+							if (ack.err) {
+								return S.tell(ack.err);
+							}
 						});
 					});
 					$('#pass').on('focus', () => {
@@ -253,30 +291,38 @@
 						$('#alias').removeClass('pow');
 					});
 					$.as.route.page('sign', () => {
-						if(!$('#alias').val()){
-							setTimeout(() => { $('#alias').focus() },1);
+						if (!$('#alias').val()) {
+							setTimeout(() => {
+								$('#alias').focus();
+							}, 1);
 						}
 					});
-					var check = () => {
-						var form = {alias: ($('#alias').val()||'').toLowerCase(), pass: $("#pass").val()||''};
-						if(6 > form.alias.length){
-							S.tell("Your username needs to be longer than 5 letters.");
+					check = () => {
+						const form = { alias: ($('#alias').val() || '').toLowerCase(), pass: $('#pass').val() || '' };
+						if (form.alias.length < 6) {
+							S.tell('Your username needs to be longer than 5 letters.');
 							return;
 						}
-						if(9 > form.pass.length){ 
-							S.tell("Your passphrase needs to be longer than 9 letters.");
+						if (form.pass.length < 9) {
+							S.tell('Your passphrase needs to be longer than 9 letters.');
 							return;
 						}
 						return form;
-					}
+					};
 					S.gun.on('auth', (ack) => {
-						if('hi' === S.route){ S.route = '' }
-						if('sign' === S.route){ S.route = '' }
-						if(check.up){ S.route = 'settings' }
-						$.as.route(S.route = S.route || 'draft');
+						if (S.route === 'hi') {
+							S.route = '';
+						}
+						if (S.route === 'sign') {
+							S.route = '';
+						}
+						if (check.up) {
+							S.route = 'settings';
+						}
+						$.as.route((S.route = S.route || 'draft'));
 					});
-					S.user.recall({sessionStorage: 1});
-				})();	
+					S.user.recall({ sessionStorage: 1 });
+				})();
 			</script>
 		</div>
 
@@ -306,43 +352,69 @@
 				</form>
 				<script>
 					$.as.route.page('forgot', () => {
-						var _ = $('#forgot'), alias;
-						$('.alias',_).on('blur', () => {
-							alias = $('.alias',_).val();
-							if(!alias){ return }
-							$('.pet.length',_).val('');
-							$('.kiss.length',_).val('');
-							S.gun.get('alias/'+alias).once().map()
-								.get('settings').once(add);
-						}).focus();
-						var add = (set) => {
-							if(!set){ return }
-							var tmp;
-							(tmp = $('.pet.length',_)).text(tmp.text() +' '+ set.pet);
-							(tmp = $('.kiss.length',_)).text(tmp.text() +' '+ set.kiss);
-						}
-						$('.jot.pet',_).on('keyup', function(){ $('.pet.let',_).text(this.value.length + ' /') });
-						$('.jot.kiss',_).on('keyup', function(){ $('.kiss.let',_).text(this.value.length + ' /') });
-						$('form',_).on('submit', () => {
-							alias = alias || $('.alias',_).val();
-							if(!alias){ return S.tell("You need a username.") }
-							$('.act',_).addClass('pulse');
-							S.gun.get('alias/' + alias)
-								.once().map()
+						let recover;
+						let add;
+						let alias;
+						const $page = $('#forgot');
+						$('.alias', $page)
+							.on('blur', () => {
+								alias = $('.alias', $page).val();
+								if (!alias) {
+									return;
+								}
+								$('.pet.length', $page).val('');
+								$('.kiss.length', $page).val('');
+								S.gun
+									.get('alias/' + alias)
+									.once()
+									.map()
+									.get('settings')
+									.once(add);
+							})
+							.focus();
+						add = (settings) => {
+							if (!settings) {
+								return;
+							}
+
+							let $length = $('.pet.length', $page);
+							$length.text($length.text() + ' ' + settings.pet);
+							$length = $('.kiss.length', $page);
+							$length.text($length.text() + ' ' + settings.kiss);
+						};
+						$('.jot.pet', $page).on('keyup', function () {
+							$('.pet.let', $page).text(this.value.length + ' /');
+						});
+						$('.jot.kiss', $page).on('keyup', function () {
+							$('.kiss.let', $page).text(this.value.length + ' /');
+						});
+						$('form', $page).on('submit', () => {
+							alias = alias || $('.alias', $page).val();
+							if (!alias) {
+								return S.tell('You need a username.');
+							}
+							$('.act', $page).addClass('pulse');
+							S.gun
+								.get('alias/' + alias)
+								.once()
+								.map()
 								.get('settings')
 								.get('recover')
 								.once(recover);
 						});
-						var recover = async (data) => {
-							$('.act',_).removeClass('pulse');
-							var pet = $('.jot.pet',_).val();
-							var kiss = $('.jot.kiss',_).val();
-							var hint;
-							try{ hint = await Gun.SEA.decrypt(data, await Gun.SEA.work(pet, kiss));
-							}catch(e){}
-							if(!hint){ return S.tell("Nope. Try again!") }
-							$('.write.help',_).text(hint);
-						}
+						recover = async (data) => {
+							$('.act', $page).removeClass('pulse');
+							const pet = $('.jot.pet', $page).val();
+							const kiss = $('.jot.kiss', $page).val();
+							let hint;
+							try {
+								hint = await Gun.SEA.decrypt(data, await Gun.SEA.work(pet, kiss));
+							} catch (e) {}
+							if (!hint) {
+								return S.tell('Nope. Try again!');
+							}
+							$('.write.help', $page).text(hint);
+						};
 					});
 				</script>
 			</div>
@@ -418,68 +490,109 @@
 			</div>
 			<script>
 				$.as.route.page('settings', () => {
-					if(!S.user.is){ return $.as.route('hi') }
+					if (!S.user.is) {
+						return $.as.route('hi');
+					}
 					$.as('#settings', S.user);
-					
-					;(() => {
-						$('#pet').on('keyup', function(){ $('.pet').text(this.value.length + ' letters.') });
-						$('#kiss').on('keyup', function(){ $('.kiss').text(this.value.length + ' letters.') });
-						
-						S.user.get('settings').get('pet').on(function(l){ $('#pet').val(Gun.text.random(l, '*')) });
-						S.user.get('settings').get('kiss').on(function(l){ $('#kiss').val(Gun.text.random(l, '*')) });
-						
-						$('#recovery').on('submit', async (e) => {
-							var pet = $('#pet').val();
-							var kiss = $('#kiss').val();
-							var reminder = $('#pw-reminder').val(); // NOTE: THIS IS TEMPORARY!
-							if(!pet){ return S.tell("Please fill out the pet question!") }
-							if(!kiss){ return S.tell("Please fill out the first kiss question!") }
-							if(!reminder){ return S.tell("You need a password reminder.") } // NOTE: THIS IS TEMPORARY!
-							if(1+pet.indexOf('*') || 1+kiss.indexOf('*')){ return S.tell("Your answer should not have '*' in it.") }
-							$('#recovery .act').addClass('pulse');
-							var recover = await Gun.SEA.encrypt(reminder, await Gun.SEA.work(pet, kiss));
-							// NOTE: We are currently doing this manually, in the future we want to
-							// just automatically log the user back in based off the security questions
-							// rather than only giving them a "reminder" of what theirold  password is.
-							S.user.get('settings').put({
-								recover: recover,
-								pet: pet.length,
-								kiss: kiss.length
-							}, (ack) => {
-								$('#recovery .act').removeClass('pulse');
-								S.tell(ack.err || "Saved!");
-								$('#pw-reminder').val(''); // NOTE: THIS IS TEMPORARY!
-							});
+
+					(() => {
+						$('#pet').on('keyup', function () {
+							$('.pet').text(this.value.length + ' letters.');
 						});
-					})();
-					
-					
-					;(() => {
-						$('#reset').on('submit', (e) => {
-							var old = $('#oldpass').val();
-							var pass = $('#newpass').val() || '';
-							if(9 > pass.length){ return S.tell("Your passphrase needs to be longer than 9 letters.") }
-							if(!S.user.is){ return S.tell("You need to be logged in to do that.") }
-							$('#oldnew').addClass('pulse');
-							S.user.auth(S.user.is.alias, old, (ack) => {
-								$('#oldnew').removeClass('pulse');
-								S.tell(ack.err || "Saved!");
-								$('#oldpass, #newpass').val('');
-							}, {change: pass});
+						$('#kiss').on('keyup', function () {
+							$('.kiss').text(this.value.length + ' letters.');
+						});
+
+						S.user
+							.get('settings')
+							.get('pet')
+							.on((length) => {
+								$('#pet').val(Gun.text.random(length, '*'));
+							});
+						S.user
+							.get('settings')
+							.get('kiss')
+							.on((length) => {
+								$('#kiss').val(Gun.text.random(length, '*'));
+							});
+
+						$('#recovery').on('submit', async (event) => {
+							const pet = $('#pet').val();
+							const kiss = $('#kiss').val();
+							const reminder = $('#pw-reminder').val(); // NOTE: THIS IS TEMPORARY!
+							if (!pet) {
+								return S.tell('Please fill out the pet question!');
+							}
+							if (!kiss) {
+								return S.tell('Please fill out the first kiss question!');
+							}
+							// NOTE: THIS IS TEMPORARY!
+							if (!reminder) {
+								return S.tell('You need a password reminder.');
+							}
+							if (1 + pet.indexOf('*') || 1 + kiss.indexOf('*')) {
+								return S.tell("Your answer should not have '*' in it.");
+							}
+							$('#recovery .act').addClass('pulse');
+							const recover = await Gun.SEA.encrypt(reminder, await Gun.SEA.work(pet, kiss));
+							// NOTE: Done by hand for now. In future the security questions should log the user
+							// back in directly, instead of only showing a reminder of the old password.
+							S.user.get('settings').put(
+								{
+									recover,
+									pet: pet.length,
+									kiss: kiss.length
+								},
+								(ack) => {
+									$('#recovery .act').removeClass('pulse');
+									S.tell(ack.err || 'Saved!');
+									$('#pw-reminder').val(''); // NOTE: THIS IS TEMPORARY!
+								}
+							);
 						});
 					})();
 
-					;(async () => {
-						$('#settings').upload(function resize(e, up){
-							if(e.err){ return }
-							$('#settings').addClass('pulse');
-							if(up){ return up.shrink(e, resize, 64) }
-							$('#settings').removeClass('pulse');
-							$("#facedrop img").attr('src', e.base64).removeClass('none');
-							S.user.get('who').get('face').get('small').put(e.base64);
+					(() => {
+						$('#reset').on('submit', (event) => {
+							const old = $('#oldpass').val();
+							const pass = $('#newpass').val() || '';
+							if (pass.length < 9) {
+								return S.tell('Your passphrase needs to be longer than 9 letters.');
+							}
+							if (!S.user.is) {
+								return S.tell('You need to be logged in to do that.');
+							}
+							$('#oldnew').addClass('pulse');
+							S.user.auth(
+								S.user.is.alias,
+								old,
+								(ack) => {
+									$('#oldnew').removeClass('pulse');
+									S.tell(ack.err || 'Saved!');
+									$('#oldpass, #newpass').val('');
+								},
+								{ change: pass }
+							);
 						});
-						var img = await S.user.get('who').get('face').get('small').then();
-						if(img){ $('#facedrop img').attr('src', img).removeClass('none') }
+					})();
+
+					(async () => {
+						$('#settings').upload(function resize(file, upload) {
+							if (file.err) {
+								return;
+							}
+							$('#settings').addClass('pulse');
+							if (upload) {
+								return upload.shrink(file, resize, 64);
+							}
+							$('#settings').removeClass('pulse');
+							$('#facedrop img').attr('src', file.base64).removeClass('none');
+							S.user.get('who').get('face').get('small').put(file.base64);
+						});
+						const img = await S.user.get('who').get('face').get('small').then();
+						if (img) {
+							$('#facedrop img').attr('src', img).removeClass('none');
+						}
 					})();
 				});
 			</script>
@@ -561,63 +674,74 @@
 			<div style="height: 10%;"></div>
 			<script>
 				$.as.route.page('draft', () => {
-					if(!S.user.is){ return $.as.route('hi') }
-					$('#speak').on('keyup', (e) => {
-						var say = $('#speak .draft').text();
-						if(!say){
+					if (!S.user.is) {
+						return $.as.route('hi');
+					}
+					$('#speak').on('keyup', (event) => {
+						const say = $('#speak .draft').text();
+						if (!say) {
 							$('#speak input').addClass('hide');
 							return;
 						}
 						$('#speak input').removeClass('hide');
 					});
 					window.user = S.user;
-					$('#speak').on('submit', (e) => {
-						var say = $('#speak .draft').text(); //.text(); // NO NO NO NO NO
-						if(!say){ return }
+					$('#speak').on('submit', (event) => {
+						const say = $('#speak .draft').text();
+						if (!say) {
+							return;
+						}
 						console.log('save!', say);
-						var ref = S.user.get('who').get('all').set({what: say, when: Gun.state()});
-						//ref.get('by').put(S.user.get('who'));
-						//S.user.get('who').get('said').time(ref);
+						const ref = S.user.get('who').get('all').set({ what: say, when: Gun.state() });
 						S.user.get('who').get('said').set(ref);
-						//S.gun.get('@').time(ref);
 						$('#speak .draft').text('');
 					});
-					//S.gun.get('@').time(async (data, key, time) => {
-					S.user.get('who').get('said').map().once(async (data, key, time) => {
-						//var ref = S.gun.get(data), tmp;
-						//var said = await ref.then();
-						key = key.replace(/[^A-Za-z]/ig,'');
-						var tmp, said = data, time = said.when;
-						var $li = $($('#'+key)[0] || $('#draft .model .spoke').clone(true,true).attr('id', key)[(tmp = $.as.sort(time, $('#draft ul').children('li').first()))[0]?'insertBefore':'appendTo'](tmp[0] || '#draft ul'));
-						tmp = said.what;
-						if(tmp && tmp.ct){
-							tmp = JSON.stringify(tmp);
-							setTimeout(async function(){
-								tmp = await SEA.decrypt(said.what, S.user._.sea);
-								$li.find('.what').text(tmp);
-							}, 750);
-						}
-						$li.find('.what').text(tmp); // NORMALIAZE!!!
-						var by = S.user.get('who');// ref.get('by');
-						by.get('face').get('small').on(data => {
-							$li.find('.face').attr('src', data).removeClass('none');
+					S.user
+						.get('who')
+						.get('said')
+						.map()
+						.once(async (data, key, time) => {
+							let value;
+							key = key.replace(/[^A-Za-z]/gi, '');
+							const said = data;
+							time = said.when;
+							const $li = $(
+								$('#' + key)[0] ||
+									$('#draft .model .spoke')
+										.clone(true, true)
+										.attr('id', key)
+										[
+											(value = $.as.sort(time, $('#draft ul').children('li').first()))[0]
+												? 'insertBefore'
+												: 'appendTo'
+										](value[0] || '#draft ul')
+							);
+							value = said.what;
+							// Encrypted: show the raw data first, then the decrypted text.
+							if (value && value.ct) {
+								value = JSON.stringify(value);
+								setTimeout(async () => {
+									value = await SEA.decrypt(said.what, S.user._.sea);
+									$li.find('.what').text(value);
+								}, 750);
+							}
+							$li.find('.what').text(value); // TODO: normalize
+							const by = S.user.get('who');
+							by.get('face')
+								.get('small')
+								.on((data) => {
+									$li.find('.face').attr('src', data).removeClass('none');
+								});
+							by.get('name').on((data) => {
+								if (data) {
+									$li.find('b').text(data);
+								}
+							});
+							$li.find('.sort').text(time);
+							time = new Date(time);
+							$li.find('i').text(time.toDateString() + ', ' + time.toLocaleTimeString());
 						});
-						by.get('name').on(data => {
-							data && $li.find('b').text(data);
-						});
-						$li.find('.sort').text(time);
-						var time = new Date(time);
-						$li.find('i').text(time.toDateString() + ', ' + time.toLocaleTimeString());
-						return;
-						var who = ref.get('by');
-						var face = await who.get('face').get('small').then();
-						if(face){
-							$li.find('.face').attr('src', face).removeClass('none');
-						}
-					});
-					$(document).on('click', '#speak .act.face', (eve) => {
-						
-					});
+					$(document).on('click', '#speak .act.face', (event) => {});
 				});
 			</script>
 		</div>
@@ -665,35 +789,49 @@
 			<div style="height: 10%;"></div>
 			<script>
 				$.as.route.page('contacts', () => {
-					if(!S.user.is){ return $.as.route('sign') }
-					//S.gun.get('@').time(async (data, key, time) => {
+					if (!S.user.is) {
+						return $.as.route('sign');
+					}
 
 					// TODO: BUG!! switch from `on` to `once` to get Martti's {_} empty object bug.
-					var $ul = $('#contacts ul');
-					S.user.get('old').get('fb').map().on(async function(data){
-						console.log('contact:', data);
-						var key = data.fbid, tmp;
-						if(!key){ return }
-						var $li = $($('#fbid'+key)[0] || $('#contacts .model .who').clone(true,true).attr('id', 'fbid'+key)[(tmp = $.as.sort(data.name||1, $ul.children('li').first()))[0]?'insertBefore':'appendTo'](tmp[0] || $ul));
+					const $ul = $('#contacts ul');
+					S.user
+						.get('old')
+						.get('fb')
+						.map()
+						.on(async function (data) {
+							console.log('contact:', data);
+							const key = data.fbid;
+							let found;
+							if (!key) {
+								return;
+							}
+							const $li = $(
+								$('#fbid' + key)[0] ||
+									$('#contacts .model .who')
+										.clone(true, true)
+										.attr('id', 'fbid' + key)
+										[
+											(found = $.as.sort(data.name || 1, $ul.children('li').first()))[0] ? 'insertBefore' : 'appendTo'
+										](found[0] || $ul)
+							);
 
-						$li.find('.name').text(data.name);
-						$li.find('.alias').text(data.alias);
-						$li.find('.fbid').text(data.fbid);
-						tmp = $li.find('img').attr('src', data.face || data.tmp);
-						if(!data.face){
-							var ref = this;
-							$.fn.upload.shrink(data.tmp, function(b64){
-								ref.get('face').put(b64);
-							}, 100); 
-						}
-						$('html, body').stop(true, true).animate({scrollTop: $ul.height()});
-					});
-					function img2b64(img, cb){
-						var c = document.createElement('canvas');
-						var ctx = c.getContext("2d");
-						ctx.drawImage(img, 10, 10);
-						cb(c.toDataURL());
-					}
+							$li.find('.name').text(data.name);
+							$li.find('.alias').text(data.alias);
+							$li.find('.fbid').text(data.fbid);
+							found = $li.find('img').attr('src', data.face || data.tmp);
+							if (!data.face) {
+								const ref = this;
+								$.fn.upload.shrink(
+									data.tmp,
+									(image) => {
+										ref.get('face').put(image);
+									},
+									100
+								);
+							}
+							$('html, body').stop(true, true).animate({ scrollTop: $ul.height() });
+						});
 				});
 			</script>
 		</div>
@@ -731,19 +869,35 @@
 		
 		<script>
 			$.as.route.page('person', () => {
-				if(!user.is){ return $.as.route('hi') }
-				var pub = location.hash.split('/').slice(-1)[0];
-				(pub === user._.pub? $('#say').show() : $('#say').hide());
-				as('#person', window.PUB = gun.get('pub/'+pub));
+				if (!user.is) {
+					return $.as.route('hi');
+				}
+				const pub = location.hash.split('/').slice(-1)[0];
+				if (pub === user._.pub) {
+					$('#say').show();
+				} else {
+					$('#say').hide();
+				}
+				as('#person', (window.PUB = gun.get('pub/' + pub)));
 			});
 
-			$(document).upload(function resize(e, up){
-				if(e.err){ return }
-				var m = $($("#d"+e.id)[0] || $('#d0').clone(true,true).attr('id', 'd'+e.id).css('backgroundImage', '').appendTo('#draft')).addClass('pulse');
-				if(up){ return up.shrink(e, resize, 1000) }
-				//console.log(e.id, e.base64);
-				m.removeClass('pulse').css({
-					backgroundImage: 'url(' + e.base64 + ')',
+			$(document).upload(function resize(file, upload) {
+				if (file.err) {
+					return;
+				}
+				const $drop = $(
+					$('#d' + file.id)[0] ||
+						$('#d0')
+							.clone(true, true)
+							.attr('id', 'd' + file.id)
+							.css('backgroundImage', '')
+							.appendTo('#draft')
+				).addClass('pulse');
+				if (upload) {
+					return upload.shrink(file, resize, 1000);
+				}
+				$drop.removeClass('pulse').css({
+					backgroundImage: 'url(' + file.base64 + ')',
 					backgroundRepeat: 'no-repeat',
 					backgroundPosition: 'center',
 					backgroundSize: 'cover'

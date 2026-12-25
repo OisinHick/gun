@@ -5,23 +5,52 @@
 // so they are not supported directly. Use an extension that supports them if
 // needed but research their problems first.
 require('./shim');
-var has = Object.prototype.hasOwnProperty, protoOf = Object.getPrototypeOf, objProto = Object.prototype, tag = (typeof Symbol !== 'undefined') && Symbol.toStringTag, u;
-function link(v){ var s = v['#'], k, p;
-	if('string' !== typeof s || !s || !has.call(v, '#')){ return false }
-	if((u !== v._ && has.call(v, '_')) || (u !== v['>'] && has.call(v, '>'))){ return false }
-	if(protoOf ? (((p = protoOf(v)) !== objProto && p !== null) || (tag && v[tag])) && !Object.plain(v) : !Object.plain(v)){ return false }
-	for(k in v){ if('#' !== k && has.call(v, k)){ return false }}
-	return s;
+const hasOwn = Object.prototype.hasOwnProperty;
+const protoOf = Object.getPrototypeOf;
+const objectPrototype = Object.prototype;
+const toStringTag = typeof Symbol !== 'undefined' && Symbol.toStringTag;
+// Returns the soul if value is exactly a link object {'#': soul} with no other keys, else false.
+//
+function link(value) {
+	const soul = value['#'];
+	let key;
+	let prototype;
+	if (typeof soul !== 'string' || !soul || !hasOwn.call(value, '#')) {
+		return false;
+	}
+	if (
+		(value._ !== undefined && hasOwn.call(value, '_')) ||
+		(value['>'] !== undefined && hasOwn.call(value, '>'))
+	) {
+		return false;
+	}
+	if (
+		protoOf
+			? (((prototype = protoOf(value)) !== objectPrototype && prototype !== null) ||
+					(toStringTag && value[toStringTag])) &&
+				!Object.plain(value)
+			: !Object.plain(value)
+	) {
+		return false;
+	}
+	for (key in value) {
+		if (key !== '#' && hasOwn.call(value, key)) {
+			return false;
+		}
+	}
+	return soul;
 }
-module.exports = function(v){
-  // "deletes", nulling out keys.
-  return v === null ||
-	"string" === typeof v ||
-	"boolean" === typeof v ||
-	// we want +/- Infinity to be, but JSON does not support it, sad face.
-	// can you guess what v === v checks for? ;)
-	("number" === typeof v && v != Infinity && v != -Infinity && v === v) ||
-	(!!v && "object" === typeof v && link(v));
-}
+module.exports = function (value) {
+	// null means "deleted"
+	return (
+		value === null ||
+		typeof value === 'string' ||
+		typeof value === 'boolean' ||
+		// Infinity would be nice to have, but JSON does not support it.
+		// The self-comparison rejects NaN.
+		(typeof value === 'number' && value != Infinity && value != -Infinity && value === value) ||
+		(!!value && typeof value === 'object' && link(value))
+	);
+};
 	
 }());

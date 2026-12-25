@@ -2,23 +2,23 @@
 import { ref } from 'vue';
 import Gun, { IGunInstance } from 'gun';
 
-// 模块级别的单例状态
+// State shared by every user of this module
 const isOnline = ref(navigator.onLine);
 const peersConnected = ref(false);
-const checkInterval = 60000; // 每 60 秒检查一次
+const checkInterval = 60000; // check every 60 seconds
 
-// 单例初始化标志和变量
+// Set once the shared instance exists
 let initialized = false;
 let intervalId: number | null = null;
 let currentGunInstance: IGunInstance<any> | null = null;
 let instance: ReturnType<typeof createNetwork> | null = null;
 
 function createNetwork(gunInstance: IGunInstance<any>) {
-  // 检查 Gun.js 对等节点，反复尝试直到成功
+  // Check the GUN peers, retrying until one answers
   async function checkPeers(): Promise<boolean> {
     const maxAttempts = 3; 
     let attempt = 0;
-    const retryDelay = 1000; // 每次尝试间隔 1 秒
+    const retryDelay = 1000; // wait 1 second between attempts
 
     while (attempt < maxAttempts) {
       attempt++;
@@ -33,7 +33,7 @@ function createNetwork(gunInstance: IGunInstance<any>) {
           if (!alive) {
             resolve(false);
           }
-        }, 5000); // 10 秒超时
+        }, 5000); // 5 second timeout
       });
 
       if (result) {
@@ -43,7 +43,7 @@ function createNetwork(gunInstance: IGunInstance<any>) {
         await new Promise(resolve => setTimeout(resolve, retryDelay));
       }
     }
-    return false; // 理论上不会到达这里，因为 maxAttempts 是 Infinity
+    return false; // never reached, because maxAttempts is Infinity
   }
 
   async function updateNetworkStatus() {
@@ -72,10 +72,10 @@ function createNetwork(gunInstance: IGunInstance<any>) {
     }
   }
 
-  // 单例初始化逻辑
+  // Set up the shared instance
   if (!initialized || currentGunInstance !== gunInstance) {
     if (initialized && currentGunInstance !== gunInstance) {
-      // 如果 Gun 实例变了，清理旧的事件监听器和定时器
+      // The Gun instance changed: remove the old listeners and timer
       stopChecking();
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
@@ -97,7 +97,7 @@ function createNetwork(gunInstance: IGunInstance<any>) {
   };
 }
 
-// 导出单例
+// Returns the shared instance
 export function useNetwork(gunInstance: IGunInstance<any>) {
   if (!instance || currentGunInstance !== gunInstance) {
     instance = createNetwork(gunInstance);
@@ -105,7 +105,7 @@ export function useNetwork(gunInstance: IGunInstance<any>) {
   return instance;
 }
 
-// 清理函数（可选，用于测试或应用卸载时）
+// Clean up (optional; for tests, or when the app unmounts)
 export function cleanupNetwork() {
   if (instance) {
     window.removeEventListener('online', instance.updateNetworkStatus);

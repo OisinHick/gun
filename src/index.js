@@ -1,6 +1,6 @@
 ;(function(){
 
-var Gun = require('./root');
+const Gun = require('./root');
 require('./shim');
 require('./onto');
 require('./book');

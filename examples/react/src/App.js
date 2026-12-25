@@ -1,3 +1,5 @@
+// Root component: connects to the relay that serves the page and shows the three examples.
+
 import React, { Component } from 'react'
 import Gun from 'gun/gun'
 import Todos from './Todos'

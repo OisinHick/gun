@@ -16,94 +16,132 @@
 <script src="../../../gun/lib/pq.js"></script>
 <script src="../../../gun/lib/webrtc.js"></script>
 
-<script>;(async function(){
-gun = Gun(location.origin + '/gun'); //gun = GUN();
+<script>
+	// Streams the camera (as JPEG images) and the microphone (as raw samples) through GUN,
+	// encrypted if a password is filled in.
+	(async function () {
+		gun = Gun(location.origin + '/gun');
 
-stream = canvas.getContext('2d'), stream.from = navigator.mediaDevices;
+		stream = canvas.getContext('2d');
+		stream.from = navigator.mediaDevices;
 
-(await stream.from.enumerateDevices()).forEach((device,i) => {
-  if('videoinput' !== device.kind){ return }
-  var opt = $(from).clone().prependTo('select').get(0);
-  $(opt).text(opt.id = device.label || 'Camera '+i);
-  opt.value = device.deviceId;
-});
+		(await stream.from.enumerateDevices()).forEach((device, i) => {
+			if (device.kind !== 'videoinput') {
+				return;
+			}
+			const option = $(from).clone().prependTo('select').get(0);
+			$(option).text((option.id = device.label || 'Camera ' + i));
+			option.value = device.deviceId;
+		});
 
-$('select').on('change', async eve => { $(from).text('Off'); // update label
-  if('Off' == select.value){ return video.srcObject.getTracks()[0].stop() }
-  video.srcObject = await stream.from.getUserMedia({ audio: false,
-    video: (select.value && {deviceId: {exact: select.value}}) || {facingMode: "environment"}
-  });
-});
-$('#upload').on('change', async eve => { console.log("Check ./upload.html") })
+		// update label
+		$('select').on('change', async (event) => {
+			$(from).text('Off');
+			if (select.value == 'Off') {
+				return video.srcObject.getTracks()[0].stop();
+			}
+			video.srcObject = await stream.from.getUserMedia({
+				audio: false,
+				video: (select.value && { deviceId: { exact: select.value } }) || { facingMode: 'environment' }
+			});
+		});
+		$('#upload').on('change', async (event) => {
+			console.log('Check ./upload.html');
+		});
 
-setInterval(async tmp => {
-  if(!(video.srcObject||'').active){ return }
-  var size = parseInt(res.value);
-  stream.drawImage(video, 0,0,
-    canvas.width = size || video.videoWidth * 0.1,
-    canvas.height = (size * (video.videoHeight/video.videoWidth)) || video.videoHeight * 0.1
-  );
-  var b64 = canvas.toDataURL('image/jpeg');
-  if(pass.value){ b64 = await SEA.encrypt(b64, pass.value) }
-  gun.get('test').get('video').put(b64);
-}, 99);
+		setInterval(async (unusedArg) => {
+			if (!(video.srcObject || '').active) {
+				return;
+			}
+			const size = parseInt(res.value);
+			stream.drawImage(
+				video,
+				0,
+				0,
+				(canvas.width = size || video.videoWidth * 0.1),
+				(canvas.height = size * (video.videoHeight / video.videoWidth) || video.videoHeight * 0.1)
+			);
+			let image = canvas.toDataURL('image/jpeg');
+			if (pass.value) {
+				image = await SEA.encrypt(image, pass.value);
+			}
+			gun.get('test').get('video').put(image);
+		}, 99);
 
-gun.get('test').get('video').on(async data => {
-  if(pass.value){ data = await SEA.decrypt(data, pass.value) }
-  if(!data || 'd' != data[0]){ return }
-  img.src = data; // Beware: Some browsers memory leak fast src updates.
-});
+		gun
+			.get('test')
+			.get('video')
+			.on(async (data) => {
+				if (pass.value) {
+					data = await SEA.decrypt(data, pass.value);
+				}
+				if (!data || data[0] != 'd') {
+					return;
+				}
+				img.src = data; // Beware: some browsers leak memory when src changes this often.
+			});
 
-// === AUDIO STREAMING WITH FADE-IN/OUT ===
-const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-const mic = await stream.from.getUserMedia({ audio: true });
-const src = audioCtx.createMediaStreamSource(mic);
-const proc = audioCtx.createScriptProcessor(2048, 1, 1);
+		// === AUDIO STREAMING WITH FADE-IN/OUT ===
+		const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+		const mic = await stream.from.getUserMedia({ audio: true });
+		const source = audioContext.createMediaStreamSource(mic);
+		const processor = audioContext.createScriptProcessor(2048, 1, 1);
 
-src.connect(proc);
-proc.connect(audioCtx.destination);
+		source.connect(processor);
+		processor.connect(audioContext.destination);
 
-proc.onaudioprocess = async e => {
-  const input = e.inputBuffer.getChannelData(0);
-  const output = new Float32Array(input.length);
-  const fade = 128;
+		processor.onaudioprocess = async (event) => {
+			const input = event.inputBuffer.getChannelData(0);
+			const output = new Float32Array(input.length);
+			const fade = 128;
 
-  for (let i = 0; i < fade; i++) {
-    output[i] = input[i] * (i / fade); // fade in
-  }
-  for (let i = fade; i < input.length - fade; i++) {
-    output[i] = input[i]; // middle
-  }
-  for (let i = input.length - fade; i < input.length; i++) {
-    output[i] = input[i] * ((input.length - i) / fade); // fade out
-  }
+			for (let i = 0; i < fade; i++) {
+				output[i] = input[i] * (i / fade); // fade in
+			}
+			for (let i = fade; i < input.length - fade; i++) {
+				output[i] = input[i]; // middle
+			}
+			for (let i = input.length - fade; i < input.length; i++) {
+				output[i] = input[i] * ((input.length - i) / fade); // fade out
+			}
 
-  const int16 = new Int16Array(output.length);
-  for (let i = 0; i < output.length; i++) {
-    int16[i] = Math.max(-32768, Math.min(32767, output[i] * 32768));
-  }
+			const int16 = new Int16Array(output.length);
+			for (let i = 0; i < output.length; i++) {
+				int16[i] = Math.max(-32768, Math.min(32767, output[i] * 32768));
+			}
 
-  let b64 = btoa(String.fromCharCode(...new Uint8Array(int16.buffer)));
-  if(pass.value){ b64 = await SEA.encrypt(b64, pass.value) }
-  gun.get('test').get('audio').put(b64);
-};
+			let audio = btoa(String.fromCharCode(...new Uint8Array(int16.buffer)));
+			if (pass.value) {
+				audio = await SEA.encrypt(audio, pass.value);
+			}
+			gun.get('test').get('audio').put(audio);
+		};
 
-gun.get('test').get('audio').on(async data => {
-  if(!data) return;
-  if(pass.value){ data = await SEA.decrypt(data, pass.value) }
-  const bin = atob(data);
-  const bytes = new Uint8Array(bin.length);
-  for(let i=0; i<bin.length; i++){ bytes[i] = bin.charCodeAt(i) }
-  const buf = audioCtx.createBuffer(1, bytes.length / 2, 44100);
-  const chan = buf.getChannelData(0);
-  for(let i=0; i<chan.length; i++){
-    const s = (bytes[i*2+1] << 8) | bytes[i*2];
-    chan[i] = (s > 32767 ? s - 65536 : s) / 32768;
-  }
-  const player = audioCtx.createBufferSource();
-  player.buffer = buf;
-  player.connect(audioCtx.destination);
-  player.start();
-});
-
-}());</script>
+		gun
+			.get('test')
+			.get('audio')
+			.on(async (data) => {
+				if (!data) {
+					return;
+				}
+				if (pass.value) {
+					data = await SEA.decrypt(data, pass.value);
+				}
+				const binary = atob(data);
+				const bytes = new Uint8Array(binary.length);
+				for (let i = 0; i < binary.length; i++) {
+					bytes[i] = binary.charCodeAt(i);
+				}
+				const buffer = audioContext.createBuffer(1, bytes.length / 2, 44100);
+				const channel = buffer.getChannelData(0);
+				for (let i = 0; i < channel.length; i++) {
+					const sample = (bytes[i * 2 + 1] << 8) | bytes[i * 2];
+					channel[i] = (sample > 32767 ? sample - 65536 : sample) / 32768;
+				}
+				const player = audioContext.createBufferSource();
+				player.buffer = buffer;
+				player.connect(audioContext.destination);
+				player.start();
+			});
+	})();
+</script>

@@ -1,173 +1,276 @@
 ;(function(){
 
-    var User = require('./user'), SEA = User.SEA, Gun = User.GUN, get = require('./shim').get, noop = function(){}, u;
-    // now that we have created a user, we want to authenticate them!
-    User.prototype.auth = function(...args){ // TODO: this PR with arguments need to be cleaned up / refactored.
-      var pair = (get(args[0], 'pub') || get(args[0], 'epub')) ? args[0] : (get(args[1], 'pub') || get(args[1], 'epub')) ? args[1] : null;
-      var alias = !pair && typeof args[0] === 'string' ? args[0] : null;
-      var pass = (alias || (pair && !(get(pair, 'priv') && get(pair, 'epriv')))) && typeof args[1] === 'string' ? args[1] : null;
-      var cb = args.filter(arg => typeof arg === 'function')[0] || null; // cb now can stand anywhere, after alias/pass or pair
-      var opt = args && args.length > 1 && typeof args[args.length-1] === 'object' ? args[args.length-1] : {}; // opt is always the last parameter which typeof === 'object' and stands after cb
-      opt = (opt && 'object' === typeof opt) ? opt : {};
-      var retries = 9;
-      if(typeof opt.retries === 'number' && isFinite(opt.retries)){
-        retries = Math.max(0, Math.floor(opt.retries));
-      }
+const User = require('./user');
+const SEA = User.SEA;
+const Gun = User.GUN;
+const get = require('./shim').get;
+const noop = function () {};
+// user.auth(alias, password, callback, opt) or user.auth(pair, callback, opt)
+// Logs in. A pair with private keys is used directly; an incomplete pair needs the password
+// too. Calls back the user's context, or {err}. Also emits 'auth' on the root.
+// opt.change: new password. opt.retries: how often to look up the alias again (default 9).
+// Returns the chain.
+// TODO: the argument handling needs a cleanup.
+User.prototype.auth = function (...args) {
+	let retries;
+	let pair =
+		get(args[0], 'pub') || get(args[0], 'epub')
+			? args[0]
+			: get(args[1], 'pub') || get(args[1], 'epub')
+				? args[1]
+				: null;
+	let alias = !pair && typeof args[0] === 'string' ? args[0] : null;
+	const pass =
+		(alias || (pair && !(get(pair, 'priv') && get(pair, 'epriv')))) && typeof args[1] === 'string'
+			? args[1]
+			: null;
+	// The callback may stand anywhere after the credentials.
+	const callback = args.filter((arg) => typeof arg === 'function')[0] || null;
+	// Options are the last argument, if that is an object.
+	let opt =
+		args && args.length > 1 && typeof args[args.length - 1] === 'object' ? args[args.length - 1] : {};
+	opt = opt && typeof opt === 'object' ? opt : {};
+	retries = 9;
+	if (typeof opt.retries === 'number' && isFinite(opt.retries)) {
+		retries = Math.max(0, Math.floor(opt.retries));
+	}
 
-      var gun = this, cat = (gun._), root = gun.back(-1);
-      
-      if(cat.ing){
-        (cb || noop)({err: Gun.log("User is already being created or authenticated!"), wait: true});
-        return gun;
-      }
-      cat.ing = true;
-      
-      var act = {};
-      act.a = function(data){
-        if(!data){ return act.b() }
-        if(!get(data, 'pub')){
-          var tmp = []; Object.keys(data).forEach(function(k){ if('_'==k){ return } tmp.push(data[k]) })
-          return act.b(tmp);
-        }
-        if(act.name){ return act.f(data) }
-        act.c(get(act.data = data, 'auth'));
-      }
-      act.b = function(list){
-        var get = (act.list = (act.list||[]).concat(list||[])).shift();
-        if(u === get){
-          if(act.name){ return act.err('Your user account is not published for dApps to access, please consider syncing it online, or allowing local access by adding your device as a peer.') }
-          if(alias && retries--){
-            root.get('~@'+alias).once(act.a);
-            return;
-          }
-          return act.err('Wrong user or password.') 
-        }
-        root.get(get).once(act.a);
-      }
-      act.c = function(auth){
-        if(u === auth){ return act.b() }
-        if('string' == typeof auth){ return act.c(obj_ify(auth)) } // in case of legacy
-        var actSalt = get(act.auth = auth, 's');
-        SEA.work(pass, actSalt, act.d, act.enc); // the proof of work is evidence that we've spent some time/effort trying to log in, this slows brute force.
-      }
-      act.d = function(proof){
-        SEA.decrypt(get(act.auth, 'ek'), proof, act.e, act.enc);
-      }
-      act.e = function(half){
-        if(u === half){
-          if(!act.enc){ // try old format
-            act.enc = {encode: 'utf8'};
-            return act.c(act.auth);
-          } act.enc = null; // end backwards
-          return act.b();
-        }
-        act.half = half;
-        act.f(act.data);
-      }
-      act.f = function(pair){
-        var half = act.half || {}, data = act.data || {};
-        var p = {pub: get(pair, 'pub') || get(data, 'pub'), epub: get(pair, 'epub') || get(data, 'epub'), priv: get(pair, 'priv') || get(half, 'priv'), epriv: get(pair, 'epriv') || get(half, 'epriv')};
-        var kpub = get(pair, 'kpub') || get(data, 'kpub'), kpriv = get(pair, 'kpriv') || get(half, 'kpriv');
-        if(kpub){ p.kpub = kpub; }
-        if(kpriv){ p.kpriv = kpriv; }
-        act.g(act.lol = p);
-      }
-      act.g = function(pair){
-        if(!pair || !get(pair, 'pub') || !get(pair, 'epub')){ return act.b() }
-        act.pair = pair;
-        var user = (root._).user, at = (user._);
-        var tmp = at.tag;
-        var upt = at.opt;
-        at = user._ = root.get('~'+pair.pub)._;
-        at.opt = upt;
-        // add our credentials in-memory only to our root user instance
-        user.is = {pub: pair.pub, epub: pair.epub, alias: alias || pair.pub};
-        if(get(pair, 'kpub')){ user.is.kpub = get(pair, 'kpub'); }
-        at.sea = act.pair;
-        cat.ing = false;
-        try{if(pass && u == get(obj_ify(get(cat.root.graph['~'+pair.pub], 'auth')), ':')){ opt.shuffle = opt.change = pass; } }catch(e){} // migrate UTF8 & Shuffle!
-        get(opt, 'change')? act.z() : (cb || noop)(at);
-        if(SEA.window && ((gun.back('user')._).opt||opt).remember){
-          // TODO: this needs to be modular.
-          try{var sS = {};
-          sS = SEA.window.sessionStorage; // TODO: FIX BUG putting on `.is`!
-          sS.recall = true;
-          sS.pair = JSON.stringify(pair); // auth using pair is more reliable than alias/pass
-          }catch(e){}
-        }
-        try{
-          if(root._.tag.auth){ // auth handle might not be registered yet
-          (root._).on('auth', at) // TODO: Deprecate this, emit on user instead! Update docs when you do.
-          } else { setTimeout(function(){ (root._).on('auth', at) },1) } // if not, hackily add a timeout.
-          //at.on('auth', at) // Arrgh, this doesn't work without event "merge" code, but "merge" code causes stack overflow and crashes after logging in & trying to write data.
-        }catch(e){
-          Gun.log("Your 'auth' callback crashed with:", e);
-        }
-      }
-      act.h = function(data){
-        var auth = get(data, 'auth');
-        if(!data || !auth || !pass){ return act.b() }
-        alias = get(data, 'alias') || ("~" + pair.pub);
-        pair = null;
-        act.data = data;
-        act.c(auth);
-      }
-      act.z = function(){
-        // password update so encrypt private key using new pwd + salt
-        act.salt = String.random(64); // pseudo-random
-        SEA.work(get(opt, 'change'), act.salt, act.y);
-      }
-      act.y = function(proof){
-        var ek = {priv: act.pair.priv, epriv: act.pair.epriv};
-        if(get(act.pair, 'kpriv')){ ek.kpriv = get(act.pair, 'kpriv'); }
-        SEA.encrypt(ek, proof, act.x, {raw:1});
-      }
-      act.x = function(auth){
-        act.w(JSON.stringify({ek: auth, s: act.salt}));
-      }
-      act.w = function(auth){
-        if(get(opt, 'shuffle') && act.data){ // delete in future!
-          console.log('migrate core account from UTF8 & shuffle');
-          var tmp = Object.create(null); Object.keys(act.data).forEach(function(k){ tmp[k] = act.data[k] });
-          delete tmp._;
-          tmp.auth = auth;
-          root.get('~'+act.pair.pub).put(tmp);
-        } // end delete
-        root.get('~'+act.pair.pub).get('auth').put(auth, cb || noop);
-      }
-      act.err = function(e){
-        var ack = {err: Gun.log(e || 'User cannot be found!')};
-        cat.ing = false;
-        (cb || noop)(ack);
-      }
-      act.plugin = function(name){
-        if(!(act.name = name)){ return act.err() }
-        var tmp = [name];
-        if('~' !== name[0]){
-          tmp[1] = '~'+name;
-          tmp[2] = '~@'+name;
-        }
-        act.b(tmp);
-      }
-      if(pair){
-        if(get(pair, 'priv') && get(pair, 'epriv'))
-          act.g(pair);
-        else
-          root.get('~'+pair.pub).once(act.h);
-      } else
-      if(alias){
-        root.get('~@'+alias).once(act.a);
-      } else
-      if(!alias && !pass){
-        SEA.name(act.plugin);
-      }
-      return gun;
-    }
-    function obj_ify(o){
-      if('string' != typeof o){ return o }
-      try{o = JSON.parse(o);
-      }catch(e){o={}};
-      return o;
-    }
-  
+	const gun = this;
+	const context = gun._;
+	const root = gun.back(-1);
+
+	if (context.ing) {
+		(callback || noop)({ err: Gun.log('User is already being created or authenticated!'), wait: true });
+		return gun;
+	}
+	context.ing = true;
+
+	// Steps: a/b find an account with this alias, c-e decrypt its keys, f/g finish the login,
+	// h handles an incomplete pair, z-w change the password. `act` holds their shared state.
+	// An alias can belong to several accounts, so when one fails, b tries the next.
+	const act = {};
+	// a: received an alias list (links to accounts) or an account.
+	act.a = function (data) {
+		if (!data) {
+			return act.b();
+		}
+		if (!get(data, 'pub')) {
+			const links = [];
+			Object.keys(data).forEach((key) => {
+				if (key == '_') {
+					return;
+				}
+				links.push(data[key]);
+			});
+			return act.b(links);
+		}
+		if (act.name) {
+			return act.f(data);
+		}
+		act.c(get((act.data = data), 'auth'));
+	};
+	// b: queue more candidates and load the next; when none is left, retry or give up.
+	act.b = function (list) {
+		const candidate = (act.list = (act.list || []).concat(list || [])).shift();
+		if (candidate === undefined) {
+			if (act.name) {
+				return act.err(
+					'Your user account is not published for dApps to access, please consider syncing it online, or allowing local access by adding your device as a peer.'
+				);
+			}
+			if (alias && retries--) {
+				root.get('~@' + alias).once(act.a);
+				return;
+			}
+			return act.err('Wrong user or password.');
+		}
+		root.get(candidate).once(act.a);
+	};
+	// c: got the account's `auth` ({ek: encrypted keys, s: salt}); stretch the password.
+	act.c = function (auth) {
+		if (auth === undefined) {
+			return act.b();
+		}
+		// Usually stored as JSON text.
+		if (typeof auth === 'string') {
+			return act.c(parseObject(auth));
+		}
+		const actSalt = get((act.auth = auth), 's');
+		SEA.work(pass, actSalt, act.d, act.enc);
+	};
+	act.d = function (proof) {
+		SEA.decrypt(get(act.auth, 'ek'), proof, act.e, act.enc);
+	};
+	// e: `half` is the decrypted private half of the pair, undefined if the password is wrong.
+	act.e = function (half) {
+		if (half === undefined) {
+			if (!act.enc) {
+				// Try again with the old utf8 format.
+				act.enc = { encode: 'utf8' };
+				return act.c(act.auth);
+			}
+			act.enc = null;
+			return act.b();
+		}
+		act.half = half;
+		act.f(act.data);
+	};
+	// f: assemble the full pair from the given pair, the account and the decrypted half.
+	act.f = function (pair) {
+		const half = act.half || {};
+		const data = act.data || {};
+		const fullPair = {
+			pub: get(pair, 'pub') || get(data, 'pub'),
+			epub: get(pair, 'epub') || get(data, 'epub'),
+			priv: get(pair, 'priv') || get(half, 'priv'),
+			epriv: get(pair, 'epriv') || get(half, 'epriv')
+		};
+		const kpub = get(pair, 'kpub') || get(data, 'kpub');
+		const kpriv = get(pair, 'kpriv') || get(half, 'kpriv');
+		if (kpub) {
+			fullPair.kpub = kpub;
+		}
+		if (kpriv) {
+			fullPair.kpriv = kpriv;
+		}
+		act.g((act.lol = fullPair));
+	};
+	// g: logged in; point the user chain at the account and tell everyone.
+	act.g = function (pair) {
+		if (!pair || !get(pair, 'pub') || !get(pair, 'epub')) {
+			return act.b();
+		}
+		act.pair = pair;
+		const user = root._.user;
+		let userContext = user._;
+		const userOptions = userContext.opt;
+		userContext = user._ = root.get('~' + pair.pub)._;
+		userContext.opt = userOptions;
+		// The credentials are kept in memory only, on the root's user.
+		user.is = { pub: pair.pub, epub: pair.epub, alias: alias || pair.pub };
+		if (get(pair, 'kpub')) {
+			user.is.kpub = get(pair, 'kpub');
+		}
+		userContext.sea = act.pair;
+		context.ing = false;
+		// Accounts in the old format are saved again, by "changing" to the same password.
+		try {
+			if (pass && get(parseObject(get(context.root.graph['~' + pair.pub], 'auth')), ':') == undefined) {
+				opt.shuffle = opt.change = pass;
+			}
+		} catch (error) {}
+		if (get(opt, 'change')) {
+			act.z();
+		} else {
+			(callback || noop)(userContext);
+		}
+		if (SEA.window && (gun.back('user')._.opt || opt).remember) {
+			// TODO: this needs to be modular.
+			try {
+				let session = {};
+				session = SEA.window.sessionStorage; // TODO: FIX BUG putting on `.is`!
+				session.recall = true;
+				session.pair = JSON.stringify(pair); // auth using pair is more reliable than alias/pass
+			} catch (error) {}
+		}
+		try {
+			if (root._.tag.auth) {
+				// TODO: deprecate this and emit on the user instead (update the docs then).
+				root._.on('auth', userContext);
+			} else {
+				// No listener yet: give the app a moment to register one.
+				setTimeout(() => {
+					root._.on('auth', userContext);
+				}, 1);
+			}
+		} catch (error) {
+			Gun.log("Your 'auth' callback crashed with:", error);
+		}
+	};
+	// h: loaded the account of a pair without private keys; decrypt them with the password.
+	act.h = function (data) {
+		const auth = get(data, 'auth');
+		if (!data || !auth || !pass) {
+			return act.b();
+		}
+		alias = get(data, 'alias') || '~' + pair.pub;
+		pair = null;
+		act.data = data;
+		act.c(auth);
+	};
+	// z, y, x, w: encrypt the private keys with the new password and save them.
+	act.z = function () {
+		act.salt = String.random(64);
+		SEA.work(get(opt, 'change'), act.salt, act.y);
+	};
+	act.y = function (proof) {
+		const secretKeys = { priv: act.pair.priv, epriv: act.pair.epriv };
+		if (get(act.pair, 'kpriv')) {
+			secretKeys.kpriv = get(act.pair, 'kpriv');
+		}
+		SEA.encrypt(secretKeys, proof, act.x, { raw: 1 });
+	};
+	act.x = function (auth) {
+		act.w(JSON.stringify({ ek: auth, s: act.salt }));
+	};
+	act.w = function (auth) {
+		if (get(opt, 'shuffle') && act.data) {
+			// Old account: write every property again. To be removed in the future.
+			console.log('migrate core account from UTF8 & shuffle');
+			const migrated = Object.create(null);
+			Object.keys(act.data).forEach((key) => {
+				migrated[key] = act.data[key];
+			});
+			delete migrated._;
+			migrated.auth = auth;
+			root.get('~' + act.pair.pub).put(migrated);
+		}
+		root
+			.get('~' + act.pair.pub)
+			.get('auth')
+			.put(auth, callback || noop);
+	};
+	act.err = function (reason) {
+		const ack = { err: Gun.log(reason || 'User cannot be found!') };
+		context.ing = false;
+		(callback || noop)(ack);
+	};
+	// Login by name or soul only, with the name coming from SEA.name.
+	act.plugin = function (name) {
+		if (!(act.name = name)) {
+			return act.err();
+		}
+		const candidates = [name];
+		if (name[0] !== '~') {
+			candidates[1] = '~' + name;
+			candidates[2] = '~@' + name;
+		}
+		act.b(candidates);
+	};
+	if (pair) {
+		if (get(pair, 'priv') && get(pair, 'epriv')) {
+			act.g(pair);
+		} else {
+			root.get('~' + pair.pub).once(act.h);
+		}
+	} else if (alias) {
+		root.get('~@' + alias).once(act.a);
+	} else if (!alias && !pass) {
+		SEA.name(act.plugin);
+	}
+	return gun;
+};
+// Parses JSON text; {} if invalid. Non-strings are returned as they are.
+function parseObject(value) {
+	if (typeof value !== 'string') {
+		return value;
+	}
+	try {
+		value = JSON.parse(value);
+	} catch (error) {
+		value = {};
+	}
+	return value;
+}
+	
 }());

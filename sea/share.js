@@ -1,139 +1,142 @@
 ;(function(){
 
-    var User = require('./user'), SEA = User.SEA, Gun = User.GUN, get = require('./shim').get, noop = function(){};
-    User.prototype.pair = function(){
-      var user = this, proxy; // undeprecated, hiding with proxies.
-      try{ proxy = new Proxy({DANGER:'\u2620'}, {get: function(t,p,r){
-        var sea;
-        if(!get(user, 'is') || !(sea = get(get(user, '_'), 'sea'))){ return }
-        return get(sea, p);
-      }})}catch(e){}
-      return proxy;
-    }
-    // If authenticated user wants to delete his/her account, let's support it!
-    User.prototype.delete = async function(alias, pass, cb){
-      console.log("user.delete() IS DEPRECATED AND WILL BE MOVED TO A MODULE!!!");
-      var gun = this, root = gun.back(-1), user = gun.back('user');
-      try {
-        user.auth(alias, pass, function(ack){
-          var pub = (user.is||{}).pub;
-          // Delete user data
-          user.map().once(function(){ this.put(null) });
-          // Wipe user data from memory
-          user.leave();
-          (cb || noop)({ok: 0});
-        });
-      } catch (e) {
-        Gun.log('User.delete failed! Error:', e);
-      }
-      return gun;
-    }
-    User.prototype.alive = async function(){
-      console.log("user.alive() IS DEPRECATED!!!");
-      const gunRoot = this.back(-1)
-      try {
-        // All is good. Should we do something more with actual recalled data?
-        await authRecall(gunRoot)
-        return gunRoot._.user._
-      } catch (e) {
-        const err = 'No session!'
-        Gun.log(err)
-        throw { err }
-      }
-    }
-    User.prototype.trust = async function(user){
-      console.log("`.trust` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!");
-      // TODO: BUG!!! SEA `node` read listener needs to be async, which means core needs to be async too.
-      //gun.get('alice').get('age').trust(bob);
-      if (Gun.is(user)) {
-        user.get('pub').get((ctx, ev) => {
-          console.log(ctx, ev)
-        })
-      }
-      user.get('trust').get(path).put(theirPubkey);
+const User = require('./user');
+const SEA = User.SEA;
+const Gun = User.GUN;
+const get = require('./shim').get;
+const noop = function () {};
+// The logged-in user's key pair, behind a proxy that reads each key on access, so that
+// logging or copying the object does not expose the private keys.
+User.prototype.pair = function () {
+	const user = this;
+	let proxy;
+	try {
+		proxy = new Proxy(
+			{ DANGER: '\u2620' },
+			{
+				get: function (target, property, receiver) {
+					let sea;
+					if (!get(user, 'is') || !(sea = get(get(user, '_'), 'sea'))) {
+						return;
+					}
+					return get(sea, property);
+				}
+			}
+		);
+	} catch (error) {}
+	return proxy;
+};
+// Deprecated: logs in, writes null to every property of the account, then logs out.
+User.prototype.delete = async function (alias, pass, callback) {
+	console.log('user.delete() IS DEPRECATED AND WILL BE MOVED TO A MODULE!!!');
+	const gun = this;
+	const user = gun.back('user');
+	try {
+		user.auth(alias, pass, (ack) => {
+			user.map().once(function () {
+				this.put(null);
+			});
+			user.leave();
+			(callback || noop)({ ok: 0 });
+		});
+	} catch (error) {
+		Gun.log('User.delete failed! Error:', error);
+	}
+	return gun;
+};
+// Deprecated: check `user.is` instead. Resolves to the user's context if someone is logged in,
+// otherwise rejects with {err: 'No session!'}.
+User.prototype.alive = async function () {
+	console.log('user.alive() IS DEPRECATED!!!');
+	const user = this.back(-1)._.user;
+	if (user && user.is) {
+		return user._;
+	}
+	const err = 'No session!';
+	Gun.log(err);
+	throw { err };
+};
+// The keys from `chain` up to its user, joined.
+function pathInUser(chain) {
+	let path = '';
+	chain.back((context) => {
+		if (context.is) {
+			return;
+		}
+		path += context.get || '';
+	});
+	return path;
+}
+// Unfinished: user.get('name').trust(otherUser) only records the other user's public key in our
+// `trust` table, under the path of this chain. Nothing reads that table yet.
+// Idea: look up the value on this chain and the trust table for its path, read the path
+// for every trusted key, then mix the results.
+User.prototype.trust = async function (otherUser) {
+	console.log('`.trust` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
+	// TODO: BUG: the SEA read listener needs to be async, so core needs to be async too.
+	const user = this.back(-1).user();
+	const path = pathInUser(this);
+	const theirPub = await otherUser.get('pub').then();
+	if (!user.is || !path || !theirPub) {
+		throw { err: 'Trust needs a logged in user, a path and a user to trust.' };
+	}
+	user.get('trust').get(path).put(theirPub);
+};
+// Experimental: lets `recipient` (a user chain) decrypt the value at this path. The path has
+// one random secret, stored encrypted for us and, here, for the recipient.
+User.prototype.grant = function (recipient, callback) {
+	console.log('`.grant` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
+	const gun = this;
+	const user = gun.back(-1).user();
+	const pair = user._.sea;
+	const path = pathInUser(gun);
+	(async function () {
+		let encrypted;
+		let secret = await user.get('grant').get(pair.pub).get(path).then();
+		secret = await SEA.decrypt(secret, pair);
+		if (!secret) {
+			secret = SEA.random(16).toString();
+			encrypted = await SEA.encrypt(secret, pair);
+			user.get('grant').get(pair.pub).get(path).put(encrypted);
+		}
+		let pub = recipient.get('pub').then();
+		let epub = recipient.get('epub').then();
+		pub = await pub;
+		epub = await epub;
+		const sharedSecret = await SEA.secret(epub, pair);
+		encrypted = await SEA.encrypt(secret, sharedSecret);
+		user.get('grant').get(pub).get(path).put(encrypted, callback);
+	})();
+	return gun;
+};
+// Experimental: saves `data` at this path, encrypted with the path's own secret.
+User.prototype.secret = function (data, callback) {
+	console.log('`.secret` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
+	const gun = this;
+	const user = gun.back(-1).user();
+	const pair = user.pair();
+	let path = '';
+	gun.back((context) => {
+		if (context.is) {
+			return;
+		}
+		path += context.get || '';
+	});
+	(async function () {
+		let encrypted;
+		let secret = await user.get('trust').get(pair.pub).get(path).then();
+		secret = await SEA.decrypt(secret, pair);
+		if (!secret) {
+			secret = SEA.random(16).toString();
+			encrypted = await SEA.encrypt(secret, pair);
+			user.get('trust').get(pair.pub).get(path).put(encrypted);
+		}
+		encrypted = await SEA.encrypt(data, secret);
+		gun.put(encrypted, callback);
+	})();
+	return gun;
+};
 
-      // do a lookup on this gun chain directly (that gets bob's copy of the data)
-      // do a lookup on the metadata trust table for this path (that gets all the pubkeys allowed to write on this path)
-      // do a lookup on each of those pubKeys ON the path (to get the collab data "layers")
-      // THEN you perform Jachen's mix operation
-      // and return the result of that to...
-    }
-    User.prototype.grant = function(to, cb){
-      console.log("`.grant` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!");
-      var gun = this, user = gun.back(-1).user(), pair = user._.sea, path = '';
-      gun.back(function(at){ if(at.is){ return } path += (at.get||'') });
-      (async function(){
-      var enc, sec = await user.get('grant').get(pair.pub).get(path).then();
-      sec = await SEA.decrypt(sec, pair);
-      if(!sec){
-        sec = SEA.random(16).toString();
-        enc = await SEA.encrypt(sec, pair);
-        user.get('grant').get(pair.pub).get(path).put(enc);
-      }
-      var pub = to.get('pub').then();
-      var epub = to.get('epub').then();
-      pub = await pub; epub = await epub;
-      var dh = await SEA.secret(epub, pair);
-      enc = await SEA.encrypt(sec, dh);
-      user.get('grant').get(pub).get(path).put(enc, cb);
-      }());
-      return gun;
-    }
-    User.prototype.secret = function(data, cb){
-      console.log("`.secret` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!");
-      var gun = this, user = gun.back(-1).user(), pair = user.pair(), path = '';
-      gun.back(function(at){ if(at.is){ return } path += (at.get||'') });
-      (async function(){
-      var enc, sec = await user.get('trust').get(pair.pub).get(path).then();
-      sec = await SEA.decrypt(sec, pair);
-      if(!sec){
-        sec = SEA.random(16).toString();
-        enc = await SEA.encrypt(sec, pair);
-        user.get('trust').get(pair.pub).get(path).put(enc);
-      }
-      enc = await SEA.encrypt(data, sec);
-      gun.put(enc, cb);
-      }());
-      return gun;
-    }
-
-    /**
-     * returns the decrypted value, encrypted by secret
-     * @returns {Promise<any>}
-     // Mark needs to review 1st before officially supported
-    User.prototype.decrypt = function(cb) {
-      let gun = this,
-        path = ''
-      gun.back(function(at) {
-        if (at.is) {
-          return
-        }
-        path += at.get || ''
-      })
-      return gun
-        .then(async data => {
-          if (data == null) {
-            return
-          }
-          const user = gun.back(-1).user()
-          const pair = user.pair()
-          let sec = await user
-            .get('trust')
-            .get(pair.pub)
-            .get(path)
-          sec = await SEA.decrypt(sec, pair)
-          if (!sec) {
-            return data
-          }
-          let decrypted = await SEA.decrypt(data, sec)
-          return decrypted
-        })
-        .then(res => {
-          cb && cb(res)
-          return res
-        })
-    }
-    */
-    module.exports = User
-  
+module.exports = User;
+	
 }());

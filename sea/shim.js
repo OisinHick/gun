@@ -1,50 +1,112 @@
 ;(function(){
 
-    const SEA = require('./root')
-    const api = {Buffer: require('./buffer')}
-    var has = api.has = Object.prototype.hasOwnProperty, o = {}, u;
-    api.get = function(o, k){ var v; return (o && u !== (v = o[k]) && has.call(o, k)) ? v : u };
+// One interface over the platform's crypto, for browsers and Node:
+//   Buffer, crypto, subtle, ossl (Node only), random(length), TextEncoder, TextDecoder,
+//   has, get(object, key), parse(text), stringify(value)
+let crypto;
+const SEA = require('./root');
+const api = { Buffer: require('./buffer') };
+const hasOwn = (api.has = Object.prototype.hasOwnProperty);
+const empty = {};
+// Reads an own property only, so data from peers cannot reach inherited (or polluted)
+// prototype properties. Returns undefined if it is missing.
+api.get = function (object, key) {
+	let value;
+	return object && (value = object[key]) !== undefined && hasOwn.call(object, key) ? value : undefined;
+};
 
-    // ideally we can move away from JSON entirely? unlikely due to compatibility issues... oh well.
-    JSON.parseAsync = JSON.parseAsync || function(t,cb,r){ var u; try{ cb(u, JSON.parse(t,r)) }catch(e){ cb(e) } }
-    JSON.stringifyAsync = JSON.stringifyAsync || function(v,cb,r,s){ var u; try{ cb(u, JSON.stringify(v,r,s)) }catch(e){ cb(e) } }
+// Fallbacks with the callback(err, result) signature of lib/yson.js, which installs
+// non-blocking versions. These run synchronously.
+JSON.parseAsync =
+	JSON.parseAsync ||
+	function (text, callback, reviver) {
+		try {
+			callback(undefined, JSON.parse(text, reviver));
+		} catch (error) {
+			callback(error);
+		}
+	};
+JSON.stringifyAsync =
+	JSON.stringifyAsync ||
+	function (value, callback, replacer, space) {
+		try {
+			callback(undefined, JSON.stringify(value, replacer, space));
+		} catch (error) {
+			callback(error);
+		}
+	};
 
-    api.parse = function(t,r){ return new Promise(function(res, rej){
-      JSON.parseAsync(t,function(err, raw){ err? rej(err) : res(raw) },r);
-    })}
-    api.stringify = function(v,r,s){ return new Promise(function(res, rej){
-      JSON.stringifyAsync(v,function(err, raw){ err? rej(err) : res(raw) },r,s);
-    })}
+// Promise versions of the two functions above.
+api.parse = function (text, reviver) {
+	return new Promise((resolve, reject) => {
+		JSON.parseAsync(
+			text,
+			(err, parsed) => {
+				if (err) {
+					reject(err);
+				} else {
+					resolve(parsed);
+				}
+			},
+			reviver
+		);
+	});
+};
+api.stringify = function (value, replacer, space) {
+	return new Promise((resolve, reject) => {
+		JSON.stringifyAsync(
+			value,
+			(err, text) => {
+				if (err) {
+					reject(err);
+				} else {
+					resolve(text);
+				}
+			},
+			replacer,
+			space
+		);
+	});
+};
 
-    if(SEA.window){
-      api.crypto = SEA.window.crypto || SEA.window.msCrypto
-      api.subtle = (api.crypto||o).subtle || (api.crypto||o).webkitSubtle;
-      api.TextEncoder = SEA.window.TextEncoder;
-      api.TextDecoder = SEA.window.TextDecoder;
-      api.random = (len) => api.Buffer.from(api.crypto.getRandomValues(new Uint8Array(api.Buffer.alloc(len))));
-    }
-    if(!api.TextDecoder){
-      const { TextEncoder, TextDecoder } = require((u+'' == typeof MODULE?'.':'')+'./lib/text-encoding', 1);
-      api.TextDecoder = TextDecoder;
-      api.TextEncoder = TextEncoder;
-    }
-    if(!api.crypto){try{
-      var crypto = require('crypto', 1);
-      Object.assign(api, {crypto, random: (len) => api.Buffer.from(crypto.randomBytes(len))});      
-      const { Crypto: WebCrypto } = require('@peculiar/webcrypto', 1);
-      api.ossl = api.subtle = new WebCrypto({directory: 'ossl'}).subtle // ECDH
-    }catch(e){
-      var webcrypto = (crypto||o).webcrypto || ('undefined' != typeof globalThis && globalThis.crypto) || o;
-      api.crypto = api.crypto || (webcrypto.subtle && webcrypto);
-      api.ossl = api.subtle = webcrypto.subtle;
-      if(!api.random && webcrypto.getRandomValues){
-        api.random = (len) => api.Buffer.from(webcrypto.getRandomValues(new Uint8Array(api.Buffer.alloc(len))));
-      }
-      if(!api.subtle){
-        console.log("Please `npm install @peculiar/webcrypto` or add it to your package.json !");
-      }
-    }}
+if (SEA.window) {
+	api.crypto = SEA.window.crypto || SEA.window.msCrypto;
+	api.subtle = (api.crypto || empty).subtle || (api.crypto || empty).webkitSubtle;
+	api.TextEncoder = SEA.window.TextEncoder;
+	api.TextDecoder = SEA.window.TextDecoder;
+	api.random = (length) =>
+		api.Buffer.from(api.crypto.getRandomValues(new Uint8Array(api.Buffer.alloc(length))));
+}
+if (!api.TextDecoder) {
+	const { TextEncoder, TextDecoder } = require(
+		(undefined + '' === typeof MODULE ? '.' : '') + './lib/text-encoding',
+		1
+	);
+	api.TextDecoder = TextDecoder;
+	api.TextEncoder = TextEncoder;
+}
+if (!api.crypto) {
+	try {
+		crypto = require('crypto', 1);
+		Object.assign(api, { crypto, random: (length) => api.Buffer.from(crypto.randomBytes(length)) });
+		const { Crypto: WebCrypto } = require('@peculiar/webcrypto', 1);
+		api.ossl = api.subtle = new WebCrypto({ directory: 'ossl' }).subtle;
+	} catch (error) {
+		// The package is optional: fall back to the WebCrypto built into Node or globalThis.
+		const webcrypto =
+			(crypto || empty).webcrypto || (typeof globalThis !== 'undefined' && globalThis.crypto) || empty;
+		api.crypto = api.crypto || (webcrypto.subtle && webcrypto);
+		api.ossl = api.subtle = webcrypto.subtle;
+		if (!api.random && webcrypto.getRandomValues) {
+			api.random = (length) =>
+				api.Buffer.from(webcrypto.getRandomValues(new Uint8Array(api.Buffer.alloc(length))));
+		}
+		if (!api.subtle) {
+			console.log('Please `npm install @peculiar/webcrypto` or add it to your package.json !');
+		}
+	}
+}
 
-    module.exports = api
-  
+module.exports = api;
+	
 }());

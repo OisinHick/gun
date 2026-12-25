@@ -48,7 +48,7 @@ is mocha's own module, not `lib/utils.js`.
 | File | Lines | Evidence |
 |---|---|---|
 | `lib/hot.js` | 122 | Throws `ReferenceError: meta is not defined` on require; 0 refs |
-| `lib/mobile.js` | 27 | ESM `import` in CJS file → throws on require; only ref is a commented-out line in `browser.js`; RN example uses `text-encoding` directly, not this |
+| `lib/mobile.js` | 27 | **Restored later, see Phase 5.** Removed because it is ESM and fails under `require` in Node; it is meant for Metro (React Native), and the React Native guide tells people to import it |
 | `lib/uws.js` | 30 | `require('uws')` — package not in dependencies; only other ref is a commented-out require in `test/sea/sea_old.js`; self-labelled "Experimental" |
 | `lib/match.js` | 90 | `require('../src/type')` — target does not exist; the live `Gun.text.match` is defined inside `gun.js` itself (deprecated-shim section, ~line 2218) and used by `sea/certify.js`; standalone copy redundant + broken |
 
@@ -58,7 +58,7 @@ is mocha's own module, not `lib/utils.js`.
 | `lib/ipfs.js` | 45 | Header: "IPFS PLUGIN NOT OFFICIALLY MAINTAINED! PROBABLY WON'T WORK!"; 0 refs |
 | `lib/radisk2.js` | 525 | Prints "RADISK 2!!!!" on load; abandoned v2 experiment; 0 refs (live adapter is `lib/radisk.js`) |
 | `lib/rls.js` | 46 | Header: "DEPRECATED: use lib/rindexed.js or lib/ropfs.js instead"; only ref is a commented-out script tag |
-| `lib/ras.js` | 129 | Prints "DEPRECATED: lib/ras.js is deprecated..." on load (RN AsyncStorage adapter); 0 real refs |
+| `lib/ras.js` | 129 | **Restored later, see Phase 5.** Removed because it prints a deprecation notice; it works, and the React Native guide documents it |
 | `lib/wsproto.js` | 104 | Standalone WebSocket wrapper superseded by `lib/ws.js` (138 refs); 0 real refs (only its own doc comment) |
 | `lib/untitled.js` | 49 | Orphaned put-dispatch fragment; 0 refs |
 | `lib/role.js` | 60 | Experimental (`Gun.debug=1`, `console.log('********')`, unresolved design notes); 0 real refs |
@@ -123,6 +123,8 @@ each verified broken or scratch):**
 ### Batch 3 (2026-12-24) — 3 dead plugins deleted, list.js cleaned, README modernized
 
 **Deleted: `lib/not.js` (16 lines) — broken stub, zero refs.**
+- *Corrected in Phase 5:* tested against the current engine, `.not(callback)` never calls its
+  callback, so nothing that works today depends on it. The API page of the wiki did mention it.
 - Defined `Gun.chain.not`; nothing in the repo requires or loads it (word-boundary grep
   over js/html/json — no script tags in any test page either).
 - Code is broken beyond use: `this.get(ought, {not: cb})` passes a *function* where a
@@ -480,13 +482,9 @@ statements), and the type declarations reference no dangling APIs
 (`Gun.obj`/`Gun.text`/deleted modules). No doc changes were needed. (There is
 no `docs/` directory in this repo.)
 
-**Build-artifact note (`src/`):** `src/*.js` (21 tracked files) are generated
-from `gun.js` by `lib/unbuild.js`, and are only regenerated at publish time via
-`prepublishOnly` → `npm run unbuild`. Nothing requires `src/` at runtime
-(`package.json` `main` is the root `index.js`). `src/` is therefore deliberately
-left stale relative to this branch's `gun.js` edits — regenerating it on a
-cleanup branch would add noise to an unused artifact that is recreated on
-publish anyway.
+**Build-artifact note (`src/`):** `src/*.js` and `sea/*.js` are generated from `gun.js` and
+`sea.js` by `lib/unbuild.js`. Phase 4 left `src/` out of date on purpose; Phase 5 regenerated
+both, so that they match their sources again.
 
 ## Pre-push history hygiene (2026-12-25)
 
@@ -521,3 +519,124 @@ publishes none of these paths in any commit.
 | 8 | `node --check` ×14 + `npx mocha --exit` after lib comment pass | 183-11-0 |
 | 9 | `node --check` ×3 + 3-suite re-run after safe fixes | 183-11-0 / 31-0 / 42-1 |
 | pre-push | history-rewrite verification (tip diff, per-commit tree scan, load smoke, secret scan) | no code touched; GUN_LOADS_OK; 0 secret matches |
+
+## Phase 5 — readability pass over the whole codebase (2026-12-25)
+
+Goal: clear names, useful comments, current syntax and no dead code in every file, with the same
+behaviour as before.
+
+### What changed
+
+- **Names.** One- and two-letter variables were given names that say what they hold, in `gun.js`,
+  `sea.js`, `lib/`, `test/`, `examples/` and the scripts inside the HTML pages. Loop counters and
+  names that are part of an API kept their form. Property names on the wire, on disk and on the
+  chain (`put`, `get`, `#`, `>`, `_`, `tag`, `ack`, ...) are unchanged, since other peers, stored
+  data and plugins rely on them.
+- **Comments.** Files and non-obvious functions now say what they are for. Jokes, notes to self and
+  commented-out code were removed; warnings that still apply were kept and reworded.
+- **Syntax.** `const`/`let`, arrow functions and braces where they do not change meaning. Shipped
+  files stay within ES2017. Files that are loaded with a `<script>` tag keep their top-level `var`s,
+  because other scripts use them as globals.
+- **Formatting.** Prettier, with the settings now in `.prettierrc.json`.
+- **Generated files.** `src/` and `sea/` were regenerated from `gun.js` and `sea.js`.
+
+Left alone: vendored code (`test/mocha.js`, `test/expect.js`, `test/json2.js`, `lib/text-encoding`,
+`lib/ison.js`, `lib/wave.js`, jQuery, smoothie, the React Native copies of SEA and webview-crypto),
+stored test fixtures (`test/rad/old*`), and `gun.min.js` (see below).
+
+### How it was checked
+
+- Each renamed file was parsed before and after, and the two syntax trees compared with the names of
+  local variables ignored. They had to be equal. Files with a deliberate change are listed below.
+- The Node suites were run on the result (table at the end).
+- 52 HTML pages were opened in headless Chromium from the old and the new tree, without network.
+  Each page reported the same script errors, or none, in both.
+- `test/mocha.html` and `test/rad/mocha.html` were run in headless Chromium on both trees:
+  182 passing in the first, 34 in the second. "Read across the pages" in the second fails at random
+  in both trees (5 of 10 runs before, 4 of 10 after, with the same random seeds). `test/sea/sea.html`
+  stops with the same error in both.
+- Not run: the PANIC tests (they need several machines or browsers), the React Native, Angular and
+  Vue/SQLite example apps, and anything that needs a cloud account.
+
+### Fixed
+
+| File | Fault |
+|---|---|
+| `lib/reboot.js` | Replaced the whole crontab if it contained the letters "no" anywhere. Now only starts a new one if `crontab` says that there is none |
+| `lib/shunt.js` | Treated `/srv/app2` as being inside `/srv/app` when rewriting paths |
+| `lib/rs3.js` | Without the AWS SDK it failed on an undefined name; now it throws `AWS_SDK_NOT_INSTALLED` |
+| `rad.js`, `lib/time.js` | Used an undeclared variable |
+| `examples/infinite-scroll` | Undeclared variable, and options that leaked between instances |
+| `examples/vue/index.html` | Misspelled variable in a log message, which threw |
+| `examples/relay-sqlite-example` | Syntax error in `src/router/index.ts`; about 270 lines of dead code removed |
+| `test/ptsd` | Benchmarks read the source of their own functions; they now do so in a way that does not depend on formatting |
+| `npm run e2e` | Pointed to a file that does not exist. The test itself still needs `gun.wsp`, which GUN no longer has |
+
+Code that could only throw, fail to load or do nothing, now working. Each was run before and after:
+
+| File | Before | Now |
+|---|---|---|
+| `sea.js` `user.alive()` | always rejected | resolves if a user is logged in, otherwise rejects as before |
+| `sea.js` `user.trust(other)` | always threw | records the other user's public key under this path. Still unfinished: nothing reads it |
+| `sea.js` `user.leave(opt, callback)` | never called back | calls back `{ok: 0}` |
+| `lib/fork.js` | every message threw | instances sync, in both directions |
+| `lib/radix2.js` | did not load in Node | loads; same results as a plain sorted map |
+| `lib/time.js`, `lib/space.js` | did not load in Node; in `time.js`, objects were not saved, and asking for more items than exist never ended | load, save and read back |
+| `lib/level.js` | crashed on reads, writes were never acknowledged, adapters loaded after it were skipped | works, tested with a stand-in store |
+| `lib/list.js` | threw when adding an item | links items; no longer needs `lib/path.js` |
+| `lib/mix.js` | threw in Node, and needed a function that GUN no longer has | merges with the rules of `gun.js` |
+| `lib/forget.js` | crashed on every write in Node, did nothing in browsers | the souls in `opt.forget` are not stored |
+| `lib/debug.js`, `test/rad/crash.js`, `test/rad/recover.js`, `test/ptsd/spam.js`, `test/ptsd/memdisk.js` | used helpers that Node does not have | use plain JavaScript |
+| React, Angular, JSON and Vue examples, `test/panic/{set,users}.js`, `test/sea/sea.html` | called `.val()`, `.path()` or `.not()` | use `.once()` and `.get()` |
+| `examples/relay-sqlite-example`, `useNetworkStatus.ts` | used `gun` before creating it, and `getTalkFlowCore`, which does not exist | creates `gun` first and saves its own default peers |
+
+### Restored
+
+`lib/ras.js` and `lib/mobile.js`, removed in batch 1. The React Native guide tells people to import
+both. `lib/ras.js` was tested against a stand-in for AsyncStorage: it stores data and reads it back.
+
+### `gun.min.js` is out of date
+
+The committed file was built in 2022 and was not rebuilt here. Rebuilding would hand its users four
+years of engine changes at once, which is a decision for a release. `npm run unbuild` rebuilds it.
+
+### Known faults, not fixed
+
+Fixing these would change behaviour, or needs a decision.
+
+Security and safety:
+
+- `lib/verify.js` does nothing if it is loaded after `require('gun')`, and does not say so.
+- `lib/fence.js` uses IPv6 patterns that also match host names, for example `fedora.org`.
+- `lib/exit.js`: `gun stop <port>` may stop a process that is not GUN.
+
+Storage and network:
+
+- `rad.js`: a read sometimes misses a key near the border between two pages (the random failure above).
+- `lib/rindexed.js`: one failed open turns storage off for the session, and a write is reported as
+  done before its transaction completes.
+- `lib/radmigtmp.js`: the encoding of a link loses the soul that it points to.
+- `lib/store.js`: `false && id` switches off an argument.
+- `lib/webrtc.js`: one `peer` variable is shared between connections.
+- `lib/wsp.js`, `lib/http.js`, `lib/jsonp.js`, `lib/aws.js`, `lib/file.js` and `lib/memdisk.js` are written
+  for the message format of an older GUN. Making them work means writing them again, and GUN already has
+  working replacements: `lib/wire.js` for the network, `lib/rfs.js` and `lib/rs3.js` for storage.
+- `lib/erase.js` does nothing in browsers and throws in Node. Making it work would be unsafe: it would
+  delete the time of a deletion, after which an older peer could bring the deleted value back.
+- `gun.js` does not store a plain object inside nodes that are given fixed souls (found through `time.js`).
+- `gun.js`: since f8a6fb3, a `map()` listener can fire three times per item where it fired once.
+
+SEA:
+
+- The random text alphabet lacks the letter `Y`.
+
+Tests and examples:
+
+- Some PANIC tests use `Gun.obj`, `Gun.text` or `Gun.time`. These run in browsers, where `gun.js` still
+  provides them.
+- `examples/contact/index.html`: the private messages page was never finished; it uses a `sign` object
+  that does not exist.
+
+| Batch | Command | Result |
+|---|---|---|
+| Phase 5 | `npx mocha --exit` / sea / migrate | 183-11-0 / 42-1-0 / 31-0-0 (baseline) |

@@ -1,186 +1,359 @@
 ;(function(){
 
-var Gun = require('./root');
-Gun.chain.put = function(data, cb, as){ // I rewrote it :)
-	var gun = this, at = gun._, root = at.root;
-	as = as || {};
-	as.root = at.root;
-	as.run || (as.run = root.once);
-	stun(as, at.id); // set a flag for reads to check if this chain is writing.
-	as.ack = as.ack || cb;
-	as.via = as.via || gun;
-	as.data = as.data || data;
-	as.soul || (as.soul = at.soul || ('string' == typeof cb && cb));
-	var s = as.state = as.state || Gun.state();
-	if('function' == typeof data){ data(function(d){ as.data = d; gun.put(u,u,as) }); return gun }
-	if(!as.soul){ return get(as), gun }
-	as.$ = root.$.get(as.soul); // TODO: This may not allow user chaining and similar?
-	as.todo = [{it: as.data, ref: as.$}];
-	as.turn = as.turn || turn;
-	as.ran = as.ran || ran;
-	//var path = []; as.via.back(at => { at.get && path.push(at.get.slice(0,9)) }); path = path.reverse().join('.');
-	// TODO: Perf! We only need to stun chains that are being modified, not necessarily written to.
-	(function walk(){
-		var to = as.todo, at = to.pop(), d = at.it, cid = at.ref && at.ref._.id, v, k, cat, tmp, g;
-		stun(as, at.ref);
-		if(tmp = at.todo){
-			k = tmp.pop(); d = d[k];
-			if(tmp.length){ to.push(at) }
-		}
-		k && (to.path || (to.path = [])).push(k);
-		if(!(v = valid(d)) && !(g = Gun.is(d))){
-			if(!Object.plain(d)){ ran.err(as, "Invalid data: "+ check(d) +" at " + (as.via.back(function(at){at.get && tmp.push(at.get)}, tmp = []) || tmp.join('.'))+'.'+(to.path||[]).join('.')); return }
-			var seen = as.seen || (as.seen = []), i = seen.length;
-			while(i--){ if(d === (tmp = seen[i]).it){ v = d = tmp.link; break } }
-		}
-		if(k && v){ at.node = state_ify(at.node, k, s, d) } // handle soul later.
-		else {
-			if(!as.seen){ ran.err(as, "Data at root of graph must be a node (an object)."); return }
-			as.seen.push(cat = {it: d, link: {}, todo: g? [] : Object.keys(d).sort().reverse(), path: (to.path||[]).slice(), up: at}); // Any perf reasons to CPU schedule this .keys( ?
-			at.node = state_ify(at.node, k, s, cat.link);
-			!g && cat.todo.length && to.push(cat);
-			// ---------------
-			var id = as.seen.length;
-			(as.wait || (as.wait = {}))[id] = '';
-			tmp = (cat.ref = (g? d : k? at.ref.get(k) : at.ref))._;
-			if(!g && k && at.link['#'] && at.ref._.soul !== at.link['#'] && at.ref._.link !== at.link['#']){
-				cat.ref = root.$.get(at.link['#']).get(k);
-				tmp = cat.ref._;
+let noop;
+let setState;
+let isValid;
+let runInTurn;
+const Gun = require('./root');
+// Walks the data depth-first (job.todo). Each nested object becomes its own node, stored by
+// link, with every field stamped with one shared state. Each node needs a soul: an existing
+// one, a path-derived "parent/key" soul for new data, or a uuid. Chains with no soul are
+// wrapped via get(job). Once all souls are known, ran() sends job.graph out and routes acks to the callback.
+Gun.chain.put = function (data, callback, job) {
+	const gun = this;
+	const context = gun._;
+	const root = context.root;
+	job = job || {};
+	job.root = context.root;
+	if (!job.run) {
+		job.run = root.once;
+	}
+	stun(job, context.id); // tell reads that this chain is being written
+	job.ack = job.ack || callback;
+	job.via = job.via || gun;
+	job.data = job.data || data;
+	if (!job.soul) {
+		job.soul = context.soul || (typeof callback === 'string' && callback);
+	}
+	const state = (job.state = job.state || Gun.state());
+	if (typeof data === 'function') {
+		data((resolvedData) => {
+			job.data = resolvedData;
+			gun.put(undefined, undefined, job);
+		});
+		return gun;
+	}
+	if (!job.soul) {
+		get(job);
+		return gun;
+	}
+	job.$ = root.$.get(job.soul); // TODO: This may not allow user-defined chain types.
+	job.todo = [{ it: job.data, ref: job.$ }];
+	job.turn = job.turn || runInTurn;
+	job.ran = job.ran || ran;
+	// TODO: PERF: only chains that are really modified need to be held back.
+	(function walk() {
+		let waitId;
+		let isChain;
+		let scratch;
+		let child;
+		let key;
+		let parent;
+		const todo = job.todo;
+		parent = todo.pop();
+		let value = parent.it;
+		parent.ref && parent.ref._.id;
+		let validity;
+		stun(job, parent.ref);
+		scratch = parent.todo;
+		if (scratch) {
+			key = scratch.pop();
+			value = value[key];
+			if (scratch.length) {
+				todo.push(parent);
 			}
-			if(tmp = (d && (d._||'')['#']) || tmp.soul || tmp.link){
-				stun(as, cat.ref);
-				got({soul: tmp});
-			} else if(g){
-				cat.ref.get(got, {run: as.run, /*hatch: 0,*/ v2020:1, out:{get:{'.':' '}}});
-			} else if(at.fresh){
-				cat.fresh = 1;
-				stun(as, cat.ref);
-				got({soul: at.link['#'] + '/' + k});
-			} else if(k && !at.link['#']){
-				(at.wait || (at.wait = [])).push(function kid(){
-					var ref, l;
-					if(at.fresh){
-						cat.fresh = 1;
-						stun(as, cat.ref);
-						got({soul: at.link['#'] + '/' + k});
+		}
+		if (key) {
+			(todo.path || (todo.path = [])).push(key);
+		}
+		validity = isValid(value);
+		if (!validity && !(isChain = Gun.is(value))) {
+			if (!Object.plain(value)) {
+				ran.err(
+					job,
+					'Invalid data: ' +
+						describeType(value) +
+						' at ' +
+						(job.via.back(
+							(ancestor) => {
+								if (ancestor.get) {
+									scratch.push(ancestor.get);
+								}
+							},
+							(scratch = [])
+						) || scratch.join('.')) +
+						'.' +
+						(todo.path || []).join('.')
+				);
+				return;
+			}
+			const seen = job.seen || (job.seen = []);
+			let index = seen.length;
+			while (index--) {
+				if (value === (scratch = seen[index]).it) {
+					value = scratch.link;
+					validity = value;
+					break;
+				}
+			}
+		}
+		if (key && validity) {
+			parent.node = setState(parent.node, key, state, value);
+		} else {
+			if (!job.seen) {
+				ran.err(job, 'Data at root of graph must be a node (an object).');
+				return;
+			}
+			job.seen.push(
+				(child = {
+					it: value,
+					link: {},
+					todo: isChain ? [] : Object.keys(value).sort().reverse(),
+					path: (todo.path || []).slice(),
+					up: parent
+				})
+			);
+			parent.node = setState(parent.node, key, state, child.link);
+			if (!isChain && child.todo.length) {
+				todo.push(child);
+			}
+			// Find out which soul this object gets; got() is called as soon as it is known.
+			waitId = job.seen.length;
+			(job.wait || (job.wait = {}))[waitId] = '';
+			scratch = (child.ref = isChain ? value : key ? parent.ref.get(key) : parent.ref)._;
+			if (
+				!isChain &&
+				key &&
+				parent.link['#'] &&
+				parent.ref._.soul !== parent.link['#'] &&
+				parent.ref._.link !== parent.link['#']
+			) {
+				child.ref = root.$.get(parent.link['#']).get(key);
+				scratch = child.ref._;
+			}
+			scratch = (value && (value._ || '')['#']) || scratch.soul || scratch.link;
+			if (scratch) {
+				stun(job, child.ref);
+				got({ soul: scratch });
+			} else if (isChain) {
+				child.ref.get(got, { run: job.run, v2020: 1, out: { get: { '.': ' ' } } });
+			} else if (parent.fresh) {
+				child.fresh = 1;
+				stun(job, child.ref);
+				got({ soul: parent.link['#'] + '/' + key });
+			} else if (key && !parent.link['#']) {
+				(parent.wait || (parent.wait = [])).push(() => {
+					let childRef;
+					if (parent.fresh) {
+						child.fresh = 1;
+						stun(job, child.ref);
+						got({ soul: parent.link['#'] + '/' + key });
 						return;
 					}
-					cat.ref = ref = root.$.get(at.link['#']).get(k);
-					stun(as, ref);
-					(l = ref._.link)? got({soul: l}) : ref.get(got, {run: as.run, /*hatch: 0,*/ v2020:1, out:{get:{'.':' '}}});
+					child.ref = childRef = root.$.get(parent.link['#']).get(key);
+					stun(job, childRef);
+					const linkedSoul = childRef._.link;
+					if (linkedSoul) {
+						got({ soul: linkedSoul });
+					} else {
+						childRef.get(got, { run: job.run, v2020: 1, out: { get: { '.': ' ' } } });
+					}
 				});
 			} else {
-				cat.ref.get(got, {run: as.run, /*hatch: 0,*/ v2020:1, out:{get:{'.':' '}}}); // TODO: BUG! This should be got ONLY soul to prevent full data from being loaded. // Fixed now?
+				// TODO: This should fetch only the soul, not the full data.
+				child.ref.get(got, { run: job.run, v2020: 1, out: { get: { '.': ' ' } } });
 			}
-			//setTimeout(function(){ if(F){ return } console.log("I HAVE NOT BEEN CALLED!", path, id, cat.ref._.id, k) }, 9000); var F; // MAKE SURE TO ADD F = 1 below!
-			function got(msg, eve){
-				var end = cat.link['#'];
-				if(eve){ eve.off(); eve.rid(msg) } // TODO: Too early! Check all peers ack not found.
-				// TODO: BUG maybe? Make sure this does not pick up a link change wipe, that it uses the changing link instead.
-				var soul = end || msg.soul || (tmp = (msg.$$||msg.$)._||'').soul || tmp.link || ((tmp = tmp.put||'')._||'')['#'] || tmp['#'] || (((tmp = msg.put||'') && msg.$$)? tmp['#'] : (tmp['=']||tmp[':']||'')['#']);
-				!end && stun(as, msg.$);
-				if(!soul && !at.link['#']){ // check soul link above us
-					(at.wait || (at.wait = [])).push(function(){ got(msg, eve) }) // wait
+			function got(msg, listener) {
+				let soul;
+				const knownSoul = child.link['#'];
+				// TODO: Too early! Check that all peers replied "not found".
+				if (listener) {
+					listener.off();
+					listener.rid(msg);
+				}
+				// TODO: BUG? Make sure this does not pick up a cleared link instead of the changing one.
+				soul =
+					knownSoul ||
+					msg.soul ||
+					(scratch = (msg.$$ || msg.$)._ || '').soul ||
+					scratch.link ||
+					((scratch = scratch.put || '')._ || '')['#'] ||
+					scratch['#'] ||
+					((scratch = msg.put || '') && msg.$$
+						? scratch['#']
+						: (scratch['='] || scratch[':'] || '')['#']);
+				if (!knownSoul) {
+					stun(job, msg.$);
+				}
+				if (!soul && !parent.link['#']) {
+					// The parent's soul is not known yet: wait for it.
+					(parent.wait || (parent.wait = [])).push(() => {
+						got(msg, listener);
+					});
 					return;
 				}
-				if(!soul){
+				// Nothing exists there yet: derive a soul from the path.
+				if (!soul) {
 					soul = [];
-					(msg.$$||msg.$).back(function(at){
-						if(tmp = at.soul || at.link){ return soul.push(tmp) }
-						soul.push(at.get);
+					(msg.$$ || msg.$).back((ancestor) => {
+						scratch = ancestor.soul || ancestor.link;
+						if (scratch) {
+							return soul.push(scratch);
+						}
+						soul.push(ancestor.get);
 					});
 					soul = soul.reverse().join('/');
-					cat.fresh = 1;
+					child.fresh = 1;
 				}
-				cat.link['#'] = soul;
-				!g && (((as.graph || (as.graph = Object.create(null)))[soul] = (cat.node || (cat.node = {_:{}})))._['#'] = soul);
-				delete as.wait[id];
-				cat.wait && setTimeout.each(cat.wait, function(cb){ cb && cb() });
-				as.ran(as);
-			};
-			// ---------------
+				child.link['#'] = soul;
+				if (!isChain) {
+					((job.graph || (job.graph = Object.create(null)))[soul] =
+						child.node || (child.node = { _: {} }))._['#'] = soul;
+				}
+				delete job.wait[waitId];
+				if (child.wait) {
+					setTimeout.each(child.wait, (resume) => {
+						if (resume) {
+							resume();
+						}
+					});
+				}
+				job.ran(job);
+			}
 		}
-		if(!to.length){ return as.ran(as) }
-		as.turn(walk);
-	}());
+		if (!todo.length) {
+			return job.ran(job);
+		}
+		job.turn(walk);
+	})();
 	return gun;
-}
+};
 
-function stun(as, id){
-	if(!id){ return } id = (id._||'').id||id;
-	var run = as.root.stun || (as.root.stun = {on: Gun.on}), test = {}, tmp;
-	as.stun || (as.stun = run.on('stun', function(){ }));
-	if(tmp = run.on(''+id)){ tmp.the.last.next(test) }
-	if(test.run >= as.run){ return }
-	run.on(''+id, function(test){
-		if(as.stun.end){
-			this.off();
-			this.to.next(test);
-			return;
-		}
-		test.run = test.run || as.run;
-		test.stun = test.stun || as.stun; return;
-		if(this.to.to){
-			this.the.last.next(test);
-			return;
-		}
-		test.stun = as.stun;
-	});
-}
-
-function ran(as){
-	if(as.err){ ran.end(as.stun, as.root); return } // move log handle here.
-	if(as.todo.length || as.end || !Object.empty(as.wait)){ return } as.end = 1;
-	//(as.retry = function(){ as.acks = 0;
-	var cat = (as.$.back(-1)._), root = cat.root, ask = cat.ask(function(ack){
-		root.on('ack', ack);
-		if(ack.err && !ack.lack){ Gun.log(ack) }
-		if(++acks > (as.acks || 0)){ this.off() } // Adjustable ACKs! Only 1 by default.
-		if(!as.ack){ return }
-		as.ack(ack, this);
-	}, as.opt), acks = 0, stun = as.stun, tmp;
-	(tmp = function(){ // this is not official yet, but quick solution to hack in for now.
-		if(!stun){ return }
-		ran.end(stun, root);
-		setTimeout.each(Object.keys(stun = stun.add||''), function(cb){ if(cb = stun[cb]){cb()} }); // resume the stunned reads // Any perf reasons to CPU schedule this .keys( ?
-	}).hatch = tmp; // this is not official yet ^
-	//console.log(1, "PUT", as.run, as.graph);
-	if(as.ack && !as.ok){ as.ok = as.acks || 9 } // TODO: In future! Remove this! This is just old API support.
-	(as.via._).on('out', {put: as.out = as.graph, ok: as.ok && {'@': as.ok+1}, opt: as.opt, '#': ask, _: tmp});
-	//})();
-}; ran.end = function(stun,root){
-	stun.end = noop; // like with the earlier id, cheaper to make this flag a function so below callbacks do not have to do an extra type check.
-	if(stun.the.to === stun && stun === stun.the.last){ delete root.stun }
-	stun.off();
-}; ran.err = function(as, err){
-	(as.ack||noop).call(as, as.out = { err: as.err = Gun.log(err) });
-	as.ran(as);
-}
-
-function get(as){
-	var at = as.via._, tmp;
-	as.via = as.via.back(function(at){
-		if(at.soul || !at.get){ return at.$ }
-		tmp = as.data; (as.data = {})[at.get] = tmp;
-	});
-	if(!as.via || !as.via._.soul){
-		as.via = at.root.$.get(((as.data||'')._||'')['#'] || at.$.back('opt.uuid')())
-	}
-	as.via.put(as.data, as.ack, as);
-	
-
-	return;
-	if(at.get && at.back.soul){
-		tmp = as.data;
-		as.via = at.back.$;
-		(as.data = {})[at.get] = tmp; 
-		as.via.put(as.data, as.ack, as);
+// Mark a chain as being written by this put (root.stun registry). Reads that started
+// later on that chain (see any() in get) wait until the write finishes, then run.
+function stun(job, chainOrId) {
+	if (!chainOrId) {
 		return;
 	}
+	chainOrId = (chainOrId._ || '').id || chainOrId;
+	const registry = job.root.stun || (job.root.stun = { on: Gun.on });
+	const probe = {};
+	if (!job.stun) {
+		job.stun = registry.on('stun', () => {});
+	}
+	const existing = registry.on('' + chainOrId);
+	if (existing) {
+		existing.the.last.next(probe);
+	}
+	if (probe.run >= job.run) {
+		return;
+	}
+	registry.on('' + chainOrId, function (check) {
+		if (job.stun.end) {
+			this.off();
+			this.to.next(check);
+			return;
+		}
+		check.run = check.run || job.run;
+		check.stun = check.stun || job.stun;
+	});
 }
-function check(d, tmp){ return ((d && (tmp = d.constructor) && tmp.name) || typeof d) }
 
-var u, empty = {}, noop = function(){}, turn = setTimeout.turn, valid = Gun.valid, state_ify = Gun.state.ify;
-var iife = function(fn,as){fn.call(as||empty)}
+// Finish a put once nothing is pending: register an ask() for acks (the callback runs per ack, until
+// opt.acks is exceeded), then emit 'out' with the assembled graph. The message's `_` hatch
+// function ends the stun and resumes reads that were held. ran.err reports invalid data.
+function ran(job) {
+	let ackCount;
+	if (job.err) {
+		ran.end(job.stun, job.root);
+		return;
+	}
+	if (job.todo.length || job.end || !Object.empty(job.wait)) {
+		return;
+	}
+	job.end = 1;
+	const rootContext = job.$.back(-1)._;
+	const root = rootContext.root;
+	const askId = rootContext.ask(function (ack) {
+		root.on('ack', ack);
+		if (ack.err && !ack.lack) {
+			Gun.log(ack);
+		}
+		// By default only the first ack is reported.
+		if (++ackCount > (job.acks || 0)) {
+			this.off();
+		}
+		if (!job.ack) {
+			return;
+		}
+		job.ack(ack, this);
+	}, job.opt);
+	ackCount = 0;
+	let heldReads = job.stun;
+	const finish = function () {
+		// Runs when the batch ends: release the reads that were held back.
+		if (!heldReads) {
+			return;
+		}
+		ran.end(heldReads, root);
+		setTimeout.each(Object.keys((heldReads = heldReads.add || '')), (resume) => {
+			resume = heldReads[resume];
+			if (resume) {
+				resume();
+			}
+		});
+	};
+	finish.hatch = finish; // read by fire(). TODO: not an official API yet
+	// TODO: Only for old API support. Remove in future.
+	if (job.ack && !job.ok) {
+		job.ok = job.acks || 9;
+	}
+	job.via._.on('out', {
+		put: (job.out = job.graph),
+		ok: job.ok && { '@': job.ok + 1 },
+		opt: job.opt,
+		'#': askId,
+		_: finish
+	});
+}
+ran.end = function (stunHandle, root) {
+	// a function is truthy too, and can still be called like the listener it replaces
+	stunHandle.end = noop;
+	if (stunHandle.the.to === stunHandle && stunHandle === stunHandle.the.last) {
+		delete root.stun;
+	}
+	stunHandle.off();
+};
+ran.err = function (job, message) {
+	(job.ack || noop).call(job, (job.out = { err: (job.err = Gun.log(message)) }));
+	job.ran(job);
+};
+
+// For puts on a chain without a soul (e.g. gun.get("a").get("b").put(x)): wrap the data in
+// {key: data} for each level up to the nearest soul chain (or a new uuid), then put there.
+function get(job) {
+	let innerData;
+	const context = job.via._;
+	job.via = job.via.back((ancestor) => {
+		if (ancestor.soul || !ancestor.get) {
+			return ancestor.$;
+		}
+		innerData = job.data;
+		(job.data = {})[ancestor.get] = innerData;
+	});
+	if (!job.via || !job.via._.soul) {
+		job.via = context.root.$.get(((job.data || '')._ || '')['#'] || context.$.back('opt.uuid')());
+	}
+	job.via.put(job.data, job.ack, job);
+}
+// Name of a value's type for error messages, e.g. "Array".
+function describeType(value, constructorFn) {
+	return (value && (constructorFn = value.constructor) && constructorFn.name) || typeof value;
+}
+
+noop = function () {};
+runInTurn = setTimeout.turn;
+isValid = Gun.valid;
+setState = Gun.state.ify;
 	
 }());

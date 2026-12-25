@@ -1,216 +1,221 @@
-const panic   = require('panic-server');
+// PANIC test: the LevelDB storage adapter (lib/level.js).
+// Alice saves data, a server stores it in LevelDB and all of them are closed; a new server (Bob)
+// must then read the data from the database.
+// Needs the leveldown, levelup and encoding-down packages.
+// Run with: mocha test/panic/level.js
+
+const panic = require('panic-server');
 const clients = panic.clients;
 const manager = require('panic-manager')();
-const opts    = { radisk: false, localStorage: false, file: false };
+const opts = { radisk: false, localStorage: false, file: false };
 
 require('events').EventEmitter.defaultMaxListeners = Infinity;
 
 const config = {
-  ip      : require('ip').address(),
-  port    : 8765,
-  servers : 3,
-  route   : {
-    '/'          : __dirname + '/index.html',
-    '/gun.js'    : __dirname + '/../../gun.js',
-    '/jquery.js' : __dirname + '/../../examples/jquery.js'
-  }
+	ip: require('ip').address(),
+	port: 8765,
+	servers: 3,
+	route: {
+		'/': __dirname + '/index.html',
+		'/gun.js': __dirname + '/../../gun.js',
+		'/jquery.js': __dirname + '/../../examples/jquery.js'
+	}
 };
 
-const srv = panic.server();
-srv.on('request', (req, res) => {
-  config.route[req.url] && require('fs').createReadStream(config.route[req.url]).pipe(res);
-}).listen(config.port);
+const panicServer = panic.server();
+panicServer
+	.on('request', (req, res) => {
+		if (config.route[req.url]) {
+			require('fs').createReadStream(config.route[req.url]).pipe(res);
+		}
+	})
+	.listen(config.port);
 
 manager.start({
-  clients: Array(config.servers).fill().map((u,i) => ({
-    type: 'node',
-    port: config.port + i + 1,
-  })),
-  panic: `http://${config.ip}:${config.port}`
+	clients: Array(config.servers)
+		.fill()
+		.map((unused, i) => ({
+			type: 'node',
+			port: config.port + i + 1
+		})),
+	panic: `http://${config.ip}:${config.port}`
 });
 
 const servers = clients.filter('Node.js');
-const server  = servers.pluck(1);
-const alice   = servers.excluding(server).pluck(1);
-const bob     = servers.excluding(server).excluding(alice).pluck(1);
+const server = servers.pluck(1);
+const alice = servers.excluding(server).pluck(1);
+const bob = servers.excluding(server).excluding(alice).pluck(1);
 
-describe('Make sure the leveldb storage engine works', function() {
-  this.timeout(5 * 60 * 60 * 1000);
+describe('Make sure the leveldb storage engine works', function () {
+	this.timeout(5 * 60 * 60 * 1000);
 
-  it("servers have joined!", function() {
-    return servers.atLeast(config.servers);
-  });
+	it('servers have joined!', function () {
+		return servers.atLeast(config.servers);
+	});
 
-  it("GUN started!", function() {
-    return server.run(function(test) {
-      test.async();
-      const {config,opts} = test.props;
+	it('GUN started!', function () {
+		return server.run(
+			function (test) {
+				test.async();
+				const { config, opts } = test.props;
 
-      const leveldown = require('leveldown');
-      const encode    = require('encoding-down');
-      const levelup   = require('levelup');
+				const leveldown = require('leveldown');
+				const encode = require('encoding-down');
+				const levelup = require('levelup');
 
-      if (require('fs').existsSync('./lvldata')) {
-        console.error('Please delete previous data first!');
-        return;
-      }
+				if (require('fs').existsSync('./lvldata')) {
+					console.error('Please delete previous data first!');
+					return;
+				}
 
-      // Initialize leveldb
-      // const level = global.level = levelup(leveldown('./lvldata'));
-      const level = global.level = levelup(encode(leveldown('./lvldata'), { valueEncoding: 'json' }));
+				// Initialize leveldb
+				const level = (global.level = levelup(encode(leveldown('./lvldata'), { valueEncoding: 'json' })));
 
-      // Load the libraries under test
-      const Gun   = require('../../index');
-      const debug = require('../../lib/level');
+				// Load the libraries under test
+				const Gun = require('../../index');
+				const debug = require('../../lib/level');
 
-      // // Add debug message
-      // debug.on('create', () => console.log('LEVEL CREATE'));
-      // debug.on('get'   , key => console.log('LEVEL GET', key));
-      // debug.on('put'   , (key, value) => console.log('LEVEL PUT', key, value));
-      // // debug.on('list', () => console.log('LEVEL LIST'));
-      // debug.on('error' , err => console.log('LEVEL ERROR', err));
+				// Track state (so we can wait on put, it's called late by radisk)
+				global.state = 0;
+				debug.on('put', () => global.state++);
 
-      // Track state (so we can wait on put, it's called late by radisk)
-      global.state = 0;
-      debug.on('put', () => global.state++);
+				// Create server
+				opts.web = require('http').createServer(function (req, res) {
+					res.end('Number five is alive!');
+				});
 
-      // Create server
-      opts.web = require('http').createServer(function(req, res) {
-        res.end("Number five is alive!");
-      });
+				// Initialize gun & start server
+				const gun = (global.gun = Gun({ ...opts, level }));
+				opts.web.listen(config.port + 1, function () {
+					test.done();
+				});
+			},
+			{ config, opts }
+		);
+	});
 
-      // Initialize gun & start server
-      const gun = global.gun = Gun({ ...opts, level });
-      opts.web.listen(config.port + 1, function() {
-        test.done();
-      });
+	it('Alice saves data', function () {
+		return alice.run(
+			function (test) {
+				test.async();
+				const { config, opts } = test.props;
+				const Gun = require('../../index');
 
-    }, {config,opts});
-  });
+				// Start gun
+				const gun = (global.gun = Gun({
+					...opts,
+					peers: 'http://' + config.ip + ':' + (config.port + 1) + '/gun',
+					lack: 1000 * 60 * 60
+				}));
 
-  it("Alice saves data", function() {
-    return alice.run(function(test) {
-      test.async();
-      const {config,opts} = test.props;
-      const Gun           = require('../../index');
+				// Save data
+				// Timeout allows callbacks to fire before server read
+				const ref = gun.get('asdf');
+				ref.put({ hello: 'world' });
+				setTimeout(() => {
+					test.done();
+				}, 1);
+			},
+			{ config, opts }
+		);
+	});
 
-      // Start gun
-      const gun = global.gun = Gun({
-        ...opts,
-        peers: 'http://'+ config.ip + ':' + (config.port + 1) + '/gun',
-        lack : 1000 * 60 * 60,
-      });
+	it('Server read data', function () {
+		return server.run(function (test) {
+			test.async();
 
-      // Save data
-      // Timeout allows callbacks to fire before server read
-      const ref = gun.get('asdf');
-      ref.put({ hello: 'world' });
-      setTimeout(() => {
-        test.done();
-      }, 1);
-    }, {config,opts});
-  });
+			// Read data (triggers fetch from alice + write to disk)
+			const ref = gun.get('asdf');
+			ref.on((data) => {
+				if (data.hello !== 'world') {
+					return test.fail('Invalid data returned');
+				}
+				ref.off();
+				test.done();
+			});
+		});
+	});
 
-  it('Server read data', function() {
-    return server.run(function(test) {
-      test.async();
+	it('Wait for server to store', function () {
+		return server.run(function (test) {
+			test.async();
+			setTimeout(function awaitState() {
+				if (global.state < 2) {
+					return setTimeout(awaitState, 50);
+				}
+				test.done();
+			}, 50);
+		});
+	});
 
-      // Read data (triggers fetch from alice + write to disk)
-      const ref = gun.get('asdf');
-      ref.on(data => {
-        if (data.hello !== 'world') {
-          return test.fail('Invalid data returned');
-        }
-        ref.off();
-        test.done();
-      });
+	it('Close all original running nodes', function () {
+		clients.pluck(2).run(function () {
+			if (global.level) {
+				global.level.close(function () {
+					process.exit();
+				});
+			} else {
+				process.exit();
+			}
+		});
+	});
 
-    });
-  });
+	it('Start bob', function () {
+		return bob.run(
+			function (test) {
+				test.async();
+				const { config, opts } = test.props;
 
-  it('Wait for server to store', function() {
-    return server.run(function(test) {
-      test.async();
-      setTimeout(function awaitState() {
-        if (global.state < 2) return setTimeout(awaitState, 50);
-        test.done();
-      }, 50);
-    });
-  });
+				const leveldown = require('leveldown');
+				const encode = require('encoding-down');
+				const levelup = require('levelup');
 
-  it('Close all original running nodes', function() {
-    clients.pluck(2).run(function() {
-      if (global.level) {
-        global.level.close(function() {
-          process.exit();
-        });
-      } else {
-        process.exit();
-      }
-    });
-  });
+				// Initialize gun opts
+				const level = (global.level = levelup(encode(leveldown('./lvldata'), { valueEncoding: 'json' })));
 
-  it('Start bob', function() {
-    return bob.run(function(test) {
-      test.async();
-      const {config,opts} = test.props;
+				// Load the libraries under test
+				const Gun = require('../../index');
+				const debug = require('../../lib/level');
 
-      const leveldown = require('leveldown');
-      const encode    = require('encoding-down');
-      const levelup   = require('levelup');
+				// Create server
+				opts.web = require('http').createServer((req, res) => {
+					res.end('Number five is alive!');
+				});
 
-      // Initialize gun opts
-      const level = global.level = levelup(encode(leveldown('./lvldata'), { valueEncoding: 'json' }));
+				// Initialize gun & start server
+				const gun = (global.gun = Gun({ ...opts, level }));
+				opts.web.listen(config.port + 1, () => {
+					test.done();
+				});
+			},
+			{ config, opts }
+		);
+	});
 
-      // Load the libraries under test
-      const Gun   = require('../../index');
-      const debug = require('../../lib/level');
+	it('Bob read', function () {
+		return bob.run(function (test) {
+			test.async();
 
-      // // Add debug messages
-      // debug.on('get', key => console.log('LEVEL GET', key));
-      // debug.on('put', (key, value) => console.log('LEVEL PUT', key, value));
-      // // debug.on('list', () => console.log('LEVEL LIST'));
-      // debug.on('error', err => console.log('LEVEL ERROR', err));
+			// Read data
+			const ref = gun.get('asdf');
+			ref.on((data) => {
+				if (data.hello !== 'world') {
+					return test.fail('Invalid data returned');
+				}
+				ref.off();
+				test.done();
+			});
+		});
+	});
 
-      // Create server
-      opts.web = require('http').createServer((req, res) => {
-        res.end("Number five is alive!");
-      });
+	it('Shutdown bob', function () {
+		return clients.run(function () {
+			process.exit();
+		});
+	});
 
-      // Initialize gun & start server
-      const gun = global.gun = Gun({ ...opts, level });
-      opts.web.listen(config.port + 1, () => {
-        test.done();
-      });
-    }, {config,opts});
-  });
-
-  it('Bob read', function() {
-    return bob.run(function(test) {
-      test.async();
-
-      // Read data
-      const ref = gun.get('asdf');
-      ref.on(data => {
-        if (data.hello !== 'world') {
-          return test.fail('Invalid data returned');
-        }
-        ref.off();
-        test.done();
-      });
-
-    });
-  });
-
-  it('Shutdown bob', function() {
-    return clients.run(function() {
-      process.exit()
-    });
-  });
-
-  it("All finished!", function(done) {
-    srv.close();
-    done();
-  });
-
+	it('All finished!', function (done) {
+		panicServer.close();
+		done();
+	});
 });

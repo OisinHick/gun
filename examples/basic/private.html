@@ -75,161 +75,199 @@
 <script src="../../../gun/sea.js"></script>
 
 <script>
+	// Private profile: each field is encrypted, and access is granted per field and per user.
+	//
+	// First, make SEA return encrypted data as base64 text.
+	// Workaround for https://github.com/amark/gun/issues/783
 
-// extend SEA functions to base64 encode encrypted data
-// workaround for https://github.com/amark/gun/issues/783
+	(() => {
+		const originalEncrypt = SEA.encrypt;
+		SEA.encrypt = function (...args) {
+			return originalEncrypt.apply(this, args).then((encrypted) => btoa(JSON.stringify(encrypted)));
+		};
 
-(() => {
-  const _encrypt = SEA.encrypt;
-  SEA.encrypt = function(...args) {
-    return _encrypt.apply(this, args).then(enc => btoa(JSON.stringify(enc)));
-  }
+		const originalDecrypt = SEA.decrypt;
+		SEA.decrypt = function (data, ...args) {
+			try {
+				data = JSON.parse(atob(data));
+			} finally {
+				return originalDecrypt.apply(this, [data, ...args]);
+			}
+		};
+	})();
 
-  const _decrypt = SEA.decrypt;
-  SEA.decrypt = function(data, ...args) {
-    try     { data = JSON.parse(atob(data)); }
-    finally { return _decrypt.apply(this, [data, ...args]); }
-  }
-})();
+	// Replace two User functions to fix several issues,
+	// see https://github.com/amark/gun/issues/808
 
-// override User functions to fix several issues
-// see https://github.com/amark/gun/issues/808
+	// Let `recipient` decrypt the value at this path.
+	SEA.Gun.User.prototype.grant = function grant(recipient, callback) {
+		const gun = this;
+		const user = gun.back(-1).user();
+		const pair = user._.sea;
+		let path = '';
 
-SEA.Gun.User.prototype.grant = function grant(to, cb) {
-  const gun  = this;       const user = gun.back(-1).user();
-  const pair = user._.sea; let   path = '';
+		gun.back((context) => {
+			if (context.has) {
+				path += context.get;
+			}
+		});
 
-  gun.back(at => { if (at.has) { path += at.get; } });
+		(async () => {
+			let encrypted;
+			let secret;
 
-  (async () => {
-    let enc, sec;
+			secret = await user.get('trust').get(pair.pub).get(path).then();
+			if (secret) {
+				secret = await SEA.decrypt(secret, pair);
+			} else {
+				secret = SEA.random(24).toString();
+				encrypted = await SEA.encrypt(secret, pair);
 
-    if (sec = await user.get('trust').get(pair.pub).get(path).then()) {
-      sec = await SEA.decrypt(sec, pair);
+				user.get('trust').get(pair.pub).get(path).put(encrypted);
+			}
 
-    } else {
-      sec = SEA.random(24).toString();
-      enc = await SEA.encrypt(sec, pair);
+			let recipientPub = recipient.get('pub').then();
+			let recipientEpub = recipient.get('epub').then();
 
-      user.get('trust').get(pair.pub).get(path).put(enc);
-    }
+			recipientPub = await recipientPub;
+			recipientEpub = await recipientEpub;
 
-    let pub  = to.get('pub') .then();
-    let epub = to.get('epub').then();
+			const sharedSecret = await SEA.secret(recipientEpub, pair);
+			encrypted = await SEA.encrypt(secret, sharedSecret);
 
-    pub = await pub; epub = await epub;
+			// If this user has no access to anything yet, put an empty node first.
+			// Workaround for https://github.com/amark/gun/issues/844
 
-    const dh = await SEA.secret (epub, pair);
-    enc      = await SEA.encrypt(sec,  dh);
+			if (!(await user.get('trust').get(recipientPub).then())) {
+				await user.get('trust').get(recipientPub).get(path).put({}).then();
+			}
 
-    // if pub is not already in trust, first put an empty node
-    // workaround for https://github.com/amark/gun/issues/844
+			user.get('trust').get(recipientPub).get(path).put(encrypted, callback);
+		})();
 
-    if (!await user.get('trust').get(pub).then()) {
-      await user.get('trust').get(pub).get(path).put({}).then();
-    }
+		return gun;
+	};
 
-    user.get('trust').get(pub).get(path).put(enc, cb);
-  })();
+	// Encrypt data for ourselves (and everyone who gets access) and save it.
+	SEA.Gun.User.prototype.secret = function (data, callback) {
+		const gun = this;
+		const user = gun.back(-1).user();
+		const pair = user._.sea;
+		let path = '';
 
-  return gun;
-}
+		gun.back((context) => {
+			if (context.has) {
+				path += context.get;
+			}
+		});
 
-SEA.Gun.User.prototype.secret = function(data, cb) {
-  const gun  = this;       const user = gun.back(-1).user();
-  const pair = user._.sea; let   path = '';
+		(async () => {
+			let encrypted;
+			let secret;
 
-  gun.back(at => { if (at.has) { path += at.get; } });
+			secret = await user.get('trust').get(pair.pub).get(path).then();
+			if (secret) {
+				secret = await SEA.decrypt(secret, pair);
+			} else {
+				secret = SEA.random(24).toString();
+				encrypted = await SEA.encrypt(secret, pair);
 
-  (async () => {
-    let enc, sec;
+				user.get('trust').get(pair.pub).get(path).put(encrypted);
+			}
 
-    if (sec = await user.get('trust').get(pair.pub).get(path).then()) {
-      sec = await SEA.decrypt(sec, pair);
+			encrypted = await SEA.encrypt(data, secret);
+			gun.put(encrypted, callback);
+		})();
 
-    } else {
-      sec = SEA.random(24).toString();
-      enc = await SEA.encrypt(sec, pair);
+		return gun;
+	};
 
-      user.get('trust').get(pair.pub).get(path).put(enc);
-    }
+	var gun = Gun('http://localhost:8765/gun');
+	var user = gun.user();
+	var LI = {};
 
-    enc = await SEA.encrypt(data, sec);
-    gun.put(enc, cb);
-  })();
+	user.recall({ sessionStorage: true });
 
-  return gun;
-}
+	$('#up').on('click', (event) => {
+		user.create($('#alias').val(), $('#pass').val());
+	});
 
-var gun = Gun('http://localhost:8765/gun');
-var user = gun.user();
-var LI = {};
+	$('#sign').on('submit', (event) => {
+		event.preventDefault();
+		user.auth($('#alias').val(), $('#pass').val());
+	});
 
-user.recall({sessionStorage: true});
+	gun.on('auth', () => {
+		$('#sign').hide();
+		$('#profile').show();
+		const pub = user._.sea.pub;
+		$('#pub').val(pub);
+	});
 
-$('#up').on('click', function(e){
-	user.create($('#alias').val(), $('#pass').val());
-});
+	$('#profile input')
+		.on('keyup', function (event) {
+			if (!user.is) {
+				return;
+			}
+			const id = (LI.busy = $(this).attr('id'));
+			user.get('profile').get(id).secret($(this).val());
+		})
+		.on('blur', () => {
+			LI.busy = false;
+		});
 
-$('#sign').on('submit', function(e){
-	e.preventDefault();
-	user.auth($('#alias').val(), $('#pass').val());
-});
+	$('#profile button').on('click', async function (event) {
+		event.preventDefault();
+		if (!user.is) {
+			return;
+		}
+		const button = $(this);
+		const id = button.prev().attr('id');
+		const pub = prompt('What is the Public Key or DID you want to give read access to?');
+		const recipient = gun.user(pub);
+		const who = await recipient.get('alias').then();
+		if (!confirm('You want to give access to ' + who + '?')) {
+			return;
+		}
+		user.get('profile').get(id).grant(recipient);
+	});
 
-gun.on('auth', function(){
-  $('#sign').hide();
-	$('#profile').show();
-  var pub = user._.sea.pub;
-  $('#pub').val(pub);
-  return;
-  $("#search").val(pub).trigger('blur');
-});
+	$('#search').on('blur', function (event) {
+		const search = (LI.search = $(this).val());
+		const owner = gun.user(search);
+		owner.get('profile').on((data, key, msg, listener) => {
+			if (search !== LI.search) {
+				listener.off();
+				return;
+			}
 
-$('#profile input').on('keyup', function(e){
-  if(!user.is){ return }
-  var id = LI.busy = $(this).attr('id');
-  user.get('profile').get(id).secret($(this).val());
-}).on('blur', function(){ LI.busy = false })
+			Gun.node.is(data, async (encrypted, field) => {
+				if (field === LI.busy) {
+					return;
+				}
 
-$('#profile button').on('click', async function(e){
-  e.preventDefault();
-	if(!user.is){ return }
-  var b = $(this);
-  var id = b.prev().attr('id');
-  var pub = prompt("What is the Public Key or DID you want to give read access to?");
-  var to = gun.user(pub);
-  var who = await to.get('alias').then();
-  if(!confirm("You want to give access to " + who + "?")){ return }
-  user.get('profile').get(id).grant(to);
-});
+				const pair = user._.sea;
+				let secret;
+				let value;
 
-$('#search').on('blur', function(e){
-  var s = LI.search = $(this).val();
-  var find = gun.user(s);
-  find.get('profile').on(function(data, key, at, ev){
-    if(s !== LI.search){
-      ev.off();
-      return;
-    }
+				secret = await owner
+					.get('trust')
+					.get(pair.pub)
+					.get(field + 'profile')
+					.then();
+				if (secret) {
+					const sharedSecret = await Gun.SEA.secret(await owner.get('epub').then(), pair);
 
-    Gun.node.is(data, async (enc, id) => {
-      if (id === LI.busy) { return; }
+					secret = await Gun.SEA.decrypt(secret, sharedSecret);
+					value = await Gun.SEA.decrypt(encrypted, secret);
 
-      const pair = user._.sea;
-      let key, val;
+					// No access: show the encrypted data.
+				} else {
+					value = JSON.parse(atob(encrypted));
+				}
 
-      if (key =
-        await find.get('trust').get(pair.pub).get(id + 'profile').then()) {
-        const mix = await Gun.SEA.secret(await find.get('epub').then(), pair);
-
-        key = await Gun.SEA.decrypt(key, mix);
-        val = await Gun.SEA.decrypt(enc, key);
-
-        // decode encrypted data to show 'SEA{...}'
-      } else { val = JSON.parse(atob(enc)); }
-
-      $('#' + id).val(val);
-    });
-  });
-});
+				$('#' + field).val(value);
+			});
+		});
+	});
 </script>

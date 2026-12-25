@@ -1,63 +1,67 @@
-// @rogowski CAME UP WITH THIS BRILLIANT GENIUS ABSOLUTELY AMAZING AWESOME IDEA!!!!
+// Debugging aid that records GUN messages as text lines in a sequence-diagram syntax ("FROM->TO: ...").
+// Idea by @rogowski. Loaded by a script tag in test/trace.html; defines the global `Trace`:
+//   Trace.traces      the recorded lines
+//   Trace.log(event, msg)  record one step
+//   Trace.clean(value)     shorten a value for display
 
-/// This is a simple tool to generate logs in a Sequence Diagram compatible format.
+var Trace = function () {};
+Trace.traces = [];
+// Records a step from the previously logged event to `eventName`. `msg` is the GUN wire message, if any.
+// The first call only remembers its event name, since an arrow needs two ends.
+// Messages carrying `dam` (mesh protocol) are drawn to or from the 'GUN' participant.
+// BUG: an array `msg` throws, because `keys` is read before it is assigned.
+Trace.log = function (eventName, msg) {
+	let keys;
+	if (!msg) {
+	}
+	if (!Trace.loglastev) {
+		Trace.loglastev = eventName || 'GET';
+		return;
+	}
+	Trace.log.i = Trace.log.i ? ++Trace.log.i : 1;
 
-var Trace = function() {}
-Trace.traces=[];
-Trace.log = function(evname, msg) {
-  //if(!(console.only.i)){ return }
-//   clearTimeout(Trace.log.to);
-//   Trace.log.to = setTimeout(function(){
-//     Trace.on('trace.end', {code: Trace.traces.join('\n')});
-//   }, 1000);
-  if (!msg) {
-    //console.log('WARN, empty message: ',msg);
-//         msg=evname;
-//         evname = 'GUN';
-  }
-  if (!Trace.loglastev) {
-    Trace.loglastev=evname||'GET';
-    return;
-  };
-//       msg.lastev = Trace.loglastev;
-  Trace.log.i = Trace.log.i ? ++Trace.log.i : 1;
-  //console.log(`*(${Trace.log.i}) ${Trace.loglastev}->:%s, msg:`, evname, msg);
+	const idLabel = !msg || !msg['#'] ? '' : ('#' + msg['#']).slice(0, 4) + '';
+	const damLabel = !msg || !msg.dam ? '' : 'dam:' + msg.dam;
+	const replyLabel = !msg || !msg['@'] ? '' : ('@' + msg['@']).slice(0, 4) + '';
+	const lSLabel = !msg || !msg.lS ? '' : 'lS:' + msg.lS;
+	const peerIdLabel = !msg || !msg.id ? '' : 'id:' + msg.id;
+	const ramLabel = !msg || !msg.ram ? '' : 'ram:' + msg.ram;
+	const getLabel = !msg || !msg.get ? '' : ('get:' + Trace.clean(msg.get)).slice(0, 15) + '';
+	const putLabel = !(typeof msg === 'object' && 'put' in msg)
+		? ''
+		: ('put:' + Trace.clean(msg && msg.put ? msg.put : '')).slice(0, 30) + '...';
 
-  var __ = (!msg||!msg['#'] ? '' : ('#'+msg['#']).slice(0,4)+'');
-  var dam = (!msg||!msg.dam ? '' : ('dam:'+msg.dam));
-  var at = (!msg||!msg['@'] ? '' : ('@'+msg['@']).slice(0,4)+'');
-  var lS = (!msg||!msg.lS ? '' : ('lS:'+msg.lS));
-  var id = (!msg||!msg.id ? '' : ('id:'+msg.id));
-  var ram = (!msg||!msg.ram ? '' : ('ram:'+msg.ram));
-  var get = (!msg||!msg.get ? '' : ('get:'+Trace.clean(msg.get)).slice(0,15)+'');
-  var put = !(typeof msg === 'object' && ('put' in msg)) ? '' : ('put:'+Trace.clean(msg&&msg.put?msg.put:'')).slice(0,30)+'...';
-  
-//   Trace.loglastevdt Trace.loglastev;
-//   Trace.loglastevdt = +new Date();
+	const loggedAt = Date.now();
+	Trace.loglastevdt = Date.now();
 
-  var tm = +new Date();
-  Trace.loglastevdt = +new Date();
+	keys = Array.isArray(msg)
+		? keys.sort().join(',')
+		: typeof msg === 'object'
+			? Object.keys(msg).sort().join(',')
+			: 'this';
 
-//       if (dam && Trace.loglastev==='UNIVERSE') { evname='GET'; }
-  var keys = Array.isArray(msg) ? keys.sort().join(',')
-    : typeof msg==='object' ? Object.keys(msg).sort().join(',')
-    : 'this';
+	if (damLabel) {
+		if (msg['#']) {
+			eventName = 'GUN';
+		} else {
+			Trace.loglastev = 'GUN';
+		}
+		Trace.traces.push(
+			`${Trace.loglastev}->${eventName}: (${Trace.log.i})  {${keys}} ${getLabel} ${putLabel} ${idLabel} ${damLabel} ${ramLabel} ${peerIdLabel} ${replyLabel} ${lSLabel}`
+		);
+	} else {
+		Trace.traces.push(
+			Trace.loglastev + '->' + eventName + ': ' + Trace.log.i + ') ' + idLabel + ' ' + replyLabel
+		);
+	}
 
-  if (dam) {
-    if (msg['#']) {
-      evname='GUN';
-    } else {
-      Trace.loglastev='GUN';
-    }
-    Trace.traces.push(`${Trace.loglastev}->${evname}: (${Trace.log.i})  {${keys}} ${get} ${put} ${__} ${dam} ${ram} ${id} ${at} ${lS}`);
-  } else {
-    //Trace.traces.push(`${Trace.loglastev}->${evname}: (${Trace.log.i})  {${keys.slice(0,15)}} ${get} ${put} ${__} ${dam} ${ram} ${id} ${at} ${lS}`);
-//     Trace.traces.push(Trace.loglastev+'->'+evname+': '+(Trace.log.i+') '+(console.only.i||''))+' '+__+' '+at);
-      Trace.traces.push(Trace.loglastev+'->'+evname+': '+ Trace.log.i+') '+__+' '+at);
-//     Trace.traces.push(`${Trace.loglastev}->${evname}: (${Trace.log.i}) {${!keys?'this':keys}}`);
-  }
-
-  Trace.loglastev   = evname;
-  Trace.loglastevdt = tm;
+	Trace.loglastev = eventName;
+	Trace.loglastevdt = loggedAt;
 };
-Trace.clean = function(txt) { return JSON.stringify(typeof txt==='undefined' ? 'undef' : txt||null).replace(/"|\{|\}+/g,'').slice(0,20).trim(); };
+// Compact display form of a value: JSON without quotes and braces, at most 20 characters.
+Trace.clean = function (value) {
+	return JSON.stringify(typeof value === 'undefined' ? 'undef' : value || null)
+		.replace(/"|\{|\}+/g, '')
+		.slice(0, 20)
+		.trim();
+};

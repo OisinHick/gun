@@ -8,11 +8,11 @@
 	<script src="/gun.js"></script>
 	<script src="/gun/nts.js"></script>
 	<script>
-		window.gun = Gun(location.origin+'/gun');
-		requestAnimationFrame(function now(){
+		window.gun = Gun(location.origin + '/gun');
+		requestAnimationFrame(function now() {
 			requestAnimationFrame(now);
-			var time = new Date(Gun.state());
-			var print = time.toLocaleString() +' '+ (time.getMilliseconds()/1000).toFixed(3).slice(1);
+			const time = new Date(Gun.state());
+			const print = time.toLocaleString() + ' ' + (time.getMilliseconds() / 1000).toFixed(3).slice(1);
 			when.innerHTML = print;
 		});
 	</script>

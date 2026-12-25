@@ -1,102 +1,168 @@
 ;(function(){
 
-    var SEA = require('./root');
-    var shim = require('./shim');
-    var S = require('./settings');
+const SEA = require('./root');
+const shim = require('./shim');
+require('./settings');
 
-    SEA.name = SEA.name || (async (cb, opt) => { try {
-      if(cb){ try{ cb() }catch(e){console.log(e)} }
-      return;
-    } catch(e) {
-      console.log(e);
-      SEA.err = e;
-      if(SEA.throw){ throw e }
-      if(cb){ cb() }
-      return;
-    }});
+// Placeholder that only calls back without a value. user.auth() uses it to ask for a name
+// when it gets no credentials; an extension may define SEA.name first.
+SEA.name =
+	SEA.name ||
+	(async (callback, opt) => {
+		try {
+			if (callback) {
+				try {
+					callback();
+				} catch (error) {
+					console.log(error);
+				}
+			}
+		} catch (error) {
+			console.log(error);
+			SEA.err = error;
+			if (SEA.throw) {
+				throw error;
+			}
+			if (callback) {
+				callback();
+			}
+		}
+	});
 
-    //SEA.pair = async (data, proof, cb) => { try {
-    SEA.pair = SEA.pair || (async (cb, opt) => { try {
-      if(cb && 'object' === typeof cb && !opt){ opt = cb; cb = undefined; }
-      opt = opt || {};
+// SEA.pair(callback, opt): creates a new key pair
+//   { pub, priv }    ECDSA P-256, to sign and verify
+//   { epub, epriv }  ECDH P-256, to encrypt and derive shared secrets
+//   { kpub, kpriv }  ML-KEM-768 (post-quantum), only where supported and unless opt.pq is false
+// Public keys are 'x.y': two base64url numbers joined by a dot, which base64url never
+// contains and which is safe in URLs and file names (RFC 3986).
+// SEA.pair(opt) without a callback also works.
+SEA.pair =
+	SEA.pair ||
+	(async (callback, opt) => {
+		let ecdhKeys;
+		try {
+			if (callback && typeof callback === 'object' && !opt) {
+				opt = callback;
+				callback = undefined;
+			}
+			opt = opt || {};
 
-      var ecdhSubtle = shim.ossl || shim.subtle;
-      // First: ECDSA keys for signing/verifying...
-      var sa = await shim.subtle.generateKey({name: 'ECDSA', namedCurve: 'P-256'}, true, [ 'sign', 'verify' ])
-      .then(async (keys) => {
-        // privateKey scope doesn't leak out from here!
-        //const { d: priv } = await shim.subtle.exportKey('jwk', keys.privateKey)
-        var key = {};
-        key.priv = (await shim.subtle.exportKey('jwk', keys.privateKey)).d;
-        var pub = await shim.subtle.exportKey('jwk', keys.publicKey);
-        //const pub = Buff.from([ x, y ].join(':')).toString('base64') // old
-        key.pub = pub.x+'.'+pub.y; // new
-        // x and y are already base64
-        // pub is UTF8 but filename/URL safe (https://www.ietf.org/rfc/rfc3986.txt)
-        // but split on a non-base64 letter.
-        return key;
-      })
-      
-      // To include PGPv4 kind of keyId:
-      // const pubId = await SEA.keyid(keys.pub)
-      // Next: ECDH keys for encryption/decryption...
+			const ecdhSubtle = shim.ossl || shim.subtle;
+			// ECDSA keys for signing and verifying. The CryptoKey objects stay in this scope.
+			const signingKeys = await shim.subtle
+				.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+				.then(async (keys) => {
+					const key = {};
+					key.priv = (await shim.subtle.exportKey('jwk', keys.privateKey)).d;
+					const pub = await shim.subtle.exportKey('jwk', keys.publicKey);
+					key.pub = pub.x + '.' + pub.y;
+					return key;
+				});
 
-      try{
-      var dh = await ecdhSubtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveKey'])
-      .then(async (keys) => {
-        // privateKey scope doesn't leak out from here!
-        var key = {};
-        key.epriv = (await ecdhSubtle.exportKey('jwk', keys.privateKey)).d;
-        var pub = await ecdhSubtle.exportKey('jwk', keys.publicKey);
-        //const epub = Buff.from([ ex, ey ].join(':')).toString('base64') // old
-        key.epub = pub.x+'.'+pub.y; // new
-        // ex and ey are already base64
-        // epub is UTF8 but filename/URL safe (https://www.ietf.org/rfc/rfc3986.txt)
-        // but split on a non-base64 letter.
-        return key;
-      })
-      }catch(e){
-        if(SEA.window){ throw e }
-        if(e == 'Error: ECDH is not a supported algorithm'){ console.log('Ignoring ECDH...') }
-        else { throw e }
-      } dh = dh || {};
+			// ECDH keys for encryption. Outside browsers, a platform without ECDH still gets a
+			// pair, just without epub/epriv.
+			try {
+				ecdhKeys = await ecdhSubtle
+					.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey'])
+					.then(async (keys) => {
+						const key = {};
+						key.epriv = (await ecdhSubtle.exportKey('jwk', keys.privateKey)).d;
+						const pub = await ecdhSubtle.exportKey('jwk', keys.publicKey);
+						key.epub = pub.x + '.' + pub.y;
+						return key;
+					});
+			} catch (error) {
+				if (SEA.window) {
+					throw error;
+				}
+				if (error == 'Error: ECDH is not a supported algorithm') {
+					console.log('Ignoring ECDH...');
+				} else {
+					throw error;
+				}
+			}
+			ecdhKeys = ecdhKeys || {};
 
-      var r = { pub: sa.pub, priv: sa.priv, /* pubId, */ epub: dh.epub, epriv: dh.epriv }
-      if(false !== opt.pq && SEA.pair.pq){ await SEA.pair.pq(r) }
-      if(cb){ try{ cb(r) }catch(e){console.log(e)} }
-      return r;
-    } catch(e) {
-      console.log(e);
-      SEA.err = e;
-      if(SEA.throw){ throw e }
-      if(cb){ cb() }
-      return;
-    }});
-    SEA.pair.pq = async function(r){ try{
-      var kp;
-      if(SEA.pq && SEA.pq.keygen && SEA.pq.supported && SEA.pq.supported()){
-        kp = await SEA.pq.keygen();
-      } else if(shim.crypto && 'function' === typeof shim.crypto.encapsulate && 'function' === typeof shim.crypto.generateKeyPairSync){
-        var nkp = shim.crypto.generateKeyPairSync('ml-kem-768');
-        kp = {
-          kpub: nkp.publicKey.export({ type: 'spki', format: 'der' }).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
-          kpriv: nkp.privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-        };
-      } else if(shim.subtle && 'function' === typeof shim.subtle.encapsulateBits){
-        var wkp = await shim.subtle.generateKey({ name: 'ML-KEM-768' }, true, ['encapsulateBits', 'decapsulateBits']);
-        var toB64u = function(ab){
-          var b = new Uint8Array(ab), s = '';
-          for(var i = 0; i < b.length; i++){ s += String.fromCharCode(b[i]); }
-          return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-        };
-        kp = {
-          kpub: toB64u(await shim.subtle.exportKey('spki', wkp.publicKey)),
-          kpriv: toB64u(await shim.subtle.exportKey('pkcs8', wkp.privateKey))
-        };
-      }
-      if(kp && kp.kpub && kp.kpriv){ r.kpub = kp.kpub; r.kpriv = kp.kpriv; }
-    }catch(e){} };
+			const pair = {
+				pub: signingKeys.pub,
+				priv: signingKeys.priv,
+				epub: ecdhKeys.epub,
+				epriv: ecdhKeys.epriv
+			};
+			if (opt.pq !== false && SEA.pair.pq) {
+				await SEA.pair.pq(pair);
+			}
+			if (callback) {
+				try {
+					callback(pair);
+				} catch (error) {
+					console.log(error);
+				}
+			}
+			return pair;
+		} catch (error) {
+			console.log(error);
+			SEA.err = error;
+			if (SEA.throw) {
+				throw error;
+			}
+			if (callback) {
+				callback();
+			}
+		}
+	});
+// Adds ML-KEM-768 keys (base64url DER) to `pair`, using lib/pq.js, Node's crypto or
+// WebCrypto, whichever is available. Leaves the pair unchanged if none is or on error.
+SEA.pair.pq = async function (pair) {
+	try {
+		let pqKeys;
+		if (SEA.pq && SEA.pq.keygen && SEA.pq.supported && SEA.pq.supported()) {
+			pqKeys = await SEA.pq.keygen();
+		} else if (
+			shim.crypto &&
+			typeof shim.crypto.encapsulate === 'function' &&
+			typeof shim.crypto.generateKeyPairSync === 'function'
+		) {
+			const nodeKeys = shim.crypto.generateKeyPairSync('ml-kem-768');
+			pqKeys = {
+				kpub: nodeKeys.publicKey
+					.export({ type: 'spki', format: 'der' })
+					.toString('base64')
+					.replace(/\+/g, '-')
+					.replace(/\//g, '_')
+					.replace(/=+$/, ''),
+				kpriv: nodeKeys.privateKey
+					.export({ type: 'pkcs8', format: 'der' })
+					.toString('base64')
+					.replace(/\+/g, '-')
+					.replace(/\//g, '_')
+					.replace(/=+$/, '')
+			};
+		} else if (shim.subtle && typeof shim.subtle.encapsulateBits === 'function') {
+			const webKeys = await shim.subtle.generateKey({ name: 'ML-KEM-768' }, true, [
+				'encapsulateBits',
+				'decapsulateBits'
+			]);
+			const toBase64Url = function (arrayBuffer) {
+				const bytes = new Uint8Array(arrayBuffer);
+				let binary = '';
+				for (let i = 0; i < bytes.length; i++) {
+					binary += String.fromCharCode(bytes[i]);
+				}
+				return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+			};
+			pqKeys = {
+				kpub: toBase64Url(await shim.subtle.exportKey('spki', webKeys.publicKey)),
+				kpriv: toBase64Url(await shim.subtle.exportKey('pkcs8', webKeys.privateKey))
+			};
+		}
+		if (pqKeys && pqKeys.kpub && pqKeys.kpriv) {
+			pair.kpub = pqKeys.kpub;
+			pair.kpriv = pqKeys.kpriv;
+		}
+	} catch (error) {}
+};
 
-    module.exports = SEA.pair;
-  
+module.exports = SEA.pair;
+	
 }());

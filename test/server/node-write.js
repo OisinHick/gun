@@ -1,7 +1,12 @@
-var Gun = require('../../index');
+// Manual test client: writes sample data to the relay in http.js, for node-client.js to read.
+// Run with `node test/server/node-write.js`.
+const Gun = require('../../index');
 
-var location = {host:"localhost"};
+const location = { host: 'localhost' };
 
-var gun = Gun( { file: 'write.json', peers: ['http://' + location.host + ':8765/gun'] });
+const gun = Gun({ file: 'write.json', peers: ['http://' + location.host + ':8765/gun'] });
 
-gun.get( 'data' ).path('stuff').put({a: {data: 1}, b: {data: 2}});
+gun
+	.get('data')
+	.path('stuff')
+	.put({ a: { data: 1 }, b: { data: 2 } });

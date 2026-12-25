@@ -21,31 +21,49 @@
 				</label>
 			</form>
 		</li></ul>
-		<script> // minimal jQuery polyfill
-			var $ = function(s, e){ return (e || document).querySelector(s) }
-			function clean(text){ return String(text).replace(/\</ig, '&lt;') }
+		<script>
+			// minimal jQuery polyfill
+			var $ = function (selector, parent) {
+				return (parent || document).querySelector(selector);
+			};
+			function clean(text) {
+				return String(text).replace(/\</gi, '&lt;');
+			}
 		</script>
 		<script>
+			// Shows one node as a list of fields that can be edited in place.
 			var gun = Gun(location.origin + '/gun');
 			var ref = gun.get('example/json/data');
-			$('#form').onsubmit = function(e){
-				return ref.path( clean($('#field').value) ).put("value"), false; // add a new field, and cancel the form submit.
-			}
-			document.onkeyup = function(e){
-				if(!e || !e.target){ return } // ignore if no element!
-				if(!e.target.attributes.contenteditable){ return } // ignore if element content isn't editable!
-				console.log("save to", e.target.previousElementSibling.innerHTML, ":", e.target.innerHTML);
-				ref.path(clean(e.target.previousElementSibling.innerHTML)) // grab the label, which is in the previous element.
-				   .put( clean(e.target.innerHTML) ); // insert the value of the text in the current element.
-			}
-			ref.on(function(json){
-				var data = Gun.obj.copy(json); // make a snapshot!
+			$('#form').onsubmit = function (event) {
+				// add a new field, and cancel the form submit.
+				ref.get(clean($('#field').value)).put('value');
+				return false;
+			};
+			document.onkeyup = function (event) {
+				// ignore if no element!
+				if (!event || !event.target) {
+					return;
+				}
+				// ignore if element content isn't editable!
+				if (!event.target.attributes.contenteditable) {
+					return;
+				}
+				console.log('save to', event.target.previousElementSibling.innerHTML, ':', event.target.innerHTML);
+				ref
+					.get(clean(event.target.previousElementSibling.innerHTML)) // grab the label, which is in the previous element.
+					.put(clean(event.target.innerHTML)); // insert the value of the text in the current element.
+			};
+			ref.on((json) => {
+				const data = Gun.obj.copy(json); // make a snapshot!
 				delete data._; // skip meta data!
-				for(var field in data){
-					var val = String(data[field]), id = field.replace(/[^A-z]/ig, ''), elem; // make data safe.
-					(elem = $('#' + id) || $('#data').appendChild($('#model').cloneNode(true))).id = id; // reuse or make element, set id.
-					$('b', elem).innerHTML = clean(field); // escape and display field
-					$('span', elem).innerHTML = clean(val); // escape and display value
+				for (const field in data) {
+					const value = String(data[field]);
+					const id = field.replace(/[^A-z]/gi, ''); // make data safe.
+					// reuse or make element, set id.
+					const element = $('#' + id) || $('#data').appendChild($('#model').cloneNode(true));
+					element.id = id;
+					$('b', element).innerHTML = clean(field); // escape and display field
+					$('span', element).innerHTML = clean(value); // escape and display value
 				}
 			});
 		</script>

@@ -1,11 +1,13 @@
+// Todo list example: items are stored in GUN under 'todos'; clicking an item deletes it.
+
 import React, { Component }  from 'react'
 import Gun from 'gun/gun'
-import path from 'gun/lib/path'
 import './style.css'
 
+// Turn the node into a list of {key, val}, without deleted items (null) and metadata ('_').
 const formatTodos = todos => Object.keys(todos)
   .map(key => ({ key, val: todos[key] }))
-  .filter(t => Boolean(t.val) && t.key !== '_')
+  .filter(todo => Boolean(todo.val) && todo.key !== '_')
 
 export default class Todos extends Component {
   constructor({gun}) {
@@ -20,15 +22,15 @@ export default class Todos extends Component {
     }))
   }
 
-  add = e => {
-    e.preventDefault()
-    this.gun.path(Gun.text.random()).put(this.state.newTodo)
+  add = event => {
+    event.preventDefault()
+    this.gun.get(String.random()).put(this.state.newTodo)
     this.setState({newTodo: ''})
   }
 
-  del = key => this.gun.path(key).put(null)
+  del = key => this.gun.get(key).put(null)
 
-  handleChange = e => this.setState({ newTodo: e.target.value})
+  handleChange = event => this.setState({ newTodo: event.target.value})
 
   render() {
     return <div>

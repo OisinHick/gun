@@ -5,25 +5,19 @@ import StorageService from '@/services/storageService';
 import Gun from 'gun';
 import 'gun/sea';
 
-
-
-
-
-
-// 模块级别的单例状态
+// State shared by every user of this module
 const networkStatus = ref<'online' | 'offline'>('online');
 const peersStatus = ref<'connected' | 'disconnected'>('disconnected');
 const currentMode = ref<'direct' | 'relay'>('direct');
 const peerStatuses = ref<Record<string, 'connected' | 'disconnected'>>({});
 
-// 单例初始化标志
+// Set once the shared instance exists
 let initialized = false;
 let instance: ReturnType<typeof createNetworkStatus> | null = null;
 
 function createNetworkStatus(storageService: StorageService) {
  
   const { showToast } = useToast();
-  const { isOnline, peersConnected, updateNetworkStatus, checkPeers } = useNetwork(gun);
   const peersNotes = ref<Record<string, string>>({});
 
   const peersList = ref<string[]>([
@@ -38,18 +32,17 @@ function createNetworkStatus(storageService: StorageService) {
 
   const enabledPeer = ref<string>(peersList.value[0]);
 
-let gun = Gun({
- 
-  peers: [ enabledPeer.value],
-  radisk: true,
-  localStorage: false,
-  gunSQLiteAdapter: {
-    key: 'gundb',
-  },
-});
+  const gun = Gun({
+    peers: [enabledPeer.value],
+    radisk: true,
+    localStorage: false,
+    gunSQLiteAdapter: {
+      key: 'gundb',
+    },
+  });
+  const { isOnline, peersConnected, updateNetworkStatus, checkPeers } = useNetwork(gun);
 
-
-  // 确保 storageService 已初始化
+  // Make sure that storageService is initialized
   async function ensureStorageReady() {
     try {
       if (!storageService.db || !(await storageService.db.isDBOpen())) {
@@ -67,7 +60,7 @@ let gun = Gun({
     }
   }
 
-  // 保存 enabledPeer 到 SQLite
+  // Save enabledPeer to SQLite
   async function saveEnabledPeer() {
     try {
       await ensureStorageReady();
@@ -85,7 +78,7 @@ let gun = Gun({
     }
   }
 
-  // 保存节点备注
+  // Save the note of a peer
   async function savePeerNote(peer: string, note: string) {
     try {
       await ensureStorageReady();
@@ -101,30 +94,7 @@ let gun = Gun({
     }
   }
 
-  // 从 SQLite 加载 Peer 配置和备注
-  // async function loadPeers() {
-  //   try {
-  //     await ensureStorageReady();
-  //     const result = await storageService.query('SELECT url, is_enabled, note FROM network_peers');
-  //     const peers = result.values || [];
-  //     peersList.value = peers.map((peer: { url: string }) => peer.url);
-  //     peersNotes.value = peers.reduce((acc: Record<string, string>, peer: { url: string; note: string }) => {
-  //       acc[peer.url] = peer.note || '';
-  //       return acc;
-  //     }, {});
-  //     const enabled = peers.find((peer: { is_enabled: number }) => peer.is_enabled === 1);
-  //     if (enabled && peersList.value.includes(enabled.url)) {
-  //       enabledPeer.value = enabled.url;
-  //     } else if (peersList.value.length > 0) {
-  //       enabledPeer.value = peersList.value[0];
-  //       await saveEnabledPeer();
-  //     }
-  //     gun.opt({ peers: peersList.value });
-  //   } catch (err) {
-  //     console.error('[useNetworkStatus] Failed to load peers:', err);
-  //     showToast('无法加载节点列表', 'error');
-  //   }
-  // }
+  // Load the peers and their notes from SQLite
   async function loadPeers() {
     try {
         await ensureStorageReady();
@@ -132,30 +102,29 @@ let gun = Gun({
         const peers = result.values || [];
 
         if (peers.length === 0) {
-            // 如果 SQLite 表为空，插入 TalkFlowCore 的预设节点
+            // The table is empty: insert the default peers
             console.log('[useNetworkStatus] network_peers 表为空，插入预设节点');
-            const { peersList: defaultPeersList } = getTalkFlowCore(); // 获取预设节点
-            for (const peerUrl of defaultPeersList.value) {
+            for (const peerUrl of peersList.value) {
                 await storageService.run(
                     'INSERT OR IGNORE INTO network_peers (url, is_enabled, note) VALUES (?, ?, ?)',
                     [peerUrl, 0, '']
                 );
             }
-            // 重新查询以确保数据已插入
+            // Query again to make sure that they were inserted
             const newResult = await storageService.query('SELECT url, is_enabled, note FROM network_peers');
             peersList.value = newResult.values.map((peer: { url: string }) => peer.url);
         } else {
-            // 使用 SQLite 中的节点
+            // Use the peers from SQLite
             peersList.value = peers.map((peer: { url: string }) => peer.url);
         }
 
-        // 加载备注
+        // Load the notes
         peersNotes.value = peers.reduce((acc: Record<string, string>, peer: { url: string; note: string }) => {
             acc[peer.url] = peer.note || '';
             return acc;
         }, {});
 
-        // 设置 enabledPeer
+        // Choose the enabled peer
         const enabled = peers.find((peer: { is_enabled: number }) => peer.is_enabled === 1);
         if (enabled && peersList.value.includes(enabled.url)) {
             enabledPeer.value = enabled.url;
@@ -164,7 +133,7 @@ let gun = Gun({
             await saveEnabledPeer();
         }
 
-        // 更新 Gun 配置
+        // Apply to GUN
         gun.opt({ peers: peersList.value });
         console.log('[useNetworkStatus] Gun 配置节点:', peersList.value);
     } catch (err) {
@@ -172,7 +141,7 @@ let gun = Gun({
         showToast('无法加载节点列表', 'error');
     }
 }
-  // 更新网络和 Peer 状态
+  // Update the network and peer status
   async function updateStatus() {
     networkStatus.value = isOnline.value ? 'online' : 'offline';
     peersStatus.value = peersConnected.value ? 'connected' : 'disconnected';
@@ -180,7 +149,7 @@ let gun = Gun({
     await updatePeerStatuses();
   }
 
-  // 检查单个 Peer 的状态（用于 UI 展示）
+  // Check one peer (for display)
   async function checkPeerStatus(peer: string): Promise<'connected' | 'disconnected'> {
     return new Promise((resolve) => {
       const tempGun = Gun({ peers: [peer] });
@@ -195,7 +164,7 @@ let gun = Gun({
     });
   }
 
-  // 更新所有 Peer 的状态（用于 UI 展示）
+  // Check all peers (for display)
   async function updatePeerStatuses() {
     for (const peer of peersList.value) {
       const status = await checkPeerStatus(peer);
@@ -203,7 +172,7 @@ let gun = Gun({
     }
   }
 
-  // 用户手动启用某个 Peer
+  // The user enables a peer
   async function enablePeer(peer: string) {
     if (!peersList.value.includes(peer)) {
       showToast(`节点 ${peer} 不在列表中`, 'warning');
@@ -226,7 +195,7 @@ let gun = Gun({
     await updateStatus();
   }
 
-  // 用户禁用当前启用的 Peer
+  // The user disables the enabled peer
   async function disablePeer() {
     if (!enabledPeer.value) {
       showToast('无启用的节点', 'info');
@@ -240,7 +209,7 @@ let gun = Gun({
     await updateStatus();
   }
 
-  // 添加 Peer（允许任意输入）
+  // Add a peer (any input is accepted)
   async function addPeer(url: string) {
     if (!url) {
         showToast('请输入节点地址', 'warning');
@@ -259,7 +228,7 @@ let gun = Gun({
             [trimmedUrl, 0, '']
         );
 
-        // 重新查询 network_peers 表，确保数据一致
+        // Query the network_peers table again, to stay consistent with it
         const result = await storageService.query('SELECT url FROM network_peers');
         peersList.value = result.values.map((peer: { url: string }) => peer.url);
         console.log('[useNetworkStatus] 更新 peersList:', peersList.value);
@@ -273,7 +242,7 @@ let gun = Gun({
     }
 }
 
-  // 移除 Peer
+  // Remove a peer
   async function removePeer(peer: string) {
     try {
       await ensureStorageReady();
@@ -292,7 +261,7 @@ let gun = Gun({
     }
   }
 
-  // 处理网络状态变化
+  // React to going online or offline
   function handleOnline() {
     updateNetworkStatus();
     updateStatus();
@@ -303,17 +272,17 @@ let gun = Gun({
     updateStatus();
   }
 
-  // 初始化逻辑，只执行一次
+  // Set up, runs only once
   if (!initialized) {
     initialized = true;
     loadPeers();
     updateStatus();
 
-    // 添加网络事件监听
+    // Listen for network events
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
 
-    // 监听 peersList 和 enabledPeer 的变化
+    // Watch peersList and enabledPeer
     watch(peersList, () => {
       updatePeerStatuses();
     });
@@ -340,219 +309,10 @@ let gun = Gun({
   };
 }
 
-// 导出单例
+// Returns the shared instance
 export function useNetworkStatus(storageService: StorageService) {
   if (!instance) {
     instance = createNetworkStatus(storageService);
   }
   return instance;
 }
-
-
-// import { ref, watch } from 'vue';
-// import { useToast } from '@/composables/useToast';
-// import { useNetwork } from '@/composables/useNetwork';
-
-// // 模块级别的单例状态
-// const networkStatus = ref<'online' | 'offline'>('online');
-// const peersStatus = ref<'connected' | 'disconnected'>('disconnected');
-// const currentMode = ref<'direct' | 'relay'>('direct');
-// const peerStatuses = ref<Record<string, 'connected' | 'disconnected'>>({});
-
-// // 单例初始化标志
-// let initialized = false;
-// let instance: ReturnType<typeof createNetworkStatus> | null = null;
-
-// // 持久化 enabledPeer 的本地存储键
-// const ENABLED_PEER_KEY = 'enabledPeer';
-
-// function createNetworkStatus() {
-//   const { gun, peersList, enabledPeer } = getTalkFlowCore();
-//   const { showToast } = useToast();
-//   const { isOnline, peersConnected, updateNetworkStatus, checkPeers } = useNetwork(gun);
-
-//   // 保存 enabledPeer 到 localStorage
-//   function saveEnabledPeer() {
-//     localStorage.setItem(ENABLED_PEER_KEY, enabledPeer.value);
-//   }
-
-//   // 从 localStorage 加载 Peer 配置
-//   function loadPeers() {
-//     const savedPeers = localStorage.getItem('peers');
-//     if (savedPeers) {
-//       peersList.value = JSON.parse(savedPeers);
-//     }
-//     const savedPeer = localStorage.getItem(ENABLED_PEER_KEY);
-//     if (savedPeer && peersList.value.includes(savedPeer)) {
-//       enabledPeer.value = savedPeer;
-//     } else if (peersList.value.length > 0) {
-//       enabledPeer.value = peersList.value[0];
-//       saveEnabledPeer();
-//     }
-//     // 初始化时使用完整的 peersList
-//     gun.opt({ peers: peersList.value });
-//   }
-
-//   // 更新网络和 Peer 状态
-//   async function updateStatus() {
-//     networkStatus.value = isOnline.value ? 'online' : 'offline';
-//     peersStatus.value = peersConnected.value ? 'connected' : 'disconnected';
-//     currentMode.value = peersConnected.value && enabledPeer.value ? 'relay' : 'direct';
-//     await updatePeerStatuses();
-//   }
-
-//   // 检查单个 Peer 的状态（用于 UI 展示）
-//   async function checkPeerStatus(peer: string): Promise<'connected' | 'disconnected'> {
-//     return new Promise((resolve) => {
-//       const tempGun = Gun({ peers: [peer] });
-//       let connected = false;
-//       tempGun.on('hi', () => {
-//         connected = true;
-//         resolve('connected');
-//       });
-//       setTimeout(() => {
-//         if (!connected) resolve('disconnected');
-//       }, 5000);
-//     });
-//   }
-
-//   // 更新所有 Peer 的状态（用于 UI 展示）
-//   async function updatePeerStatuses() {
-//     for (const peer of peersList.value) {
-//       const status = await checkPeerStatus(peer);
-//       peerStatuses.value[peer] = status;
-//     }
-//   }
-
-//   // 用户手动启用某个 Peer
-//   async function enablePeer(peer: string) {
-//     if (!peersList.value.includes(peer)) {
-//       showToast(`Peer ${peer} not in list`, 'warning');
-//       return;
-//     }
-//     if (enabledPeer.value === peer) {
-//       showToast(`${peer} is already enabled`, 'info');
-//       return;
-//     }
-
-//     enabledPeer.value = peer;
-//     saveEnabledPeer();
-//     gun.opt({ peers: peersList.value, priorityPeer: peer }); // 自定义选项，优先尝试该 Peer
-//     showToast(`Enabled peer: ${peer}`, 'success');
-
-//     // 检查连接状态
-//     const connected = await checkPeers();
-//     if (!connected) {
-//       showToast(`Failed to connect to ${peer}, falling back to other peers`, 'warning');
-//     }
-//     await updateStatus();
-//   }
-
-//   // 用户禁用当前启用的 Peer
-//   function disablePeer() {
-//     if (!enabledPeer.value) {
-//       showToast('No peer enabled', 'info');
-//       return;
-//     }
-//     const oldPeer = enabledPeer.value;
-//     enabledPeer.value = peersList.value.length > 1 ? peersList.value.find(p => p !== oldPeer) || '' : '';
-//     saveEnabledPeer();
-//     gun.opt({ peers: peersList.value }); // 重置为完整列表
-//     showToast(`Disabled peer: ${oldPeer}`, 'success');
-//     updateStatus();
-//   }
-
-//   // 添加 Peer
-//   function addPeer(url: string) {
-//     if (!url) {
-//       showToast('Please enter the node URL', 'warning');
-//       return;
-//     }
-//     if (peersList.value.includes(url)) {
-//       showToast('This node already exists.', 'warning');
-//       return;
-//     }
-//     peersList.value.push(url);
-//     localStorage.setItem('peers', JSON.stringify(peersList.value));
-//     gun.opt({ peers: peersList.value });
-//     showToast(`Node added: ${url}`, 'success');
-//     updatePeerStatuses();
-//   }
-
-//   // 移除 Peer
-//   function removePeer(peer: string) {
-//     if (enabledPeer.value === peer) {
-//       disablePeer();
-//     }
-//     peersList.value = peersList.value.filter(p => p !== peer);
-//     delete peerStatuses.value[peer];
-//     localStorage.setItem('peers', JSON.stringify(peersList.value));
-//     gun.opt({ peers: peersList.value });
-//     showToast(`Deleted node ${peer}`, 'success');
-//     updatePeerStatuses();
-//   }
-
-//   // 处理网络状态变化
-//   function handleOnline() {
-//     updateNetworkStatus();
-//     updateStatus();
-//   }
-
-//   function handleOffline() {
-//     updateNetworkStatus();
-//     updateStatus();
-//   }
-
-//   // 初始化逻辑，只执行一次
-//   if (!initialized) {
-//     initialized = true;
-//     loadPeers();
-//     updateStatus();
-
-//     // 添加网络事件监听
-//     window.addEventListener('online', handleOnline);
-//     window.addEventListener('offline', handleOffline);
-
-//     // 监听 peersList 和 enabledPeer 的变化
-//     watch(peersList, () => {
-//       // gun.opt({ peers: peersList.value });
-//       updatePeerStatuses();
-//     });
-//     watch(enabledPeer, () => {
-//       saveEnabledPeer();
-//       updateStatus();
-//     });
-//   }
-
-//   return {
-//     networkStatus,
-//     peersStatus,
-//     currentMode,
-//     peerStatuses,
-//     peersList,
-//     enabledPeer,
-//     addPeer,
-//     removePeer,
-//     enablePeer,
-//     disablePeer,
-//     updateStatus,
-//   };
-// }
-
-// // 导出单例
-// export function useNetworkStatus() {
-//   if (!instance) {
-//     instance = createNetworkStatus();
-//   }
-//   return instance;
-// }
-
-// 清理函数（用于测试或应用卸载时）
-// export function cleanupNetworkStatus() {
-//   if (instance) {
-//     window.removeEventListener('online', instance.updateStatus);
-//     window.removeEventListener('offline', instance.updateStatus);
-//     instance = null;
-//     initialized = false;
-//   }
-// }

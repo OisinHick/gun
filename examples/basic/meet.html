@@ -11,28 +11,51 @@
 <script src="../../../gun/sea.js"></script>
 <script src="../../../gun/lib/webrtc.js"></script>
 
-<script>;(async function(){
-streams = {}, gun = Gun(location.origin + '/gun'); //gun = GUN();
-mesh = gun.back('opt.mesh');
+<script>
+	(async function () {
+		//gun = GUN();
+		streams = {};
+		gun = Gun(location.origin + '/gun');
+		mesh = gun.back('opt.mesh');
 
-(await (me.stream = navigator.mediaDevices).enumerateDevices()).forEach((device,i) => {
-  if('videoinput' !== device.kind){ return }
-  var opt = $(from).clone().prependTo('select').get(0);
-  $(opt).text(opt.id = device.label || 'Camera '+i);
-  opt.value = device.deviceId;
-});
+		(await (me.stream = navigator.mediaDevices).enumerateDevices()).forEach((device, i) => {
+			if (device.kind !== 'videoinput') {
+				return;
+			}
+			const opt = $(from).clone().prependTo('select').get(0);
+			$(opt).text((opt.id = device.label || 'Camera ' + i));
+			opt.value = device.deviceId;
+		});
 
-$('select').on('change', async eve => { $(from).text('Off'); // update label
-  if('Off' == select.value){ return me.srcObject.getTracks()[0].stop() }
-  mesh.hi(me.srcObject = await me.stream.getUserMedia({ audio: true,
-    video: (select.value && {deviceId: {exact: select.value}}) || {facingMode: "environment"}
-  }));
-});
+		// update label
+		$('select').on('change', async (eve) => {
+			$(from).text('Off');
+			if (select.value == 'Off') {
+				return me.srcObject.getTracks()[0].stop();
+			}
+			mesh.hi(
+				(me.srcObject = await me.stream.getUserMedia({
+					audio: true,
+					video: (select.value && { deviceId: { exact: select.value } }) || { facingMode: 'environment' }
+				}))
+			);
+		});
 
-gun.on('rtc', async function(eve){ var ui, src;
-  console.log("?RTC?", eve.peer && eve.peer.connectionState, eve);
-  if(!(src = eve.streams)){ return }
-  ui = $('#v'+(src=src[0]).id).get(0) || $(me).clone().attr('id', 'v'+src.id).prependTo('#videos').get(0); // reuse or create video element
-  ui.srcObject = src;
-});
-}());</script>
+		gun.on('rtc', async (eve) => {
+			console.log('?RTC?', eve.peer && eve.peer.connectionState, eve);
+			let src = eve.streams;
+			if (!src) {
+				return;
+			}
+			// reuse or create video element
+			const ui =
+				$('#v' + (src = src[0]).id).get(0) ||
+				$(me)
+					.clone()
+					.attr('id', 'v' + src.id)
+					.prependTo('#videos')
+					.get(0);
+			ui.srcObject = src;
+		});
+	})();
+</script>

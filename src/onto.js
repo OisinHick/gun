@@ -1,38 +1,64 @@
 ;(function(){
 
-// On event emitter generic javascript utility.
-Object.create||(Object.create = function(){return {}});
-module.exports = function onto(tag, arg, as){
-	if(!tag){ return {to: onto} }
-	var u, f = 'function' == typeof arg, tag = (this.tag || (this.tag = Object.create(null)))[tag] || f && (
-		this.tag[tag] = {tag: tag, to: onto._ = { next: function(arg){ var tmp;
-			if(tmp = this.to){ tmp.next(arg) }
-	}}});
-	if(f){
-		var be = {
-			off: onto.off ||
-			(onto.off = function(){
-				if(this.next === onto._.next){ return !0 }
-				if(this === this.the.last){
-					this.the.last = this.back;
-				}
-				this.to.back = this.back;
-				this.next = onto._.next;
-				this.back.to = this.to;
-				if(this.the.last === this.the){
-					delete this.on.tag[this.the.tag];
-				}
-			}),
+if (!Object.create) {
+	Object.create = function () {
+		return {};
+	};
+}
+// onto(tag, fn, as): append listener fn to the linked list for `tag`; returns a handle with .off().
+// onto(tag, data): fire `tag` with data. Only the FIRST listener is called; each listener
+// must call this.to.next(data) to pass it to the next one (middleware style).
+// Inside a listener, `this` is the handle: this.as = context, this.off() unsubscribes.
+module.exports = function onto(tag, listenerOrData, context) {
+	if (!tag) {
+		return { to: onto };
+	}
+	const isListener = typeof listenerOrData === 'function';
+	tag =
+		(this.tag || (this.tag = Object.create(null)))[tag] ||
+		(isListener &&
+			(this.tag[tag] = {
+				tag,
+				to: (onto._ = {
+					next: function (data) {
+						const nextListener = this.to;
+						if (nextListener) {
+							nextListener.next(data);
+						}
+					}
+				})
+			}));
+	if (isListener) {
+		const listener = {
+			off:
+				onto.off ||
+				(onto.off = function () {
+					if (this.next === onto._.next) {
+						return true;
+					}
+					if (this === this.the.last) {
+						this.the.last = this.back;
+					}
+					this.to.back = this.back;
+					this.next = onto._.next;
+					this.back.to = this.to;
+					if (this.the.last === this.the) {
+						delete this.on.tag[this.the.tag];
+					}
+				}),
 			to: onto._,
-			next: arg,
+			next: listenerOrData,
 			the: tag,
 			on: this,
-			as: as,
+			as: context
 		};
-		(be.back = tag.last || tag).to = be;
-		return tag.last = be;
+		(listener.back = tag.last || tag).to = listener;
+		return (tag.last = listener);
 	}
-	if((tag = tag.to) && u !== arg){ tag.next(arg) }
+	tag = tag.to;
+	if (tag && listenerOrData !== undefined) {
+		tag.next(listenerOrData);
+	}
 	return tag;
 };
 	

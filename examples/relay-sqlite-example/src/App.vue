@@ -35,14 +35,14 @@ function setupNetworkListener() {
 
 
 
-// 保存原始 console.warn
+// Keep the original console.warn
  const originalConsoleWarn = console.warn;
 
 
 function filterGunWarnings(...args: any[]) {
   const message = args[0]?.toString() || '';
   if (message.includes('Deprecated internal utility will break in next version')) {
-    return; // 忽略 Gun.js 警告
+    return; // ignore warnings from GUN
   }
   originalConsoleWarn.apply(console, args); 
 }
@@ -68,21 +68,21 @@ onUnmounted(() => {
 <style scoped>
 
 
-/* 滚动条样式 */
+/* Scrollbar (hidden) */
 ::-webkit-scrollbar {
-  width: 0px; /* 滚动条宽度 */
-  background-color: transparent; /* 透明背景 */
+  width: 0px; /* width */
+  background-color: transparent; /* transparent background */
 }
 
-/* 滚动条滑块 */
+/* Scrollbar thumb */
 ::-webkit-scrollbar-thumb {
-  background-color: transparent; /* 半透明的滑块颜色 */
-  border-radius: 4px; /* 圆角 */
+  background-color: transparent; /* transparent thumb */
+  border-radius: 4px; /* rounded corners */
 }
 
-/* 滚动条轨道 */
+/* Scrollbar track */
 ::-webkit-scrollbar-track {
-  background-color: transparent; /* 透明轨道 */
+  background-color: transparent; /* transparent track */
 }
 
 

@@ -78,133 +78,150 @@
     <script src="/jquery.js"></script>
     <script src="/gun.js"></script>
     <script>
-      function Where(opt, cb){
-        // a small wrapper around Leaflet for map tracking.
-        var where = {};
-        where.opt = opt || {};
-        where.opt.zoom = where.opt.zoom || {};
-        where.opt.err = where.opt.err || function(){};
+    	// A small wrapper around Leaflet for map tracking.
+    	function Where(options, unusedCallback) {
+    		const where = {};
+    		where.opt = options || {};
+    		where.opt.zoom = where.opt.zoom || {};
+    		where.opt.err = where.opt.err || function () {};
 
-        where.map = L.map('map', { zoom: where.opt.zoom.level });
+    		where.map = L.map('map', { zoom: where.opt.zoom.level });
 
-        where.opt.tile = where.opt.tile || L.tileLayer('http://{s}.tile.osm.org/{z}/{x}/{y}.png', {
-          maxZoom: where.opt.zoom.max,
-          minZoom: where.opt.zoom.min,
-          detectRetina: true,
-          attribution: '&copy; <a href="http://osm.org/copyright">OpenStreetMap</a> contributors'
-        });
-        where.map.addLayer(where.opt.tile);
+    		where.opt.tile =
+    			where.opt.tile ||
+    			L.tileLayer('http://{s}.tile.osm.org/{z}/{x}/{y}.png', {
+    				maxZoom: where.opt.zoom.max,
+    				minZoom: where.opt.zoom.min,
+    				detectRetina: true,
+    				attribution: '&copy; <a href="http://osm.org/copyright">OpenStreetMap</a> contributors'
+    			});
+    		where.map.addLayer(where.opt.tile);
 
-        L.GridLayer.DebugCoords = L.GridLayer.extend({
-            createTile: function (coords) {
-                var tile = document.createElement('div');
-                tile.innerHTML = [coords.z, coords.x, coords.y].join(', ');
-                tile.style.outline = '1px solid black';
-                return tile;
-            }
-        });
-        L.gridLayer.debugCoords = function(opts) {
-            return new L.GridLayer.DebugCoords(opts);
-        };
-        where.map.addLayer( L.gridLayer.debugCoords() );
+    		L.GridLayer.DebugCoords = L.GridLayer.extend({
+    			createTile: function (coords) {
+    				const tile = document.createElement('div');
+    				tile.innerHTML = [coords.z, coords.x, coords.y].join(', ');
+    				tile.style.outline = '1px solid black';
+    				return tile;
+    			}
+    		});
+    		L.gridLayer.debugCoords = function (opts) {
+    			return new L.GridLayer.DebugCoords(opts);
+    		};
+    		where.map.addLayer(L.gridLayer.debugCoords());
 
-        where.opt.zoom.ing = where.opt.zoom.ing || function(){
-          where.opt.zoom.level = where.map.getZoom();
-        }
-        where.map.on('zoomstart', where.opt.zoom.ing, where.opt.err);
-        where.map.on('zoomend', where.opt.zoom.ing, where.opt.err);
-        where.map.on('zoomlevelschange', where.opt.zoom.ing, where.opt.err);
+    		where.opt.zoom.ing =
+    			where.opt.zoom.ing ||
+    			function () {
+    				where.opt.zoom.level = where.map.getZoom();
+    			};
+    		where.map.on('zoomstart', where.opt.zoom.ing, where.opt.err);
+    		where.map.on('zoomend', where.opt.zoom.ing, where.opt.err);
+    		where.map.on('zoomlevelschange', where.opt.zoom.ing, where.opt.err);
 
-        where.update = function(latlng){
-          if((+new Date) - where.update.last < 400){
-            clearTimeout(where.update.to);
-            where.update.to = setTimeout(function(){
-              where.update(latlng);
-            });
-            return;
-          }
-          var z = 12;
-          var x = lng2tile(latlng.lng, z);
-          var y = lat2tile(latlng.lat, z);
-          console.log(x, y); //
-          where.map.setView(latlng, where.opt.zoom.level, {animate: true});
-          where.marker = where.marker || L.marker().setLatLng(latlng).addTo(where.map);
-          where.marker.setLatLng(latlng).update();
-          where.update.last = (+new Date);
-        }
+    		// Center the map on a position, at most every 400 ms.
+    		where.update = function (latlng) {
+    			if (Date.now() - where.update.last < 400) {
+    				clearTimeout(where.update.to);
+    				where.update.to = setTimeout(() => {
+    					where.update(latlng);
+    				});
+    				return;
+    			}
+    			const zoom = 12;
+    			const x = lng2tile(latlng.lng, zoom);
+    			const y = lat2tile(latlng.lat, zoom);
+    			console.log(x, y);
+    			where.map.setView(latlng, where.opt.zoom.level, { animate: true });
+    			where.marker = where.marker || L.marker().setLatLng(latlng).addTo(where.map);
+    			where.marker.setLatLng(latlng).update();
+    			where.update.last = Date.now();
+    		};
 
-        if(where.opt.track){
-          where.map.on('locationfound', function(pos){
-            where.update(pos.latlng);
-            where.opt.track(pos);
-          });
+    		if (where.opt.track) {
+    			where.map.on('locationfound', (pos) => {
+    				where.update(pos.latlng);
+    				where.opt.track(pos);
+    			});
 
-          where.map.locate({
-            setView: true,
-            zoom: where.opt.zoom.level,
-            watch: where.opt.continuous || true,
-            timeout: where.opt.timeout || 10000,
-            maximumAge: where.opt.maximumAge || 0,
-            enableHighAccuracy: where.opt.enableHighAccuracy || false
-          });
-        }
+    			where.map.locate({
+    				setView: true,
+    				zoom: where.opt.zoom.level,
+    				watch: where.opt.continuous || true,
+    				timeout: where.opt.timeout || 10000,
+    				maximumAge: where.opt.maximumAge || 0,
+    				enableHighAccuracy: where.opt.enableHighAccuracy || false
+    			});
+    		}
 
-        function lng2tile(lng,z) { return (Math.floor((lng+180)/360*Math.pow(2,z))) }
-        function lat2tile(lat,z)  { return (Math.floor((1-Math.log(Math.tan(lat*Math.PI/180) + 1/Math.cos(lat*Math.PI/180))/Math.PI)/2 *Math.pow(2,z))) }
+    		// Longitude and latitude to map tile numbers.
+    		function lng2tile(lng, zoom) {
+    			return Math.floor(((lng + 180) / 360) * Math.pow(2, zoom));
+    		}
+    		function lat2tile(lat, zoom) {
+    			return Math.floor(
+    				((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) *
+    					Math.pow(2, zoom)
+    			);
+    		}
 
-        return where;
-      }
+    		return where;
+    	}
     </script>
     <script>
-      ;(function(){
-        // the actual GPS tracking app!
-        var gun = Gun(location.origin + '/gun');
-        var gps = {};
-        gps.opt = {
-          continuous: true, // get location just once uses `getCurrentPosition()` while continuously uses `watchPosition()`
-          enableHighAccuracy: true, // HighAccuracy uses more resources, https://developer.mozilla.org/en-US/docs/Web/API/PositionOptions
-          timeout: 5000, // have this long to get data before erring.
-          maximumAge: 0, // set to 0 to actually track.
-          zoom: {max: 18, level: 13, min: 12}
-        }
-        function start(){
-          gps.follow = (window.location.hash || '').slice(1);
-          if(gps.follow){
-            gps.where = gps.where || Where(gps.opt);
-            gps.ref = gun.get('gps/' + gps.follow);
-            gps.ref.on(function(latlng){
-              //$('#debug').value = 'track ' + JSON.stringify(latlng);
-              gps.where.update(latlng);
-            });
-            $('#share').addClass("hide");
-          } else {
-            document.cookie = 'gps=' + (gps.track = (document.cookie.match(/gps\=(.*?)(\&|$|\;)/i)||[])[1] || String.random(5)); // trick with cookies!
-            gps.ref = gun.get('gps/' + gps.track);
-            gps.opt.track = function(pos){
-              pos = pos.latlng;
-              if(gps.follow
-              || Gun.state() - gps.when < 1000
-              || gps.last && gps.last.lat == pos.lat && gps.last.lng == pos.lng){
-                return; // throttle!
-              }
-              gps.when = Gun.state();
-              gps.ref.put(gps.last = pos);
-              //$('#debug').value = JSON.stringify(gps.last);
-            }
-            gps.where = gps.where || Where(gps.opt);
-            $('#follow').text((location.origin + location.pathname) + '#' + gps.track);
-            $('#share').removeClass("hide");
-            $('#share').on('click', function(){
-              $('#link').toggleClass("hide");
-            });
-            $('#close').on('click', function(){
-              $('#link').toggleClass("hide");
-            });
-          }
-        }
-        start();
-        window.onhashchange = start;
-      }());
+    	(function () {
+    		let gps;
+    		let gun;
+    		// With a #hash in the address: follow that device. Without: share our own position under a random id.
+    		gun = Gun(location.origin + '/gun');
+    		gps = {};
+    		gps.opt = {
+    			continuous: true, // get location just once uses `getCurrentPosition()` while continuously uses `watchPosition()`
+    			enableHighAccuracy: true, // HighAccuracy uses more resources, https://developer.mozilla.org/en-US/docs/Web/API/PositionOptions
+    			timeout: 5000, // have this long to get data before erring.
+    			maximumAge: 0, // set to 0 to actually track.
+    			zoom: { max: 18, level: 13, min: 12 }
+    		};
+    		function start() {
+    			gps.follow = (window.location.hash || '').slice(1);
+    			if (gps.follow) {
+    				gps.where = gps.where || Where(gps.opt);
+    				gps.ref = gun.get('gps/' + gps.follow);
+    				gps.ref.on((latlng) => {
+    					gps.where.update(latlng);
+    				});
+    				$('#share').addClass('hide');
+    			} else {
+    				// remember our id in a cookie
+    				document.cookie =
+    					'gps=' + (gps.track = (document.cookie.match(/gps\=(.*?)(\&|$|\;)/i) || [])[1] || String.random(5));
+    				gps.ref = gun.get('gps/' + gps.track);
+    				gps.opt.track = function (pos) {
+    					pos = pos.latlng;
+    					if (
+    						gps.follow ||
+    						Gun.state() - gps.when < 1000 ||
+    						(gps.last && gps.last.lat == pos.lat && gps.last.lng == pos.lng)
+    					) {
+    						return; // throttle!
+    					}
+    					gps.when = Gun.state();
+    					gps.ref.put((gps.last = pos));
+    				};
+    				gps.where = gps.where || Where(gps.opt);
+    				$('#follow').text(location.origin + location.pathname + '#' + gps.track);
+    				$('#share').removeClass('hide');
+    				$('#share').on('click', () => {
+    					$('#link').toggleClass('hide');
+    				});
+    				$('#close').on('click', () => {
+    					$('#link').toggleClass('hide');
+    				});
+    			}
+    		}
+    		start();
+    		window.onhashchange = start;
+    	})();
     </script>
   </body>
 </html>

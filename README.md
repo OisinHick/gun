@@ -213,7 +213,21 @@ Huge thanks to all of GUN's **community contributors** - this project would not 
 
 ## Testing
 
-In the gun root folder run `npm install`, then `npx mocha --exit` (or `npm test`). Tests will trigger persistent writes to the DB (`data.json`, `radata/`), so subsequent runs of the test will fail. You must clear the DB before running the tests again, e.g. by running `rm -rf radata data.json radatatest` in the project directory.
+In the gun root folder run `npm install`, then:
+
+| Command | What it tests |
+|---|---|
+| `npm test` | the core and the storage engine |
+| `npm run testsea` | SEA: encryption, signatures and users |
+| `npx mocha --exit test/rad/migrate.js` | reading and migrating older storage formats |
+
+The browser tests are `test/mocha.html` and `test/rad/mocha.html`; to serve them, run `WWW=. npm start` and open `/test/mocha.html`.
+
+Tests write to disk, so a second run fails unless you first remove what they wrote: `rm -rf radata data.json radatatest`.
+
+## Editing the code
+
+`gun.js` and `sea.js` are the sources. The files in `src/` and `sea/` are generated from them, so do not edit those: run `npm run unbuild` (which also rebuilds `gun.min.js`) and `npm run unbuildSea` instead. Plugins and storage adapters are in `lib/`.
 
 ## Shims
 

@@ -11,17 +11,17 @@
 
 	<script>
 		(function () {
-			var req = new XMLHttpRequest();
+			const req = new XMLHttpRequest();
 			req.overrideMimeType('application/json');
 			req.open('GET', 'ports.json');
-			req.addEventListener('load', function () {
-				var ports = JSON.parse(req.responseText);
-				var server = 'http://localhost:' + ports.gun + '/gun';
+			req.addEventListener('load', () => {
+				const ports = JSON.parse(req.responseText);
+				const server = 'http://localhost:' + ports.gun + '/gun';
 				window.gun = new Gun(server);
 				panic.server('http://localhost:' + ports.panic);
 			});
 			req.send();
-		}());
+		})();
 	</script>
 </body>
 </html>

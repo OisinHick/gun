@@ -1,11 +1,17 @@
 ;(function(){
 
-    var u, Gun = (''+u != typeof GUN)? (GUN||{chain:{}}) : require((''+u === typeof MODULE?'.':'')+'./gun', 1);
-    Gun.chain.then = function(cb, opt){
-      var gun = this, p = (new Promise(function(res, rej){
-        gun.once(res, opt);
-      }));
-      return cb? p.then(cb) : p;
-    }
-  
+// gun.then(callback, opt): the value of gun.once() as a promise. Defining `then` also makes
+// chains awaitable.
+const Gun =
+	'undefined' !== typeof GUN
+		? GUN || { chain: {} }
+		: require(('undefined' === typeof MODULE ? '.' : '') + './gun', 1);
+Gun.chain.then = function (callback, opt) {
+	const gun = this;
+	const promise = new Promise((resolve, reject) => {
+		gun.once(resolve, opt);
+	});
+	return callback ? promise.then(callback) : promise;
+};
+	
 }());

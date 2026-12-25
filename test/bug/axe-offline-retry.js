@@ -1,10 +1,20 @@
-var assert = require('assert');
-var fs = require('fs');
-var vm = require('vm');
+// Tests how axe.js handles a peer disconnect ("bye") depending on navigator.onLine.
+// Run with mocha under Node; axe.js is executed in a vm context with a stubbed window, Gun and mesh.
+const assert = require('assert');
+const fs = require('fs');
+const vm = require('vm');
 
+// Loads axe.js against stubs, using the given fake `navigator`.
+// Returns the root it was attached to, the "bye" handler it registered, and the mesh stub, whose `hiCalls`
+// lists the peers it tried to reconnect to.
 function loadAxe(navigator) {
-	var events = {};
-	var mesh = { hi: function(peer){ mesh.hiCalls.push(peer); } };
+	let mesh;
+	const events = {};
+	mesh = {
+		hi: function (peer) {
+			mesh.hiCalls.push(peer);
+		}
+	};
 	mesh.hiCalls = [];
 
 	function Gun() {}
@@ -12,53 +22,64 @@ function loadAxe(navigator) {
 		GUN: Gun,
 		localStorage: { peers: 'https://relay.example/gun' },
 		location: { origin: 'https://app.example', search: '' },
-		navigator: navigator
+		navigator
 	};
-	Gun.on = function(name, handler){ events[name] = handler; };
-	Gun.log = { once: function(){} };
-	Gun.Mesh = function(){ return mesh; };
+	Gun.on = function (name, handler) {
+		events[name] = handler;
+	};
+	Gun.log = { once: function () {} };
+	Gun.Mesh = function () {
+		return mesh;
+	};
 
-	var context = {
+	const context = {
 		window: Gun.window,
-		setTimeout: setTimeout,
-		clearTimeout: clearTimeout,
-		console: console,
-		require: function(){ return Gun; },
+		setTimeout,
+		clearTimeout,
+		console,
+		require: function () {
+			return Gun;
+		},
 		module: { exports: {} }
 	};
 	vm.runInNewContext(fs.readFileSync(__dirname + '/../../axe.js', 'utf8'), context);
 
-	var root = {
+	const root = {
 		opt: { axe: true, peers: {}, localStorage: false },
-		on: function(name, handler){ this.events[name] = handler; },
+		on: function (name, handler) {
+			this.events[name] = handler;
+		},
 		events: {}
 	};
-	root.opt.peers['https://relay.example/gun'] = { id: 'https://relay.example/gun', url: 'https://relay.example/gun' };
-	events.opt.call({ to: { next: function(){} } }, root);
-	return { root: root, bye: root.events.bye, mesh: mesh };
+	root.opt.peers['https://relay.example/gun'] = {
+		id: 'https://relay.example/gun',
+		url: 'https://relay.example/gun'
+	};
+	events.opt.call({ to: { next: function () {} } }, root);
+	return { root, bye: root.events.bye, mesh };
 }
 
-describe('AXE offline retry guard', function(){
-	it('does not treat a missing navigator.onLine as offline', function(){
-		var loaded = loadAxe({});
-		var peer = { id: 'peer-a', url: 'https://peer-a.example/gun', retry: 0 };
-		loaded.bye.call({ to: { next: function(){} } }, peer);
+describe('AXE offline retry guard', () => {
+	it('does not treat a missing navigator.onLine as offline', () => {
+		const loaded = loadAxe({});
+		const peer = { id: 'peer-a', url: 'https://peer-a.example/gun', retry: 0 };
+		loaded.bye.call({ to: { next: function () {} } }, peer);
 		assert.strictEqual(peer.retry, 0);
 		assert.strictEqual(loaded.mesh.hiCalls.length, 1);
 	});
 
-	it('keeps retry suppressed while explicitly offline', function(){
-		var loaded = loadAxe({ onLine: false });
-		var peer = { id: 'peer-b', url: 'https://peer-b.example/gun', retry: 0 };
-		loaded.bye.call({ to: { next: function(){} } }, peer);
+	it('keeps retry suppressed while explicitly offline', () => {
+		const loaded = loadAxe({ onLine: false });
+		const peer = { id: 'peer-b', url: 'https://peer-b.example/gun', retry: 0 };
+		loaded.bye.call({ to: { next: function () {} } }, peer);
 		assert.strictEqual(peer.retry, 1);
 		assert.strictEqual(loaded.mesh.hiCalls.length, 0);
 	});
 
-	it('clears a stale offline retry when online again', function(){
-		var loaded = loadAxe({ onLine: true });
-		var peer = { id: 'peer-c', url: 'https://peer-c.example/gun', retry: 1 };
-		loaded.bye.call({ to: { next: function(){} } }, peer);
+	it('clears a stale offline retry when online again', () => {
+		const loaded = loadAxe({ onLine: true });
+		const peer = { id: 'peer-c', url: 'https://peer-c.example/gun', retry: 1 };
+		loaded.bye.call({ to: { next: function () {} } }, peer);
 		assert.strictEqual(peer.retry, 0);
 		assert.strictEqual(loaded.mesh.hiCalls.length, 1);
 	});

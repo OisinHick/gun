@@ -1,35 +1,83 @@
 ;(function(){
 
+let STATES_PER_MS;
+let statesThisMs;
+let last;
 require('./shim');
-function State(){
-	var t = +new Date;
-	if(last < t){
-		return N = 0, last = t + State.drift;
+// State() returns a monotonic state number: the current ms time (+ State.drift), plus a small
+// fractional counter (N/999) when called repeatedly within the same ms, so it never repeats.
+// State.is(node, key) reads a field's state from node._['>'] (-Infinity if missing).
+// State.ify(node, key, state, val, soul) writes the value and its state (and soul) onto a node.
+function State() {
+	const now = Date.now();
+	if (last < now) {
+		statesThisMs = 0;
+		last = now + State.drift;
+		return last;
 	}
-	return last = t + ((N += 1) / D) + State.drift;
+	last = now + (statesThisMs += 1) / STATES_PER_MS + State.drift;
+	return last;
 }
 State.drift = 0;
-var NI = -Infinity, N = 0, D = 999, last = NI, u; // WARNING! In the future, on machines that are D times faster than 2016AD machines, you will want to increase D by another several orders of magnitude so the processing speed never out paces the decimal resolution (increasing an integer effects the state accuracy).
-var has = Object.prototype.hasOwnProperty, P = '__proto__', T = true;
-function set(o, k, v){ if(P === k){ Object.defineProperty(o,k, {value:v, writable:T, enumerable:T, configurable: T}) } else { o[k] = v } };
-State.is = function(n, k, o){ // convenience function to get the state on a key on a node and return it.
-	var tmp = (k && n && n._ && n._['>']) || o, s;
-	if(!tmp){ return }
-	return (num(s = tmp[k]) && has.call(tmp, k))? s : NI;
-}
-State.ify = function(n, k, s, v, soul){ // put a key's state on a node.
-	n = n || {};
-	var meta = (n._ && has.call(n, '_')) ? n._ : (n._ = {}); // safety check or init.
-	if(soul){ meta['#'] = soul } // set a soul if specified.
-	var tmp = (meta['>'] && has.call(meta, '>')) ? meta['>'] : (meta['>'] = {}); // grab the states data.
-	if(u !== k && k !== '_'){
-		/*FAST PATH*/if(P === k){ num(s) && set(tmp, k, s); (u !== v) && set(n, k, v) }else{
-		if(num(s)){ tmp[k] = s }
-		if(u !== v){ n[k] = v }}
+// WARNING! On machines much faster than those of 2016, raise STATES_PER_MS by orders of magnitude so
+// that processing never outpaces the decimal resolution. (Larger numbers reduce state accuracy.)
+const NEVER = -Infinity;
+statesThisMs = 0;
+STATES_PER_MS = 999;
+last = NEVER;
+const hasOwn = Object.prototype.hasOwnProperty;
+const PROTO_KEY = '__proto__';
+const isDescriptorFlag = true;
+// Plain assignment, except that '__proto__' becomes an ordinary own property instead of changing the prototype.
+function setSafely(object, key, value) {
+	if (PROTO_KEY === key) {
+		Object.defineProperty(object, key, {
+			value: value,
+			writable: isDescriptorFlag,
+			enumerable: isDescriptorFlag,
+			configurable: isDescriptorFlag
+		});
+	} else {
+		object[key] = value;
 	}
-	return n;
 }
-function num(s){ return 'number' == typeof s && (s - s === 0) }
+State.is = function (node, key, fallbackStates) {
+	const states = (key && node && node._ && node._['>']) || fallbackStates;
+	let state;
+	if (!states) {
+		return;
+	}
+	return isFiniteNumber((state = states[key])) && hasOwn.call(states, key) ? state : NEVER;
+};
+State.ify = function (node, key, state, value, soul) {
+	node = node || {};
+	const meta = node._ && hasOwn.call(node, '_') ? node._ : (node._ = {});
+	if (soul) {
+		meta['#'] = soul;
+	}
+	const states = meta['>'] && hasOwn.call(meta, '>') ? meta['>'] : (meta['>'] = {});
+	if (key !== undefined && key !== '_') {
+		if (PROTO_KEY === key) {
+			if (isFiniteNumber(state)) {
+				setSafely(states, key, state);
+			}
+			if (value !== undefined) {
+				setSafely(node, key, value);
+			}
+		} else {
+			if (isFiniteNumber(state)) {
+				states[key] = state;
+			}
+			if (value !== undefined) {
+				node[key] = value;
+			}
+		}
+	}
+	return node;
+};
+function isFiniteNumber(value) {
+	return typeof value === 'number' && value - value === 0;
+}
 module.exports = State;
 	
 }());

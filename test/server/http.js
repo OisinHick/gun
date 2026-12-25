@@ -1,14 +1,15 @@
-//client.js writes data up to a listening hub.js, which relays to a server.js that reads the data.
+// Minimal GUN relay on port 8765, for trying node-client.js (reads) and node-write.js (writes) against it.
+// Run with `node test/server/http.js`.
+// BUG: gun.wsp() is not part of current GUN (only the deprecated lib/wsp.js set it), so this throws.
 
-var http = require('http');
+const http = require('http');
 
-var Gun = require('../../index');
-var gun = Gun({ 
+const Gun = require('../../index');
+const gun = Gun({
 	file: 'http.json'
 });
 
-
-var server = http.createServer(function(req, res){});
+const server = http.createServer((req, res) => {});
 gun.wsp(server);
 server.listen(8765);
 

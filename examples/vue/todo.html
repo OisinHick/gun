@@ -84,80 +84,76 @@
 </body>
 
 <script>
+	// Clear out local storage so we can start fresh each time.
+	localStorage.clear();
 
-// Clear out local storage so we can start fresh each time.
-localStorage.clear();
+	// No peers for the sake of example,
+	// but this could easily be a collaborative
+	// todolist by adding a few peers
+	var gun = new Gun();
+	var todos = gun.get('todos');
 
+	new Vue({
+		data: {
+			todos: [],
+			newTodo: ''
+		},
+		computed: {
+			activeTodos: function () {
+				return this.todos.filter((todo) => {
+					return todo.todo.completed === '';
+				});
+			},
+			completedTodos: function () {
+				return this.todos.filter((todo) => {
+					return todo.todo.completed !== '';
+				});
+			}
+		},
+		methods: {
+			todoUpdated: function (todo, nodeKey) {
+				if (/\D/.test(nodeKey)) {
+					return;
+				}
 
-// No peers for the sake of example,
-// but this could easily be a collaborative 
-// todolist by adding a few peers
-var gun = new Gun();
-var todos = gun.get('todos');
-
-new Vue({
-    data: {
-        todos: [],
-        newTodo: ""
-    },
-    computed: {
-        activeTodos: function() {
-            return this.todos.filter(function(todo) {
-                return todo.todo.completed === '';
-            });
-        },
-        completedTodos: function() {
-            return this.todos.filter(function(todo) {
-                return todo.todo.completed !== '';
-            });
-        }
-    },
-    methods: {
-        todoUpdated: function(todo, nodeKey) {
-            if (/\D/.test(nodeKey)) {
-                return;
-            }
-
-            var existingTodoIndex = this.todos.findIndex(function(todo) {
-                return todo.key === nodeKey
-            });
-            var todoToStore = {
-                todo: todo,
-                key: nodeKey
-            };
-            if (existingTodoIndex === -1) {
-                this.todos.push(todoToStore);
-            } else {
-                this.todos.splice(existingTodoIndex, 1, todoToStore);
-            }
-        },
-        addTodo: function() {
-            var newTodo = todos.get(Date.now().toString());
-            newTodo.put({
-                description: this.newTodo,
-                completed: ''
-            });
-            todos.set(newTodo);
-            this.newTodo = "";
-        },
-        completeTodo: function(key) {
-            todos.get(key).put({
-                completed: Date.now()
-            });
-        },
-        reopenTodo: function(key) {
-            todos.get(key).put({
-                completed: ''
-            });
-        }
-    },
-    mounted: function() {
-
-        // Subscribe to updates on the todos set
-        todos.map().on(this.todoUpdated.bind(this));
-    }
-}).$mount('#app');
-
+				const existingTodoIndex = this.todos.findIndex((todo) => {
+					return todo.key === nodeKey;
+				});
+				const todoToStore = {
+					todo,
+					key: nodeKey
+				};
+				if (existingTodoIndex === -1) {
+					this.todos.push(todoToStore);
+				} else {
+					this.todos.splice(existingTodoIndex, 1, todoToStore);
+				}
+			},
+			addTodo: function () {
+				const newTodo = todos.get(Date.now().toString());
+				newTodo.put({
+					description: this.newTodo,
+					completed: ''
+				});
+				todos.set(newTodo);
+				this.newTodo = '';
+			},
+			completeTodo: function (key) {
+				todos.get(key).put({
+					completed: Date.now()
+				});
+			},
+			reopenTodo: function (key) {
+				todos.get(key).put({
+					completed: ''
+				});
+			}
+		},
+		mounted: function () {
+			// Subscribe to updates on the todos set
+			todos.map().on(this.todoUpdated.bind(this));
+		}
+	}).$mount('#app');
 </script>
 
 </html>

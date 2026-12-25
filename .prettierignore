@@ -1,1 +1,22 @@
+# Only format our own JavaScript: everything else is vendored, generated, minified or a fixture.
 *
+!*/
+!*.js
+gun.min.js
+src/
+sea/
+lib/ison.js
+lib/wave.js
+lib/promise.js
+lib/text-encoding/
+test/mocha.js
+test/expect.js
+test/json2.js
+test/ptsd/benchmark.js
+test/rad/old*
+examples/jquery.js
+examples/smoothie.js
+examples/react-native/
+examples/angular/
+examples/react/
+examples/relay-sqlite-example/

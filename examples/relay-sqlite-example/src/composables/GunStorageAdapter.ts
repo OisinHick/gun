@@ -4,15 +4,7 @@ import StorageService from '../services/storageService';
 import { ISQLiteService } from '../services/sqliteService';
 import { IDbVersionService } from '../services/dbVersionService';
 
-// 日志工具
-// const log = {
-//   debug: (msg: string, ...args: any[]) => console.debug(`[Gun-SQLite-Adapter] ${msg}`, ...args),
-//   info: (msg: string, ...args: any[]) => console.info(`[Gun-SQLite-Adapter] ${msg}`, ...args),
-//   warn: (msg: string, ...args: any[]) => console.warn(`[Gun-SQLite-Adapter] ${msg}`, ...args),
-//   error: (msg: string, ...args: any[]) => console.error(`[Gun-SQLite-Adapter] ${msg}`, ...args),
-// };
-
-// 请求队列管理，防止重复查询
+// Merges simultaneous requests for the same key into one query
 class RequestQueue {
   private queue: Map<string, { resolve: (data: any) => void; reject: (err: any) => void }[]> = new Map();
   private debounceTimers: Map<string, NodeJS.Timeout> = new Map();
@@ -40,7 +32,6 @@ class RequestQueue {
             const data = result.values && result.values.length > 0 ? JSON.parse(result.values[0].value) : null;
             handlers.forEach(h => h.resolve(data));
           } catch (err) {
-            //log.error(`Failed to get key=${key}:`, err);
             handlers.forEach(h => h.reject(err));
           }
         }, 50);
@@ -68,7 +59,7 @@ class RequestQueue {
   }
 }
 
-// 定义适配器接口
+// What the storage adapter provides
 interface GunAdapter {
   opt?: (context: any, options: any) => void;
   get: (key: string, done: (err: Error | null, node: any) => void) => void;
@@ -81,7 +72,7 @@ export interface IGunSQLiteAdapter {
   isReady: Ref<boolean>;
 }
 
-// 单例实例
+// The shared instance
 let instance: IGunSQLiteAdapter | null = null;
 
 export function useGunSQLiteAdapter(
@@ -98,22 +89,19 @@ export function useGunSQLiteAdapter(
   async function initialize() {
     if (isReady.value) return;
     try {
-      //log.info('Initializing Gun SQLite adapter...');
-      // 检查 StorageService 是否已初始化数据库
+      // Make sure that StorageService has opened its database
       if (!storageServ.db) {
-        //log.warn('StorageService database not initialized, initializing now...');
         const dbName = 'talkflowdb';
         const loadToVersion = storageServ.loadToVersion || 2;
         storageServ.db = await sqliteService.openDatabase(dbName, loadToVersion, false);
       } else {
         const isOpen = await storageServ.db.isDBOpen();
         if (!isOpen) {
-          //log.warn('Database not open, reopening...');
           await storageServ.db.open();
         }
       }
 
-      // 创建 gun_nodes 表
+      // Create the gun_nodes table
       const result = await storageServ.execute(`
         CREATE TABLE IF NOT EXISTS gun_nodes (
           key TEXT PRIMARY KEY NOT NULL,
@@ -122,16 +110,13 @@ export function useGunSQLiteAdapter(
         )
       `);
       if (result.changes && result.changes.changes >= 0) {
-        //log.info('gun_nodes table created or already exists');
       } else {
         throw new Error('Failed to create gun_nodes table: no changes returned');
       }
 
       queue = new RequestQueue(storageServ);
       isReady.value = true;
-      //log.info('Gun SQLite adapter initialized successfully');
     } catch (err) {
-      //log.error('Failed to initialize Gun SQLite adapter:', err);
       throw err;
     }
   }
@@ -140,7 +125,6 @@ export function useGunSQLiteAdapter(
     storageServ,
     queue,
     opt: async function (context: any, options: any) {
-     // log.info('Adapter opt called:', { context, options });
       await initialize();
       return options;
     },
@@ -151,7 +135,6 @@ export function useGunSQLiteAdapter(
         const data = await queue.get(key);
         done(null, data);
       } catch (err) {
-        //log.error(`Get error for key=${key}:`, err);
         done(err instanceof Error ? err : new Error('Unknown error'), null);
       }
     },
@@ -169,7 +152,6 @@ export function useGunSQLiteAdapter(
         }
         done(null);
       } catch (err) {
-        //log.error('Put error:', err);
         done(err instanceof Error ? err : new Error('Unknown error'));
       }
     },

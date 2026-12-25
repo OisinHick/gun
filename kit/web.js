@@ -1,609 +1,1373 @@
-;(function(){
-var W = window, D = document, ON = 'addEventListener', HI = 'createElement', ID = 'getElementById', U, DEV = ('file:'===location.protocol);
-if(W.parent !== W){ D.documentElement.classList.add('part') }
-var tmp = D[HI]('meta'); tmp.name = 'viewport'; tmp.content = 'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content'; D.head.appendChild(tmp);
-tmp = D.head.parentNode.style; if(W.parent === W) { tmp['overscroll-behavior-y'] = 'contain'; tmp['background-color'] = 'var(--fill)'; } else { tmp['overflow-y'] = 'auto'; tmp['overscroll-behavior-y'] = 'auto'; }
-;(function(){ if(screen.width > screen.height){ return } // phone only debug
-  var add = function(){ if(console.view){ return } (console.view = document[HI]('textarea')).style="position:fixed; z-index:99999; inset:0; width:100%; height:4em; min-height: 0; padding: 0; background:rgba(100%,100%,100%,0.8); color:black; transition: 0.5s all; white-space: pre-wrap; overflow-wrap: break-word; word-break: break-all;"; console.view.readOnly = 1; setTimeout(function(){D.body.appendChild(console.view);},99); console.view.onclick = function(eve){ console.view.style.height = ('4em'==console.view.style.height)?'50vh':'0em' ; console.view.select(); D.execCommand('copy'); navigator.clipboard.writeText(console.view.value) } }
-  console.log = console.warn = console.error = function(...args){ if(console.off){ return } add(); console.view.value += JSON.stringify(args).slice(1,-1); console.view.scrollTop = console.view.scrollHeight; }
-  window.onerror = window.onunhandledrejection = console.log;
-}());
-kit = function(){};
-kit.ears = kit.ears || {};
-kit.q = kit.q || {};
-if(kit.ios = /iP(ad|hone|od)/.test(navigator.userAgent) || navigator.platform == 'MacIntel' && navigator.maxTouchPoints > 1){ (tmp = D[HI]('script')).src = ((D.currentScript||'').src||'').replace('web.js','belt.js'); D.head.appendChild(tmp) }
-kit.ear = function(h,e,v){
-  (v=v||W)[ON](e=(h.call?(h.where=e):(e.where=h,(h=e).where))||'',h);
-  v.tagName === 'IFRAME' && v.contentWindow && kit.views.set(v.contentWindow, v);
-  kit.ears[e] = 1;
-  h.off = function(){ v.removeEventListener(e,h) };  W===v&&kit.up(e,'ear'); 
-  if(kit.q[e]){
-    var q = kit.q[e]; kit.q[e] = null;
-    q.forEach(function(m){ kit.say(m.d, e, v, m.s) });
-  }
-  return h; 
-};
-kit.say = function(d,e,v,s){ 
-  e=e||''; v=v||W;
-  v.tagName === 'IFRAME' && v.contentWindow && kit.views.set(v.contentWindow, v);
-  if(v === W && !kit.ears[e]){
-    var qi = {d:d, s:s};
-    (kit.q[e] = kit.q[e] || []).push(qi);
-    setTimeout(function(){
-      if(kit.q[e]){
-        var x = kit.q[e].indexOf(qi);
-        if(x > -1){ kit.q[e].splice(x, 1) }
-      }
-    }, 9999);
-  }
-  var ev = new CustomEvent(e,{detail:d,bubbles:true,cancelable:true});
-  v.dispatchEvent(ev); 
-  (!s && W===v || s === 1 && !ev.defaultPrevented) && kit.up(d,e);
-  if(v.tagName === 'IFRAME'){
-    if(kit._echo && kit._echo.i === v && kit._echo.t === e){ return }
-    var send = function() {
-      if(send.off) send.off();
-      if(v.contentWindow) v.contentWindow.postMessage({data:d, type:e, wrap:-1}, DEV?'*':location.origin);
-    };
-    if(v.readyState){ send() } else { kit.ear('ready', send, v) }
-  }
-};
-kit.up = function up(data,type){
-  if(W === W.parent){ return }
-  if(U === data){ return }
-  if('message' == type){ return }
-  W.parent.postMessage({detail:data,type:type,wrap:1},DEV?'*':location.origin);
-}
-W[ON]('message',function(eve,data,i){
-  if(W === eve.source){ return }
-  if(eve.origin !== (DEV?'null':location.origin)){
-    eve.preventDefault();
-    eve.stopImmediatePropagation();
-    eve.stopPropagation();
-    return;
-  }
-  if(U === (data = eve.data||eve.detail)){ return }
-  if(!(i = kit.views.get(eve.source))){
-    try { i = eve.source.frameElement; } catch(e) {}
-    if(i && i.ownerDocument !== D) i = null;
-    if(i){
-      kit.views.set(eve.source, i);
-      kit.frame.lockScroll(i);
-      kit.frame.refresh();
-    } else {
-      if(eve.source !== W.parent){ return }
-      kit.say(data.data||data.detail,data.type,0,data.wrap||-1);
-      return;
-    }
-  }
-  if(i.hasAttribute('sandbox')&&!i.sandbox.contains('allow-same-origin'))return
-  i.readyState = 1;
+// kit/web.js — "kit": browser helpers for apps made of one page plus <iframe>s of the same origin.
+//
+// Browser-only, loaded with a <script> tag (kit/web.css is its style sheet) in the top page and
+// in every framed page. Nothing else in this repository loads it. On iOS it also loads
+// belt.js from the same folder.
+//
+// Defines the global `kit`:
+//   kit.ear(type, listener, target)   listen for an event, also one from another frame
+//   kit.say(detail, type, target)     send an event, across frames
+//   kit.up(data, type)                post an event to the parent frame
+//   kit.vars.*                        copy CSS variables from a page into its iframes
+//   kit.frame.*                       which iframe is the main one, and who may scroll
+//   kit.watch.*                       report body height to the parent, 'join>tag' events for new nodes
+//   kit.fetch, kit.createServer       HTTP-like requests between framed pages
+//   kit.bind(top, body)               fill [name] elements from an object
+//   kit.path / location.path          the page (iframe) that is open
+//   kit.fs, kit.querystring           small stand-ins for the Node modules; most of kit.fs is empty
+//
+// Many functions list extra trailing parameters: those are local slots, not arguments to pass.
 
-  if(!kit.frame.pass(i, 'ear' === data.type ? (data.detail || data.data) : data.type)){ return }
+(function () {
+	let nativeOnload;
+	const win = window;
+	const doc = document;
+	const ADD_LISTENER = 'addEventListener';
+	const CREATE_ELEMENT = 'createElement';
+	const GET_BY_ID = 'getElementById';
+	const IS_FILE = location.protocol === 'file:';
+	if (win.parent !== win) {
+		doc.documentElement.classList.add('part');
+	}
+	let target = doc[CREATE_ELEMENT]('meta');
+	target.name = 'viewport';
+	target.content =
+		'width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content';
+	doc.head.appendChild(target);
+	target = doc.head.parentNode.style;
+	if (win.parent === win) {
+		target['overscroll-behavior-y'] = 'contain';
+		target['background-color'] = 'var(--fill)';
+	} else {
+		target['overflow-y'] = 'auto';
+		target['overscroll-behavior-y'] = 'auto';
+	}
+	// On phones (portrait screens) there is no console: show log output and errors in a box at the
+	// top of the page. Tapping the box resizes it and copies its text.
+	(function () {
+		if (screen.width > screen.height) {
+			return;
+		}
+		const showConsole = function () {
+			if (console.view) {
+				return;
+			}
+			(console.view = document[CREATE_ELEMENT]('textarea')).style =
+				'position:fixed; z-index:99999; inset:0; width:100%; height:4em; min-height: 0; padding: 0; background:rgba(100%,100%,100%,0.8); color:black; transition: 0.5s all; white-space: pre-wrap; overflow-wrap: break-word; word-break: break-all;';
+			console.view.readOnly = 1;
+			setTimeout(() => {
+				doc.body.appendChild(console.view);
+			}, 99);
+			console.view.onclick = function (event) {
+				console.view.style.height = console.view.style.height == '4em' ? '50vh' : '0em';
+				console.view.select();
+				doc.execCommand('copy');
+				navigator.clipboard.writeText(console.view.value);
+			};
+		};
+		console.log =
+			console.warn =
+			console.error =
+				function (...args) {
+					if (console.off) {
+						return;
+					}
+					showConsole();
+					console.view.value += JSON.stringify(args).slice(1, -1);
+					console.view.scrollTop = console.view.scrollHeight;
+				};
+		window.onerror = window.onunhandledrejection = console.log;
+	})();
+	kit = function () {};
+	kit.ears = kit.ears || {};
+	kit.q = kit.q || {};
+	if (
+		(kit.ios =
+			/iP(ad|hone|od)/.test(navigator.userAgent) ||
+			(navigator.platform == 'MacIntel' && navigator.maxTouchPoints > 1))
+	) {
+		const script = doc[CREATE_ELEMENT]('script');
+		script.src = ((doc.currentScript || '').src || '').replace('web.js', 'belt.js');
+		doc.head.appendChild(script);
+	}
+	// Listen for `type` on `target` (default: window). Accepts (listener, type) or (type, listener).
+	// Adds listener.off(), tells the parent frame what this one listens to, and delivers messages
+	// that were queued because nobody was listening yet.
+	kit.ear = function (listener, type, target) {
+		target = target || win;
+		target[ADD_LISTENER](
+			(type =
+				(listener.call ? (listener.where = type) : ((type.where = listener), (listener = type).where)) || ''),
+			listener
+		);
+		if (target.tagName === 'IFRAME' && target.contentWindow) {
+			kit.views.set(target.contentWindow, target);
+		}
+		kit.ears[type] = 1;
+		listener.off = function () {
+			target.removeEventListener(type, listener);
+		};
+		if (win === target) {
+			kit.up(type, 'ear');
+		}
+		if (kit.q[type]) {
+			const queued = kit.q[type];
+			kit.q[type] = null;
+			queued.forEach((message) => {
+				kit.say(message.d, type, target, message.s);
+			});
+		}
+		return listener;
+	};
+	// Dispatch a CustomEvent on `target` (default: window), and forward it to other frames.
+	// `wrap` tells where it came from: empty = said here, -1 = from the parent (do not send it back
+	// up), 1 = from a child (send it up unless a listener called preventDefault()).
+	// Without a listener on window, it waits in kit.q for up to 10 seconds.
+	kit.say = function (detail, type, target, wrap) {
+		let send;
+		type = type || '';
+		target = target || win;
+		if (target.tagName === 'IFRAME' && target.contentWindow) {
+			kit.views.set(target.contentWindow, target);
+		}
+		if (target === win && !kit.ears[type]) {
+			const entry = { d: detail, s: wrap };
+			(kit.q[type] = kit.q[type] || []).push(entry);
+			setTimeout(() => {
+				if (kit.q[type]) {
+					const index = kit.q[type].indexOf(entry);
+					if (index > -1) {
+						kit.q[type].splice(index, 1);
+					}
+				}
+			}, 9999);
+		}
+		const event = new CustomEvent(type, { detail: detail, bubbles: true, cancelable: true });
+		target.dispatchEvent(event);
+		if ((!wrap && win === target) || (wrap === 1 && !event.defaultPrevented)) {
+			kit.up(detail, type);
+		}
+		if (target.tagName === 'IFRAME') {
+			// Do not send a message back to the iframe it is coming from.
+			if (kit._echo && kit._echo.i === target && kit._echo.t === type) {
+				return;
+			}
+			send = function () {
+				if (send.off) {
+					send.off();
+				}
+				if (target.contentWindow) {
+					target.contentWindow.postMessage(
+						{ data: detail, type: type, wrap: -1 },
+						IS_FILE ? '*' : location.origin
+					);
+				}
+			};
+			if (target.readyState) {
+				send();
+			} else {
+				kit.ear('ready', send, target);
+			}
+		}
+	};
+	// Post an event to the parent frame. Pages opened from disk (file:) have no usable origin,
+	// hence the '*'.
+	kit.up = function up(data, type) {
+		if (win === win.parent) {
+			return;
+		}
+		if (data === undefined) {
+			return;
+		}
+		if (type == 'message') {
+			return;
+		}
+		win.parent.postMessage({ detail: data, type, wrap: 1 }, IS_FILE ? '*' : location.origin);
+	};
+	// Receive messages from the parent and child frames; other origins are blocked.
+	win[ADD_LISTENER]('message', (event, data, frame) => {
+		if (win === event.source) {
+			return;
+		}
+		if (event.origin !== (IS_FILE ? 'null' : location.origin)) {
+			event.preventDefault();
+			event.stopImmediatePropagation();
+			event.stopPropagation();
+			return;
+		}
+		data = event.data || event.detail;
+		if (data === undefined) {
+			return;
+		}
+		frame = kit.views.get(event.source);
+		// Unknown sender: find its iframe if it is ours, else accept it only from our parent.
+		if (!frame) {
+			try {
+				frame = event.source.frameElement;
+			} catch (e) {}
+			if (frame && frame.ownerDocument !== doc) {
+				frame = null;
+			}
+			if (frame) {
+				kit.views.set(event.source, frame);
+				kit.frame.lockScroll(frame);
+				kit.frame.refresh();
+			} else {
+				if (event.source !== win.parent) {
+					return;
+				}
+				kit.say(data.data || data.detail, data.type, 0, data.wrap || -1);
+				return;
+			}
+		}
+		if (frame.hasAttribute('sandbox') && !frame.sandbox.contains('allow-same-origin')) {
+			return;
+		}
+		frame.readyState = 1;
 
-  if('ear'==data.type){
-    var t=data.detail||data.data, set=i.ears||(i.ears=new Set);
-    if(set.has(t))return;set.add(t);
-    kit.ear(t,function hear(eve){ if(!(i||'').contentWindow){hear.off(); return } if(eve.defaultPrevented || kit._echo && kit._echo.i === i && kit._echo.t === eve.type){ return } if(((eve.target||'').tagName) === 'IFRAME'){ return } i.contentWindow.postMessage({data:eve.detail||eve.data,type:eve.type,wrap:-1}, DEV?'*':location.origin) }); return
-  }
-  kit._echo = {i:i,t:data.type}; kit.say(data.data||data.detail,data.type,i,data.wrap||1); kit._echo = null;
-});
-kit.views = new Map;
-(kit.size = function(e,b,h){
-  b = ((e||[])[0]||'').borderBoxSize || '';
-  h = ((b[0]||b).blockSize);
-  if(U === h){ h = D.body ? D.body.getBoundingClientRect().height : 0 }
-  return {height: Math.ceil(h)};
-});
-kit.watch = {};
-kit.watch.resize = function(e,s){
-  s = kit.size(e);
-  if(s.height === kit.watch.last){ return }
-  kit.watch.last = s.height;
-  kit.up(s,'style');
-};
-kit.watch.start = function(){
-  if(!D.body || kit.watch.body === D.body || W === W.parent){ return }
-  kit.watch.body = D.body;
-  kit.watch.last = U;
-  if(kit.watch.ro){ kit.watch.ro.disconnect() }
-  if(W.ResizeObserver){
-    kit.watch.ro = new ResizeObserver(kit.watch.resize);
-    kit.watch.ro.observe(D.body);
-  } else { kit.watch.resize() }
-};
-kit.watch.join = function(node, all, i){
-  if(!node || !node.nodeName){ return }
-  node.dispatchEvent(new CustomEvent('join>'+node.nodeName.toLowerCase(), {bubbles:true}));
-  node.dispatchEvent(new CustomEvent('join', {bubbles:true}));
-  all = node.querySelectorAll && node.querySelectorAll('*');
-  if(!all){ return }
-  for(i = 0; i < all.length; i += 1){ kit.watch.join(all[i]) }
-};
-(kit.watch.observer = new MutationObserver(function(eve){eve.forEach(function(changes){changes.addedNodes.forEach(function(node){
-  kit.watch.join(node);
-})});
-  kit.watch.start();
-  if(kit.vars && kit.vars.sync){ kit.vars.sync() }
-  if(W !== W.parent){ kit.watch.resize() }
-})).observe(D.documentElement||D,{childList:true,subtree:true,characterData:true,attributes:true});
-kit.watch.start();
-kit.vars = {};
-kit.vars.face = 'font-family font-size font-weight font-style line-height color'.split(' ');
-kit.vars.fix = function(val, all, seen){
-  return String(val || '').replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)/g, function(_, key, alt){
-    if((seen = seen || {})[key]){ return alt || '' }
-    seen[key] = 1;
-    return kit.vars.fix(all[key] || alt || '', all, seen);
-  }).trim();
-};
-kit.vars.take = function(css, out, i, key, val){
-  if(!css){ return out }
-  for(i = 0; i < css.length; i += 1){
-    key = css[i];
-    if(key.slice(0, 2) !== '--'){ continue }
-    val = css.getPropertyValue(key);
-    if(val){ out[key] = val }
-  }
-  val = css.getPropertyValue && css.getPropertyValue('--font');
-  if(val){ out['--font'] = val }
-  return out;
-};
-kit.vars.rule = function(el, out, rules, i, rule, css){
-  if(!rules){ return out }
-  for(i = 0; i < rules.length; i += 1){
-    rule = rules[i];
-    if(rule.conditionText && W.matchMedia && !W.matchMedia(rule.conditionText).matches){ continue }
-    if(rule.cssRules){ kit.vars.rule(el, out, rule.cssRules); continue }
-    css = rule.style;
-    if(!css || !rule.selectorText){ continue }
-    try{ if(!el.matches(rule.selectorText)){ continue } }catch(e){ continue }
-    kit.vars.take(css, out);
-  }
-  return out;
-};
-kit.vars.get = function(el, out, css, i, key){
-  out = {};
-  for(i = 0; i < D.styleSheets.length; i += 1){
-    try{ kit.vars.rule(el, out, D.styleSheets[i].cssRules) }catch(e){}
-  }
-  kit.vars.take(el.style, out);
-  css = W.getComputedStyle(el);
-  kit.vars.take(css, out);
-  return out;
-};
-kit.vars.all = function(out, key){
-  out = kit.vars.get(D.documentElement);
-  if(D.body){
-    var bod = kit.vars.get(D.body);
-    for(key in bod){ out[key] = bod[key] }
-  }
-  for(key in out){ out[key] = kit.vars.fix(out[key], out) }
-  return out;
-};
-kit.vars.pull = function(src, dst, was, key, val, now){
-  src = src && src.style; if(!src){ return }
-  dst = dst || D.documentElement; if(!dst){ return }
-  was = dst._kitVar || (dst._kitVar = {});
-  for(var i = 0; i < src.length; i += 1){
-    key = src[i];
-    if(key.slice(0, 2) !== '--'){ continue }
-    val = src.getPropertyValue(key);
-    now = dst.style.getPropertyValue(key);
-    if(was[key] && now && now !== was[key]){ continue }
-    dst.style.setProperty(key, val);
-    was[key] = val;
-  }
-};
-kit.vars.ink = function(i, d, el, css, j, key, val){
-  d = d || (i && i.contentDocument); el = el || (d && d.documentElement);
-  if(!i || !el){ return }
-  try{ css = W.getComputedStyle(i) }catch(e){ return }
-  for(j = 0; j < kit.vars.face.length; j++){
-    key = kit.vars.face[j]; val = css && css.getPropertyValue(key);
-    if(val){ el.style.setProperty(key, 'font-size' === key ? W.getComputedStyle(D.documentElement).fontSize : val); d.body && d.body.style.setProperty(key, val) } // root keeps the page's rem (like a div), the body takes the iframe's text size
-  }
-};
-kit.vars.put = function(i, d, el, css, all, was, key, val, now){
-  try{
-    if(!i){ return }
-    all = kit.vars.all();
-    for(key in all){ i.style.setProperty(key, all[key]) }
-    d = i.contentDocument; if(!d){ return }
-    el = d.documentElement; if(!el){ return }
-    if(i._kitDoc !== d){ i._kitDoc = d; i._kitVar = {} }
-    css = i.contentWindow && i.contentWindow.getComputedStyle(el);
-    was = i._kitVar || (i._kitVar = {});
-    for(key in all){
-      val = all[key];
-      now = css ? css.getPropertyValue(key) : el.style.getPropertyValue(key);
-      if(was[key] && now && now !== was[key]){ continue }
-      el.style.setProperty(key, val);
-      was[key] = val;
-    }
-    kit.vars.ink(i, d, el);
-  }catch(e){}
-};
-kit.vars.push = function(){
-  D.querySelectorAll('iframe').forEach(kit.vars.put);
-};
-kit.vars.sync = function(){
-  if(kit.vars.wait){ return }
-  kit.vars.wait = W.requestAnimationFrame(function(){
-    kit.vars.wait = 0;
-    kit.vars.push();
-  });
-};
-if(W.parent !== W){
-  try{
-    if(W.parent.kit && W.parent.kit.vars && W.frameElement){ W.parent.kit.vars.put(W.frameElement) }
-    kit.vars.pull(W.frameElement);
-  }catch(e){}
-}
-kit.frame = {};
-kit.frame.pass = function(i, type, all){
-  if(!i || !i.hasAttribute('flow')){ return 1 }
-  all = (' ' + (i.getAttribute('flow') || '').trim() + ' ').replace(/\s+/g, ' ');
-  return -1 < all.indexOf(' ' + type + ' ');
-};
-kit.frame.visible = function(i, r, s){
-  if(!i || !i.isConnected){ return 0 }
-  r = i.getBoundingClientRect();
-  if(!r || r.width < 2 || r.height < 2){ return 0 }
-  s = W.getComputedStyle(i);
-  if(!s || s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0'){ return 0 }
-  return 1;
-};
-kit.frame.active = function(vw, vh, best, bestZ, bestI, r, s, z){
-  var hash = (location.hash || '').replace(/^#/, ''), byHash;
-  if(hash && (byHash = D.getElementById(hash)) && byHash.tagName === 'IFRAME' && kit.frame.visible(byHash)){ return byHash }
-  best = D.querySelector('iframe.main.page') || D.querySelector('iframe.main') || D.querySelector('iframe.page');
-  if(best && kit.frame.visible(best)){ return best }
-  vw = W.innerWidth || D.documentElement.clientWidth || 0;
-  vh = W.innerHeight || D.documentElement.clientHeight || 0;
-  D.querySelectorAll('iframe').forEach(function(i, idx){
-    var area, visW, visH;
-    if(!kit.frame.visible(i)){ return }
-    r = i.getBoundingClientRect();
-    visW = Math.max(0, Math.min(vw, r.right) - Math.max(0, r.left));
-    visH = Math.max(0, Math.min(vh, r.bottom) - Math.max(0, r.top));
-    area = visW * visH;
-    if(area <= 0){ return }
-    s = W.getComputedStyle(i);
-    z = parseInt(s.zIndex, 10);
-    z = isNaN(z) ? 0 : z;
-    if(!best || z > bestZ || (z === bestZ && area > bestI) || (z === bestZ && area === bestI && idx > (best && best.__kitIdx || -1))){
-      best = i;
-      bestZ = z;
-      bestI = area;
-      best.__kitIdx = idx;
-    }
-  });
-  return best || null;
-};
-kit.frame.isMain = function(i){
-  return !!(i && i === kit.frame.active());
-};
-kit.frame.setMainScroll = function(i,d,b){
-  try{
-    d = i && i.contentDocument; if(!d){ return }
-    i._kitSubLocked = 0;
-    b = d.body || d.documentElement;
-    d.documentElement.style.overflow = '';
-    d.documentElement.style.overscrollBehavior = '';
-    if(b){
-      b.style.overflow = '';
-      b.style.overscrollBehavior = '';
-      b.style.touchAction = '';
-    }
-    i.style.overscrollBehavior = '';
-    i.style.touchAction = '';
-  }catch(e){}
-};
-kit.frame.setSubScroll = function(i,d,b){
-  try{
-    d = i && i.contentDocument; if(!d){ return }
-    i._kitSubLocked = 1;
-    b = d.body || d.documentElement;
-    d.documentElement.style.overflow = 'hidden';
-    d.documentElement.style.overscrollBehavior = '';
-    if(b){
-      b.style.overflow = 'hidden';
-      b.style.overscrollBehavior = '';
-      b.style.touchAction = '';
-    }
-    i.style.overscrollBehavior = '';
-    i.style.touchAction = '';
-  }catch(e){}
-};
-kit.frame.refresh = function(){
-  D.querySelectorAll('iframe').forEach(function(i){
-    if(kit.frame.isMain(i)){ kit.frame.setMainScroll(i) }
-    else { kit.frame.setSubScroll(i) }
-  });
-};
-kit.frame.lockScroll = function(i,d,b,w,y){
-  if(!i){ return }
-  function apply(){
-    try{
-      d = i.contentDocument; w = i.contentWindow;
-      if(!d || !w){ return }
-      if(kit.frame.isMain(i)){ kit.frame.setMainScroll(i) }
-      else { kit.frame.setSubScroll(i) }
-    }catch(e){}
-  }
-  apply();
-  i.addEventListener('load', apply);
-};
-kit.ear('join>iframe',kit.add=function(eve){
-  kit.views.set(eve.target.contentWindow, eve.target);
-  kit.vars.put(eve.target);
-  eve.target.addEventListener('load', function(){ kit.vars.put(eve.target) });
-  kit.frame.lockScroll(eve.target);
-  kit.frame.refresh();
-});
-W[ON]('hashchange', kit.frame.refresh);
-W[ON]('load', kit.vars.push);
-W[ON]('resize', kit.vars.sync);
-W[ON]('pageshow', kit.vars.push);
-W[ON]('transitionend', kit.vars.push, true);
-W[ON]('animationend', kit.vars.push, true);
-kit.ear('style',function(eve,i){
-  if(!eve.target || !eve.target.style){ return }
-  eve.preventDefault();
-  var h = (eve.detail||'').height, val;
-  if(U !== h && null !== h && '' !== h){
-    if(isNaN(h)){ val = h }
-    else {
-      i = W.getComputedStyle(eve.target);
-      h = +h;
-      if('border-box' === i.boxSizing){
-        h += (parseFloat(i.borderTopWidth)||0) + (parseFloat(i.borderBottomWidth)||0) +
-          (parseFloat(i.paddingTop)||0) + (parseFloat(i.paddingBottom)||0);
-      }
-      val = Math.ceil(h)+'px';
-    }
-    if(eve.target.style.height !== val){ eve.target.style.height = val }
-  }
-},document);
+		if (!kit.frame.pass(frame, data.type === 'ear' ? data.detail || data.data : data.type)) {
+			return;
+		}
 
-;(function(){
-var tag=Math.random().toString(36).slice(2),seq=0,job={},pool={},late=[],live=new WeakMap,nav=new WeakMap,busy=new WeakMap,server,skip,seen;
-function root(node){ return node === W ? D : node || D }
-function read(node, top, body, key){
-  if(node !== top){
-    body = read(node.parentNode, top, body);
-    key = node.getAttribute && node.getAttribute('name');
-    if(key && null != body){ body = body[key] }
-  }
-  return body;
-}
-function head(node, top, key, name){
-  while(node !== top){ name = node.getAttribute && node.getAttribute('name'); if(name){ key = name } node = node.parentNode }
-  return key;
-}
-kit.bind = function(top, body, all, i, node, val){
-  top = root(top); top.bound=body; all = top.querySelectorAll('[name]');
-  for(i = 0; i < all.length; i += 1){
-    node = all[i]; if(null == body || !(head(node, top) in Object(body))){ continue } val = read(node, top, body);
-    node.hidden = U === val || null === val || false === val;
-    if(node.hidden || val && 'object' === typeof val){ continue }
-    if(/^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName)){ node.value = val }
-    else { node.textContent = val }
-  }
-  return top;
-};
-function url(raw, out){
-  out = new URL(raw || location.href, location.href);
-  if(DEV ? 'file:' !== out.protocol : location.origin !== out.origin){ throw new TypeError('Kit URL must be local') }
-  out.hash = ''; return out.href;
-}
-function name(raw){raw=''+(raw||'');return '_'===raw[0]?'':raw}
-function say(view,msg){skip=msg;kit.say(msg,'http',view);skip=null}
-function keep(id, one){
-  if(one = job[id]){ return one }
-  one = job[id] = {};
-  one.stop = setTimeout(function(){ lose(id, 1) }, kit.wait || 5099); // kit.wait: a page whose requests can run long (a git clone) sets it
-  return one;
-}
-function lose(id, no, one, list, i){
-  if(!(one = job[id])){ return }
-  delete job[id]; clearTimeout(one.stop);
-  if(one.view){
-    list = nav.get(one.view) || [];
-    for(i = 0; i < list.length; i += 1){ if(list[i].ask === id){ list.splice(i, 1); break } }
-    if(busy.get(one.view) === id){ busy.delete(one.view) }
-    list = one.view; Promise.resolve().then(function(){ pump(list) }); // next request after this reply's message is handled: said during it, kit's echo guard drops it
-  }
-  if(no && one.no){ one.no(new Error) }
-  return one;
-}
-function done(msg, one, err){
-  one = lose(msg.reply);
-  if(one && one.ok){
-    if(300 > msg.code){ one.ok(msg.body) }
-    else { err = new Error(msg.body || msg.code); err.status = msg.code; err.body = msg.body; one.no(err) }
-    return;
-  }
-  if(one && one.back){ say(one.back, msg); return }
-  if(W !== W.parent){ kit.up(msg, 'http') }
-}
-function fail(req, code, body){ done({reply:req.ask, code:code, body:body}) }
-function find(want, omit){ return [].filter.call(D.getElementsByName(want), function(i){ return i !== omit && 'IFRAME' === i.tagName }) }
-function pump(view, list, req, src){
-  if(busy.has(view)){ return }
-  list = nav.get(view); if(!list || !list.length){ nav.delete(view); return }
-  req = list[0];
-  if(live.get(view) !== req.url){
-    try{ src = url(view.getAttribute('src')) }catch(err){ src = '' }
-    if(src !== req.url || view.readyState){ live.delete(view); view.readyState = 0; view.src = req.url + '#kit' }
-    return;
-  }
-  list.shift(); busy.set(view, req.ask); req.to = ''; say(view, req);
-}
-function push(view, req, list){
-  if(!view || !view.contentWindow){ throw new TypeError }
-  if((job[req.ask] || '').view === view){ return } // already queued there: a relayed duplicate of the same request (else it runs twice and the 2nd reply leaves the view busy forever)
-  try{ if(view.readyState && url(view.contentWindow.location.href) === req.url){ live.set(view, req.url) } }catch(err){}
-  list = nav.get(view) || []; list.push(req); nav.set(view, list);
-  keep(req.ask).view = view; pump(view);
-}
-function wake(eve, view, src){
-  view = eve.target; if(!view || 'IFRAME' !== view.tagName){ return }
-  try{ src = url(eve.detail || view.getAttribute('src')) }catch(err){ return }
-  if(src !== url(view.getAttribute('src'))){ return }
-  live.set(view, src); pump(view);
-}
-function seek(req, omit, hit){
-  hit = find(req.to, omit);
-  if(1 < hit.length){ fail(req, 409); return }
-  if(hit.length){ try{ push(hit[0], req) }catch(err){ fail(req, 410) } return }
-  if(W !== W.parent){ kit.up(req, 'http'); return }
-  fail(req, 404);
-}
-function take(req, res){
-  req.query = kit.querystring.parse(new URL(req.url).search);
-  if(!server){ if('loading' === D.readyState){ late.push(req) } else { fail(req, 501) } return }
-  seen = 1; res = res || {status:200, sent:0};
-  res.end = res.end || function(body){ if(res.sent){ return } res.sent = 1; done({reply:req.ask, code:res.status, body:body}) };
-  res.send = function(node, body){ node = root(node); body=node.bound; node.bound=U; res.end(U === body ? (node.nodeType ? req.body : node) : body); return node };
-  Promise.resolve().then(function(){ return server(req, res) }).then(function(data){ if(!res.sent){ res.end(data) } }, function(err){ if(!res.sent){ res.status = 500; res.end(err.message || ''+err) } });
-}
-function drain(no, list){ list = late; late = []; list.forEach(function(req){ no && !server ? fail(req, 501) : take(req) }) }
-function ask(req, send){
-  return new Promise(function(ok, no, id, one){
-    req.ask = id = tag+(++seq); one = keep(id); one.ok = ok; one.no = no;
-    try{ send(req) }catch(err){ lose(id); no(err) }
-  });
-}
-function pod(src, view){
-  view = pool[src]; if(view && view.isConnected){ return view }
-  view = D[HI]('iframe'); view.hidden = true; view.src = src + '#kit'; (D.body || D.documentElement).appendChild(view);
-  return pool[src] = view;
-}
-kit.fetch = function(to, body, target, view, src, req, aim){
-  try{
-    if(to && 'IFRAME' === to.tagName){ view = to; src = view.getAttribute('src'); if(!src){ throw new TypeError('Kit iframe needs a URL') } }
-    else { src = to }
-    src = url(src); req = {url:src, body:body, to:''};
-    if(view){ return ask(req, function(msg){ push(view, msg) }) }
-    if(target && 'IFRAME' === target.tagName){ return ask(req, function(msg){ push(target, msg) }) }
-    if(target){
-      aim = name(target);
-      if(!aim){ return Promise.reject(Object.assign(new Error(400), {status:400})) }
-      req.to = aim; return ask(req, function(msg){ seek(msg) });
-    }
-    return ask(req, function(msg){ push(pod(src), msg) });
-  }catch(err){ return Promise.reject(err) }
-};
-kit.createServer = function(fn){
-  server = fn || function(){}; Promise.resolve().then(drain);
-  if(location.search && '#kit' !== location.hash){ W[ON]('load', function(){ if(seen){ return } take({url:location.href, body:kit.querystring.parse(location.search)}, {status:200, end:function(){}}) }) }
-};
-kit.ears.http = 1;
-D[ON]('ready', wake);
-W[ON]('http', function(eve, msg, src, one){
-  msg = eve.detail; if(!msg || skip === msg){ return }
-  if(msg.reply){ done(msg); return } if(!msg.ask){ return }
-  src = eve.target && 'IFRAME' === eve.target.tagName ? eve.target : null;
-  if(src){ if((job[msg.ask] || '').back === src){ return } one = keep(msg.ask); one.back = src } // a duplicate of a request already on its way: once
-  msg.to ? seek(msg, src) : take(msg);
-});
-W[ON]('DOMContentLoaded', function(){ drain(1) });
+		// The child announces an event type that it listens to: from now on forward that type to it.
+		if (data.type == 'ear') {
+			const type = data.detail || data.data;
+			const heardTypes = frame.ears || (frame.ears = new Set());
+			if (heardTypes.has(type)) {
+				return;
+			}
+			heardTypes.add(type);
+			kit.ear(type, function hear(event) {
+				if (!(frame || '').contentWindow) {
+					hear.off();
+					return;
+				}
+				if (event.defaultPrevented || (kit._echo && kit._echo.i === frame && kit._echo.t === event.type)) {
+					return;
+				}
+				if ((event.target || '').tagName === 'IFRAME') {
+					return;
+				}
+				frame.contentWindow.postMessage(
+					{ data: event.detail || event.data, type: event.type, wrap: -1 },
+					IS_FILE ? '*' : location.origin
+				);
+			});
+			return;
+		}
+		kit._echo = { i: frame, t: data.type };
+		kit.say(data.data || data.detail, data.type, frame, data.wrap || 1);
+		kit._echo = null;
+	});
+	kit.views = new Map();
+	// Height of the body, from ResizeObserver entries or measured directly.
+	kit.size = function (entries, box, height) {
+		box = ((entries || [])[0] || '').borderBoxSize || '';
+		height = (box[0] || box).blockSize;
+		if (height === undefined) {
+			height = doc.body ? doc.body.getBoundingClientRect().height : 0;
+		}
+		return { height: Math.ceil(height) };
+	};
+	kit.watch = {};
+	// Tell the parent our height, so that it can size our iframe (see kit.ear('style')).
+	kit.watch.resize = function (entries, size) {
+		size = kit.size(entries);
+		if (size.height === kit.watch.last) {
+			return;
+		}
+		kit.watch.last = size.height;
+		kit.up(size, 'style');
+	};
+	// Start watching the size of the body, again if the body was replaced. Only in iframes.
+	kit.watch.start = function () {
+		if (!doc.body || kit.watch.body === doc.body || win === win.parent) {
+			return;
+		}
+		kit.watch.body = doc.body;
+		kit.watch.last = undefined;
+		if (kit.watch.ro) {
+			kit.watch.ro.disconnect();
+		}
+		if (win.ResizeObserver) {
+			kit.watch.ro = new ResizeObserver(kit.watch.resize);
+			kit.watch.ro.observe(doc.body);
+		} else {
+			kit.watch.resize();
+		}
+	};
+	// Dispatch 'join' and 'join>tagname' on a newly added node and all its descendants.
+	kit.watch.join = function (node, descendants, index) {
+		if (!node || !node.nodeName) {
+			return;
+		}
+		node.dispatchEvent(new CustomEvent('join>' + node.nodeName.toLowerCase(), { bubbles: true }));
+		node.dispatchEvent(new CustomEvent('join', { bubbles: true }));
+		descendants = node.querySelectorAll && node.querySelectorAll('*');
+		if (!descendants) {
+			return;
+		}
+		for (index = 0; index < descendants.length; index += 1) {
+			kit.watch.join(descendants[index]);
+		}
+	};
+	(kit.watch.observer = new MutationObserver((mutations) => {
+		mutations.forEach((mutation) => {
+			mutation.addedNodes.forEach((node) => {
+				kit.watch.join(node);
+			});
+		});
+		kit.watch.start();
+		if (kit.vars && kit.vars.sync) {
+			kit.vars.sync();
+		}
+		if (win !== win.parent) {
+			kit.watch.resize();
+		}
+	})).observe(doc.documentElement || doc, {
+		childList: true,
+		subtree: true,
+		characterData: true,
+		attributes: true
+	});
+	kit.watch.start();
+	kit.vars = {};
+	kit.vars.face = 'font-family font-size font-weight font-style line-height color'.split(' ');
+	// Resolve var(--x, fallback) references in a value. `seen` stops circular references.
+	kit.vars.fix = function (value, vars, seen) {
+		return String(value || '')
+			.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*([^)]+))?\)/g, (match, key, fallback) => {
+				seen = seen || {};
+				if (seen[key]) {
+					return fallback || '';
+				}
+				seen[key] = 1;
+				return kit.vars.fix(vars[key] || fallback || '', vars, seen);
+			})
+			.trim();
+	};
+	// Copy the custom properties (--*) of a style declaration into `out`.
+	kit.vars.take = function (css, out, index, key, value) {
+		if (!css) {
+			return out;
+		}
+		for (index = 0; index < css.length; index += 1) {
+			key = css[index];
+			if (key.slice(0, 2) !== '--') {
+				continue;
+			}
+			value = css.getPropertyValue(key);
+			if (value) {
+				out[key] = value;
+			}
+		}
+		value = css.getPropertyValue && css.getPropertyValue('--font');
+		if (value) {
+			out['--font'] = value;
+		}
+		return out;
+	};
+	// Collect custom properties from the rules that match `element`, including nested rules.
+	kit.vars.rule = function (element, out, rules, index, rule, css) {
+		if (!rules) {
+			return out;
+		}
+		for (index = 0; index < rules.length; index += 1) {
+			rule = rules[index];
+			if (rule.conditionText && win.matchMedia && !win.matchMedia(rule.conditionText).matches) {
+				continue;
+			}
+			if (rule.cssRules) {
+				kit.vars.rule(element, out, rule.cssRules);
+				continue;
+			}
+			css = rule.style;
+			if (!css || !rule.selectorText) {
+				continue;
+			}
+			try {
+				if (!element.matches(rule.selectorText)) {
+					continue;
+				}
+			} catch (e) {
+				continue;
+			}
+			kit.vars.take(css, out);
+		}
+		return out;
+	};
+	// All custom properties of an element: style sheets, then inline, then computed style.
+	kit.vars.get = function (element, out, css, index, unused) {
+		out = {};
+		for (index = 0; index < doc.styleSheets.length; index += 1) {
+			try {
+				kit.vars.rule(element, out, doc.styleSheets[index].cssRules);
+			} catch (e) {}
+		}
+		kit.vars.take(element.style, out);
+		css = win.getComputedStyle(element);
+		kit.vars.take(css, out);
+		return out;
+	};
+	// The page's custom properties (root element, then body), with var() references resolved.
+	kit.vars.all = function (vars, key) {
+		vars = kit.vars.get(doc.documentElement);
+		if (doc.body) {
+			const bodyVars = kit.vars.get(doc.body);
+			for (key in bodyVars) {
+				vars[key] = bodyVars[key];
+			}
+		}
+		for (key in vars) {
+			vars[key] = kit.vars.fix(vars[key], vars);
+		}
+		return vars;
+	};
+	// Copy the inline custom properties of `source` (our iframe element) to `target`. A value that
+	// the page itself changed since the last copy is kept.
+	kit.vars.pull = function (source, target, written, key, value, current) {
+		source = source && source.style;
+		if (!source) {
+			return;
+		}
+		target = target || doc.documentElement;
+		if (!target) {
+			return;
+		}
+		written = target._kitVar || (target._kitVar = {});
+		for (let index = 0; index < source.length; index += 1) {
+			key = source[index];
+			if (key.slice(0, 2) !== '--') {
+				continue;
+			}
+			value = source.getPropertyValue(key);
+			current = target.style.getPropertyValue(key);
+			if (written[key] && current && current !== written[key]) {
+				continue;
+			}
+			target.style.setProperty(key, value);
+			written[key] = value;
+		}
+	};
+	// Give the framed document the font and text colour of the iframe element around it.
+	kit.vars.ink = function (frame, frameDoc, root, frameStyle, index, key, value) {
+		frameDoc = frameDoc || (frame && frame.contentDocument);
+		root = root || (frameDoc && frameDoc.documentElement);
+		if (!frame || !root) {
+			return;
+		}
+		try {
+			frameStyle = win.getComputedStyle(frame);
+		} catch (e) {
+			return;
+		}
+		for (index = 0; index < kit.vars.face.length; index++) {
+			key = kit.vars.face[index];
+			value = frameStyle && frameStyle.getPropertyValue(key);
+			// root keeps the page's rem (like a div), the body takes the iframe's text size
+			if (value) {
+				root.style.setProperty(
+					key,
+					key === 'font-size' ? win.getComputedStyle(doc.documentElement).fontSize : value
+				);
+				if (frameDoc.body) {
+					frameDoc.body.style.setProperty(key, value);
+				}
+			}
+		}
+	};
+	// Copy this page's custom properties to an iframe element and into its document. A value that
+	// the framed page changed itself is kept.
+	kit.vars.put = function (frame, frameDoc, root, rootStyle, vars, written, key, value, current) {
+		try {
+			if (!frame) {
+				return;
+			}
+			vars = kit.vars.all();
+			for (key in vars) {
+				frame.style.setProperty(key, vars[key]);
+			}
+			frameDoc = frame.contentDocument;
+			if (!frameDoc) {
+				return;
+			}
+			root = frameDoc.documentElement;
+			if (!root) {
+				return;
+			}
+			if (frame._kitDoc !== frameDoc) {
+				frame._kitDoc = frameDoc;
+				frame._kitVar = {};
+			}
+			rootStyle = frame.contentWindow && frame.contentWindow.getComputedStyle(root);
+			written = frame._kitVar || (frame._kitVar = {});
+			for (key in vars) {
+				value = vars[key];
+				current = rootStyle ? rootStyle.getPropertyValue(key) : root.style.getPropertyValue(key);
+				if (written[key] && current && current !== written[key]) {
+					continue;
+				}
+				root.style.setProperty(key, value);
+				written[key] = value;
+			}
+			kit.vars.ink(frame, frameDoc, root);
+		} catch (e) {}
+	};
+	// Update every iframe now; kit.vars.sync does it once per animation frame.
+	kit.vars.push = function () {
+		doc.querySelectorAll('iframe').forEach(kit.vars.put);
+	};
+	kit.vars.sync = function () {
+		if (kit.vars.wait) {
+			return;
+		}
+		kit.vars.wait = win.requestAnimationFrame(() => {
+			kit.vars.wait = 0;
+			kit.vars.push();
+		});
+	};
+	// Framed page: take over the parent's variables right away. A cross-origin parent throws.
+	if (win.parent !== win) {
+		try {
+			if (win.parent.kit && win.parent.kit.vars && win.frameElement) {
+				win.parent.kit.vars.put(win.frameElement);
+			}
+			kit.vars.pull(win.frameElement);
+		} catch (e) {}
+	}
+	kit.frame = {};
+	// May this event type pass through the iframe? Its `flow` attribute, if any, lists the types.
+	kit.frame.pass = function (frame, type, allowed) {
+		if (!frame || !frame.hasAttribute('flow')) {
+			return 1;
+		}
+		allowed = (' ' + (frame.getAttribute('flow') || '').trim() + ' ').replace(/\s+/g, ' ');
+		return allowed.indexOf(' ' + type + ' ') > -1;
+	};
+	kit.frame.visible = function (frame, rect, style) {
+		if (!frame || !frame.isConnected) {
+			return 0;
+		}
+		rect = frame.getBoundingClientRect();
+		if (!rect || rect.width < 2 || rect.height < 2) {
+			return 0;
+		}
+		style = win.getComputedStyle(frame);
+		if (!style || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+			return 0;
+		}
+		return 1;
+	};
+	// The main iframe: the one named in the URL hash, else .main / .page, else the visible one with
+	// the highest z-index, and among equals the one with the largest visible area.
+	kit.frame.active = function (viewWidth, viewHeight, best, bestZ, bestArea, rect, style, zIndex) {
+		const hash = (location.hash || '').replace(/^#/, '');
+		let frameByHash;
+		if (
+			hash &&
+			(frameByHash = doc.getElementById(hash)) &&
+			frameByHash.tagName === 'IFRAME' &&
+			kit.frame.visible(frameByHash)
+		) {
+			return frameByHash;
+		}
+		best =
+			doc.querySelector('iframe.main.page') ||
+			doc.querySelector('iframe.main') ||
+			doc.querySelector('iframe.page');
+		if (best && kit.frame.visible(best)) {
+			return best;
+		}
+		viewWidth = win.innerWidth || doc.documentElement.clientWidth || 0;
+		viewHeight = win.innerHeight || doc.documentElement.clientHeight || 0;
+		doc.querySelectorAll('iframe').forEach((frame, index) => {
+			if (!kit.frame.visible(frame)) {
+				return;
+			}
+			rect = frame.getBoundingClientRect();
+			const visibleWidth = Math.max(0, Math.min(viewWidth, rect.right) - Math.max(0, rect.left));
+			const visibleHeight = Math.max(0, Math.min(viewHeight, rect.bottom) - Math.max(0, rect.top));
+			const area = visibleWidth * visibleHeight;
+			if (area <= 0) {
+				return;
+			}
+			style = win.getComputedStyle(frame);
+			zIndex = parseInt(style.zIndex, 10);
+			zIndex = isNaN(zIndex) ? 0 : zIndex;
+			if (
+				!best ||
+				zIndex > bestZ ||
+				(zIndex === bestZ && area > bestArea) ||
+				(zIndex === bestZ && area === bestArea && index > ((best && best.__kitIdx) || -1))
+			) {
+				best = frame;
+				bestZ = zIndex;
+				bestArea = area;
+				best.__kitIdx = index;
+			}
+		});
+		return best || null;
+	};
+	kit.frame.isMain = function (frame) {
+		return !!(frame && frame === kit.frame.active());
+	};
+	// Let the framed page scroll.
+	kit.frame.setMainScroll = function (frame, frameDoc, body) {
+		try {
+			frameDoc = frame && frame.contentDocument;
+			if (!frameDoc) {
+				return;
+			}
+			frame._kitSubLocked = 0;
+			body = frameDoc.body || frameDoc.documentElement;
+			frameDoc.documentElement.style.overflow = '';
+			frameDoc.documentElement.style.overscrollBehavior = '';
+			if (body) {
+				body.style.overflow = '';
+				body.style.overscrollBehavior = '';
+				body.style.touchAction = '';
+			}
+			frame.style.overscrollBehavior = '';
+			frame.style.touchAction = '';
+		} catch (e) {}
+	};
+	// Stop the framed page from scrolling itself: only the main frame scrolls.
+	kit.frame.setSubScroll = function (frame, frameDoc, body) {
+		try {
+			frameDoc = frame && frame.contentDocument;
+			if (!frameDoc) {
+				return;
+			}
+			frame._kitSubLocked = 1;
+			body = frameDoc.body || frameDoc.documentElement;
+			frameDoc.documentElement.style.overflow = 'hidden';
+			frameDoc.documentElement.style.overscrollBehavior = '';
+			if (body) {
+				body.style.overflow = 'hidden';
+				body.style.overscrollBehavior = '';
+				body.style.touchAction = '';
+			}
+			frame.style.overscrollBehavior = '';
+			frame.style.touchAction = '';
+		} catch (e) {}
+	};
+	kit.frame.refresh = function () {
+		doc.querySelectorAll('iframe').forEach((frame) => {
+			if (kit.frame.isMain(frame)) {
+				kit.frame.setMainScroll(frame);
+			} else {
+				kit.frame.setSubScroll(frame);
+			}
+		});
+	};
+	// Apply the right scroll mode now and again after each load of the iframe.
+	kit.frame.lockScroll = function (frame, frameDoc, unused, frameWindow, unused2) {
+		if (!frame) {
+			return;
+		}
+		function apply() {
+			try {
+				frameDoc = frame.contentDocument;
+				frameWindow = frame.contentWindow;
+				if (!frameDoc || !frameWindow) {
+					return;
+				}
+				if (kit.frame.isMain(frame)) {
+					kit.frame.setMainScroll(frame);
+				} else {
+					kit.frame.setSubScroll(frame);
+				}
+			} catch (e) {}
+		}
+		apply();
+		frame.addEventListener('load', apply);
+	};
+	kit.ear(
+		// Set up every iframe that is added to the page.
+		'join>iframe',
+		(kit.add = function (event) {
+			kit.views.set(event.target.contentWindow, event.target);
+			kit.vars.put(event.target);
+			event.target.addEventListener('load', () => {
+				kit.vars.put(event.target);
+			});
+			kit.frame.lockScroll(event.target);
+			kit.frame.refresh();
+		})
+	);
+	win[ADD_LISTENER]('hashchange', kit.frame.refresh);
+	win[ADD_LISTENER]('load', kit.vars.push);
+	win[ADD_LISTENER]('resize', kit.vars.sync);
+	win[ADD_LISTENER]('pageshow', kit.vars.push);
+	win[ADD_LISTENER]('transitionend', kit.vars.push, true);
+	win[ADD_LISTENER]('animationend', kit.vars.push, true);
+	kit.ear(
+		// An iframe reported its height (kit.watch.resize): size the iframe element to fit.
+		'style',
+		(event, style) => {
+			if (!event.target || !event.target.style) {
+				return;
+			}
+			event.preventDefault();
+			let height = (event.detail || '').height;
+			let value;
+			if (height !== undefined && height !== null && height !== '') {
+				if (isNaN(height)) {
+					value = height;
+				} else {
+					style = win.getComputedStyle(event.target);
+					height = +height;
+					if (style.boxSizing === 'border-box') {
+						height +=
+							(parseFloat(style.borderTopWidth) || 0) +
+							(parseFloat(style.borderBottomWidth) || 0) +
+							(parseFloat(style.paddingTop) || 0) +
+							(parseFloat(style.paddingBottom) || 0);
+					}
+					value = Math.ceil(height) + 'px';
+				}
+				if (event.target.style.height !== value) {
+					event.target.style.height = value;
+				}
+			}
+		},
+		document
+	);
 
-function fields(f, data){ data = {}; new FormData(f).forEach(function(val, key){ data[key] = U === data[key] ? val : [].concat(data[key], val) }); return data }
-W[ON]('submit', function(eve, f, aim){
-  f = eve.target; aim = f && name(f.target);
-  if(!aim || 'FORM' !== f.tagName || 'post' !== f.method || eve.defaultPrevented){ return }
-  eve.preventDefault();
-  kit.fetch(f.action, fields(f), aim);
-});
-}());
+	(function () {
+		// HTTP-like messaging. A request {ask: id, url, body, to} travels as an 'http' event to the
+		// frame that serves it, and the answer {reply: id, code, body} comes back the same way.
+		//   jobs           open requests by id: {ok, no} = asked here, {view} = sent to that iframe,
+		//                  {back} = came from that iframe
+		//   queues         iframe -> requests waiting; an iframe handles one at a time (busyWith)
+		//   readyUrls      iframe -> URL it has loaded and is ready to serve
+		//   hiddenFrames   URL -> hidden iframe made for requests without a target
+		//   earlyRequests  requests that came in before kit.createServer()
+		let handledRequest;
+		let sending;
+		let server;
+		let busyWith;
+		let queues;
+		let readyUrls;
+		let earlyRequests;
+		let hiddenFrames;
+		let jobs;
+		let sequence;
+		let idPrefix;
+		idPrefix = Math.random().toString(36).slice(2);
+		sequence = 0;
+		jobs = {};
+		hiddenFrames = {};
+		earlyRequests = [];
+		readyUrls = new WeakMap();
+		queues = new WeakMap();
+		busyWith = new WeakMap();
+		function resolveRoot(node) {
+			return node === win ? doc : node || doc;
+		}
+		// The value for a node: follow the `name` of each ancestor below `top` down into `body`.
+		function readValue(node, top, body, key) {
+			if (node !== top) {
+				body = readValue(node.parentNode, top, body);
+				key = node.getAttribute && node.getAttribute('name');
+				if (key && body != null) {
+					body = body[key];
+				}
+			}
+			return body;
+		}
+		// The name of the outermost [name] between `node` and `top`, i.e. the key in the body object.
+		function topName(node, top, key, name) {
+			while (node !== top) {
+				name = node.getAttribute && node.getAttribute('name');
+				if (name) {
+					key = name;
+				}
+				node = node.parentNode;
+			}
+			return key;
+		}
+		// Fill the [name] elements inside `top` from `body`. Elements whose value is missing or false
+		// are hidden; names that are not in `body` are left alone. Returns `top`.
+		kit.bind = function (top, body, nodes, index, node, value) {
+			top = resolveRoot(top);
+			top.bound = body;
+			nodes = top.querySelectorAll('[name]');
+			for (index = 0; index < nodes.length; index += 1) {
+				node = nodes[index];
+				if (body == null || !(topName(node, top) in Object(body))) {
+					continue;
+				}
+				value = readValue(node, top, body);
+				node.hidden = value === undefined || value === null || value === false;
+				if (node.hidden || (value && typeof value === 'object')) {
+					continue;
+				}
+				if (/^(INPUT|TEXTAREA|SELECT)$/.test(node.tagName)) {
+					node.value = value;
+				} else {
+					node.textContent = value;
+				}
+			}
+			return top;
+		};
+		// Absolute URL without its hash. Throws if it is not same-origin (or not file: on disk).
+		function localUrl(raw, parsed) {
+			parsed = new URL(raw || location.href, location.href);
+			if (IS_FILE ? parsed.protocol !== 'file:' : location.origin !== parsed.origin) {
+				throw new TypeError('Kit URL must be local');
+			}
+			parsed.hash = '';
+			return parsed.href;
+		}
+		// A usable frame name: '' for empty names and for _blank, _self and the like.
+		function frameName(raw) {
+			raw = '' + (raw || '');
+			return raw[0] === '_' ? '' : raw;
+		}
+		// Send an 'http' message to an iframe. `sending` stops our own listener from handling it.
+		function sendTo(view, message) {
+			sending = message;
+			kit.say(message, 'http', view);
+			sending = null;
+		}
+		// Get or create the job for a request id. It fails after kit.wait ms (default about 5 s).
+		function openJob(id, job) {
+			job = jobs[id];
+			if (job) {
+				return job;
+			}
+			job = jobs[id] = {};
+			// kit.wait: a page whose requests can run long (a git clone) sets it
+			job.stop = setTimeout(() => {
+				closeJob(id, 1);
+			}, kit.wait || 5099);
+			return job;
+		}
+		// Forget a job and free its iframe for the next request. `shouldReject` fails its promise.
+		function closeJob(id, shouldReject, job, list, index) {
+			job = jobs[id];
+			if (!job) {
+				return;
+			}
+			delete jobs[id];
+			clearTimeout(job.stop);
+			if (job.view) {
+				list = queues.get(job.view) || [];
+				for (index = 0; index < list.length; index += 1) {
+					if (list[index].ask === id) {
+						list.splice(index, 1);
+						break;
+					}
+				}
+				if (busyWith.get(job.view) === id) {
+					busyWith.delete(job.view);
+				}
+				// next request after this reply's message is handled: said during it, kit's echo guard drops it
+				list = job.view;
+				Promise.resolve().then(() => {
+					pump(list);
+				});
+			}
+			if (shouldReject && job.no) {
+				job.no(new Error());
+			}
+			return job;
+		}
+		// Hand a reply to whoever asked: a promise here, the iframe it came from, or our parent.
+		function deliverReply(message, job, error) {
+			job = closeJob(message.reply);
+			if (job && job.ok) {
+				if (message.code < 300) {
+					job.ok(message.body);
+				} else {
+					error = new Error(message.body || message.code);
+					error.status = message.code;
+					error.body = message.body;
+					job.no(error);
+				}
+				return;
+			}
+			if (job && job.back) {
+				sendTo(job.back, message);
+				return;
+			}
+			if (win !== win.parent) {
+				kit.up(message, 'http');
+			}
+		}
+		function fail(req, code, body) {
+			deliverReply({ reply: req.ask, code, body });
+		}
+		// All iframes with this name, except `excluded`.
+		function findFrames(wantedName, excluded) {
+			return [].filter.call(doc.getElementsByName(wantedName), (frame) => {
+				return frame !== excluded && frame.tagName === 'IFRAME';
+			});
+		}
+		// Send the next queued request to an iframe, first loading the right URL if needed.
+		function pump(view, list, request, frameUrl) {
+			if (busyWith.has(view)) {
+				return;
+			}
+			list = queues.get(view);
+			if (!list || !list.length) {
+				queues.delete(view);
+				return;
+			}
+			request = list[0];
+			if (readyUrls.get(view) !== request.url) {
+				try {
+					frameUrl = localUrl(view.getAttribute('src'));
+				} catch (error) {
+					frameUrl = '';
+				}
+				if (frameUrl !== request.url || view.readyState) {
+					readyUrls.delete(view);
+					view.readyState = 0;
+					view.src = request.url + '#kit';
+				}
+				return;
+			}
+			list.shift();
+			busyWith.set(view, request.ask);
+			request.to = '';
+			sendTo(view, request);
+		}
+		// Queue a request for an iframe.
+		function enqueue(view, request, queue) {
+			if (!view || !view.contentWindow) {
+				throw new TypeError();
+			}
+			// already queued there: a relayed duplicate of the same request (else it runs twice and the 2nd reply leaves the view busy forever)
+			if ((jobs[request.ask] || '').view === view) {
+				return;
+			}
+			try {
+				if (view.readyState && localUrl(view.contentWindow.location.href) === request.url) {
+					readyUrls.set(view, request.url);
+				}
+			} catch (error) {}
+			queue = queues.get(view) || [];
+			queue.push(request);
+			queues.set(view, queue);
+			openJob(request.ask).view = view;
+			pump(view);
+		}
+		// An iframe finished loading: if it shows the URL we expect, start sending requests to it.
+		function onFrameReady(event, view, readyUrl) {
+			view = event.target;
+			if (!view || view.tagName !== 'IFRAME') {
+				return;
+			}
+			try {
+				readyUrl = localUrl(event.detail || view.getAttribute('src'));
+			} catch (error) {
+				return;
+			}
+			if (readyUrl !== localUrl(view.getAttribute('src'))) {
+				return;
+			}
+			readyUrls.set(view, readyUrl);
+			pump(view);
+		}
+		// Send a request to the frame named request.to: one of ours, else ask our parent.
+		// 409 = the name is ambiguous, 410 = the iframe is gone, 404 = not found.
+		function routeByName(request, excluded, matches) {
+			matches = findFrames(request.to, excluded);
+			if (matches.length > 1) {
+				fail(request, 409);
+				return;
+			}
+			if (matches.length) {
+				try {
+					enqueue(matches[0], request);
+				} catch (error) {
+					fail(request, 410);
+				}
+				return;
+			}
+			if (win !== win.parent) {
+				kit.up(request, 'http');
+				return;
+			}
+			fail(request, 404);
+		}
+		// Handle a request with this page's kit.createServer() handler. 501 = the page has none.
+		function serve(request, response) {
+			request.query = kit.querystring.parse(new URL(request.url).search);
+			if (!server) {
+				if (doc.readyState === 'loading') {
+					earlyRequests.push(request);
+				} else {
+					fail(request, 501);
+				}
+				return;
+			}
+			handledRequest = 1;
+			response = response || { status: 200, sent: 0 };
+			response.end =
+				response.end ||
+				function (body) {
+					if (response.sent) {
+						return;
+					}
+					response.sent = 1;
+					deliverReply({ reply: request.ask, code: response.status, body });
+				};
+			// Reply with the body last given to kit.bind(node), else the request body, else `node`.
+			response.send = function (node, body) {
+				node = resolveRoot(node);
+				body = node.bound;
+				node.bound = undefined;
+				response.end(body === undefined ? (node.nodeType ? request.body : node) : body);
+				return node;
+			};
+			Promise.resolve()
+				.then(() => {
+					return server(request, response);
+				})
+				.then(
+					(result) => {
+						if (!response.sent) {
+							response.end(result);
+						}
+					},
+					(error) => {
+						if (!response.sent) {
+							response.status = 500;
+							response.end(error.message || '' + error);
+						}
+					}
+				);
+		}
+		// Serve the requests that arrived early. `isFinal`: the page has loaded, so without a handler
+		// they now fail.
+		function serveEarly(isFinal, waiting) {
+			waiting = earlyRequests;
+			earlyRequests = [];
+			waiting.forEach((request) => {
+				if (isFinal && !server) {
+					fail(request, 501);
+				} else {
+					serve(request);
+				}
+			});
+		}
+		// Give a request an id and return a promise for its reply.
+		function sendRequest(request, send) {
+			return new Promise((resolve, reject, id, job) => {
+				request.ask = id = idPrefix + ++sequence;
+				job = openJob(id);
+				job.ok = resolve;
+				job.no = reject;
+				try {
+					send(request);
+				} catch (error) {
+					closeJob(id);
+					reject(error);
+				}
+			});
+		}
+		// The hidden iframe for a URL, created on first use.
+		function hiddenFrame(frameUrl, view) {
+			view = hiddenFrames[frameUrl];
+			if (view && view.isConnected) {
+				return view;
+			}
+			view = doc[CREATE_ELEMENT]('iframe');
+			view.hidden = true;
+			view.src = frameUrl + '#kit';
+			(doc.body || doc.documentElement).appendChild(view);
+			return (hiddenFrames[frameUrl] = view);
+		}
+		// Send `body` to a page and get a promise for its answer. `to` is a URL or an iframe; `target`
+		// is an iframe or a frame name, and by default a hidden iframe is used.
+		kit.fetch = function (to, body, target, view, frameUrl, request, targetName) {
+			try {
+				if (to && to.tagName === 'IFRAME') {
+					view = to;
+					frameUrl = view.getAttribute('src');
+					if (!frameUrl) {
+						throw new TypeError('Kit iframe needs a URL');
+					}
+				} else {
+					frameUrl = to;
+				}
+				frameUrl = localUrl(frameUrl);
+				request = { url: frameUrl, body, to: '' };
+				if (view) {
+					return sendRequest(request, (message) => {
+						enqueue(view, message);
+					});
+				}
+				if (target && target.tagName === 'IFRAME') {
+					return sendRequest(request, (message) => {
+						enqueue(target, message);
+					});
+				}
+				if (target) {
+					targetName = frameName(target);
+					if (!targetName) {
+						return Promise.reject(Object.assign(new Error(400), { status: 400 }));
+					}
+					request.to = targetName;
+					return sendRequest(request, (message) => {
+						routeByName(message);
+					});
+				}
+				return sendRequest(request, (message) => {
+					enqueue(hiddenFrame(frameUrl), message);
+				});
+			} catch (error) {
+				return Promise.reject(error);
+			}
+		};
+		// Set the handler(request, response) of this page. Its return value is the reply, unless it
+		// called response.end() or response.send(). A page opened with a ?query also gets that as a
+		// request, once.
+		kit.createServer = function (handler) {
+			server = handler || function () {};
+			Promise.resolve().then(serveEarly);
+			if (location.search && location.hash !== '#kit') {
+				win[ADD_LISTENER]('load', () => {
+					if (handledRequest) {
+						return;
+					}
+					serve(
+						{ url: location.href, body: kit.querystring.parse(location.search) },
+						{ status: 200, end: function () {} }
+					);
+				});
+			}
+		};
+		kit.ears.http = 1;
+		doc[ADD_LISTENER]('ready', onFrameReady);
+		win[ADD_LISTENER]('http', (event, message, sourceFrame, job) => {
+			message = event.detail;
+			if (!message || sending === message) {
+				return;
+			}
+			if (message.reply) {
+				deliverReply(message);
+				return;
+			}
+			if (!message.ask) {
+				return;
+			}
+			sourceFrame = event.target && event.target.tagName === 'IFRAME' ? event.target : null;
+			// a duplicate of a request already on its way: once
+			if (sourceFrame) {
+				if ((jobs[message.ask] || '').back === sourceFrame) {
+					return;
+				}
+				job = openJob(message.ask);
+				job.back = sourceFrame;
+			}
+			if (message.to) {
+				routeByName(message, sourceFrame);
+			} else {
+				serve(message);
+			}
+		});
+		win[ADD_LISTENER]('DOMContentLoaded', () => {
+			serveEarly(1);
+		});
 
-location.__dirname = location.href.split('/').slice(0,-1).join('/');
-Object.defineProperty(location, 'path', {
-  get:function(){ return kit.path },
-  set:function(path, view){
-    if(!path){ return }
-    path = path.replace(location.__dirname,'').replace(/^\.?\//,'');
-    if(kit.path === (kit.path = path)){ return }
-    view = D.getElementById(path);
-    if(!view){ view = D[HI]('iframe'); view.id = path; view.src = path; D.body.appendChild(view) }
-    D.querySelectorAll('.main').forEach(function(one){ one.classList.remove('main') });
-    view.classList.add('main','page');
-    if(location.hash.slice(1) !== path){ location.hash = path }
-    kit.frame.refresh();
-  }
-});
+		// Form fields as an object; repeated names become arrays.
+		function formData(form, data) {
+			data = {};
+			new FormData(form).forEach((value, key) => {
+				data[key] = data[key] === undefined ? value : [].concat(data[key], value);
+			});
+			return data;
+		}
+		// A POST form whose target is a frame name is sent with kit.fetch instead of a page load.
+		win[ADD_LISTENER]('submit', (event, form, targetName) => {
+			form = event.target;
+			targetName = form && frameName(form.target);
+			if (!targetName || form.tagName !== 'FORM' || form.method !== 'post' || event.defaultPrevented) {
+				return;
+			}
+			event.preventDefault();
+			kit.fetch(form.action, formData(form), targetName);
+		});
+	})();
 
-kit.querystring = {
-  parse: function(qs){ return Object.fromEntries(new URLSearchParams(qs)) }
-}
-kit.fs = {files:{},
-  createReadStream(url){ url = (url||'').replace(location.__dirname+'/','').split('#')[0];
-    var data = this.files[url], end = 0, tmp;
-    return {_:{},
-      on(eve,cb){ this._[eve] = cb; 'open'==eve&&setTimeout(cb, 0); return this },
-      pipe(dest){ var rs = this, i;
-        if(end){ return dest } end = 1;
-        function load(){ (data = i).onload = 0;;
-          if(!data){ return (tmp=rs._.error)&&tmp({code:'ENOENT'}) }
-          (tmp=rs._.data)&&tmp(data);
-          (tmp=rs._.end)&&tmp();
-          dest.end(data);
-        };
-        if(i = D[ID](url)){ setTimeout(load,0) }
-        else {
-          (i = D[HI]('iframe')).onload = load
-          i.id = (i.src = url)/*.replace('.html','')*/; D.body.appendChild(i);
-        }
-        //setTimeout(i.onload,0);
-        return dest;
-      }
-    };
-  }, readFileSync: function(path){
+	location.__dirname = location.href.split('/').slice(0, -1).join('/');
+	// location.path = 'page.html' opens that page in an iframe (made on first use) as the main one.
+	Object.defineProperty(location, 'path', {
+		get: function () {
+			return kit.path;
+		},
+		set: function (path, view) {
+			if (!path) {
+				return;
+			}
+			path = path.replace(location.__dirname, '').replace(/^\.?\//, '');
+			if (kit.path === (kit.path = path)) {
+				return;
+			}
+			view = doc.getElementById(path);
+			if (!view) {
+				view = doc[CREATE_ELEMENT]('iframe');
+				view.id = path;
+				view.src = path;
+				doc.body.appendChild(view);
+			}
+			doc.querySelectorAll('.main').forEach((page) => {
+				page.classList.remove('main');
+			});
+			view.classList.add('main', 'page');
+			if (location.hash.slice(1) !== path) {
+				location.hash = path;
+			}
+			kit.frame.refresh();
+		}
+	});
 
-  }, readFile: function(path,opt,cb){
+	kit.querystring = {
+		parse: function (query) {
+			return Object.fromEntries(new URLSearchParams(query));
+		}
+	};
+	kit.fs = {
+		files: {},
+		// fs.createReadStream(url).pipe(res): "reads" a page by loading it in an iframe, and ends the
+		// response with that iframe element.
+		createReadStream(file) {
+			let handler;
+			file = (file || '').replace(location.__dirname + '/', '').split('#')[0];
+			let data = this.files[file];
+			let piped = 0;
+			return {
+				_: {},
+				on(event, callback) {
+					this._[event] = callback;
+					if (event == 'open') {
+						setTimeout(callback, 0);
+					}
+					return this;
+				},
+				pipe(dest) {
+					let frame;
+					const stream = this;
+					if (piped) {
+						return dest;
+					}
+					piped = 1;
+					function onLoad() {
+						data = frame;
+						data.onload = 0;
+						if (!data) {
+							handler = stream._.error;
+							return handler && handler({ code: 'ENOENT' });
+						}
+						handler = stream._.data;
+						if (handler) {
+							handler(data);
+						}
+						handler = stream._.end;
+						if (handler) {
+							handler();
+						}
+						dest.end(data);
+					}
+					frame = doc[GET_BY_ID](file);
+					if (frame) {
+						setTimeout(onLoad, 0);
+					} else {
+						frame = doc[CREATE_ELEMENT]('iframe');
+						frame.onload = onLoad;
+						frame.id = frame.src = file;
+						doc.body.appendChild(frame);
+					}
+					return dest;
+				}
+			};
+		},
+		readFileSync: function (path) {},
+		readFile: function (path, options, callback) {},
+		writeFileSync: function (path, data) {},
+		writeFile: function (path, data, options, callback) {},
+		createWriteStream: function (path, options) {},
+		readdir: function (path, callback) {}
+	};
 
-  }, writeFileSync: function(path,data){
-
-  }, writeFile: function(path,data,opt,cb){
-
-  }, createWriteStream: function(path,opt){
-
-  }, readdir: function(path,cb){
-
-  }
-};
-
-W[ON]('DOMContentLoaded',function(m){
-  m=D.body;m.classList.add('main','page'); m.id = (kit.path = location.href.replace(location.__dirname+'/','').split('#')[0]);
-  (function(){ function change(eve){ eve = eve||''; eve = eve.detail||eve.data||eve;
-    var hash = (eve.newURL||'').split('#')[1]||'';
-    if('.' == hash[0]){ location.hash = hash.slice(1); return; }
-    if('/' == hash[0]){ location.hash = hash.slice(1); return; }
-    if(!eve && !hash){ return }
-    location.path = hash;
-    eve && kit.up({newURL: eve.newURL, oldURL: eve.oldURL},'hashchange');
-  }; W[ON]('hashchange',change) }());
-  kit.frame.refresh();
-});
-var p = HTMLIFrameElement.prototype, _ifL;
-while(p && !(_ifL = Object.getOwnPropertyDescriptor(p, 'onload'))) p = Object.getPrototypeOf(p);
-_ifL = _ifL || {};
-Object.defineProperty(HTMLIFrameElement.prototype, 'onload', {
-  set: function(fn) {
-    var i = this;
-    if(i.contentWindow) kit.views.set(i.contentWindow, i);
-    if (!fn) return _ifL.set ? _ifL.set.call(i, fn) : (i.onloaded = fn);
-    var w = function(e) {
-      if(i.readyState) return fn.call(i, e);
-      var r = function(){ if(r.d) return; r.d = 1; fn.call(i, e) };
-      kit.ear('ready', function(){ i.readyState = 1; r() }, i);
-      setTimeout(r, 99);
-    };
-    _ifL.set ? _ifL.set.call(i, w) : i.addEventListener('load', w);
-  }
-});
-kit.up(location.href,'ready');
-}());
+	win[ADD_LISTENER]('DOMContentLoaded', (body) => {
+		body = doc.body;
+		body.classList.add('main', 'page');
+		body.id = kit.path = location.href.replace(location.__dirname + '/', '').split('#')[0];
+		(function () {
+			// Open the page named in the new hash. A leading '.' or '/' is removed first.
+			function change(event) {
+				event = event || '';
+				event = event.detail || event.data || event;
+				const hash = (event.newURL || '').split('#')[1] || '';
+				if (hash[0] == '.') {
+					location.hash = hash.slice(1);
+					return;
+				}
+				if (hash[0] == '/') {
+					location.hash = hash.slice(1);
+					return;
+				}
+				if (!event && !hash) {
+					return;
+				}
+				location.path = hash;
+				if (event) {
+					kit.up({ newURL: event.newURL, oldURL: event.oldURL }, 'hashchange');
+				}
+			}
+			win[ADD_LISTENER]('hashchange', change);
+		})();
+		kit.frame.refresh();
+	});
+	// Replace `iframe.onload` so that a handler runs once the framed page has announced 'ready',
+	// or 99 ms after the native load event if it does not.
+	let proto = HTMLIFrameElement.prototype;
+	while (proto && !(nativeOnload = Object.getOwnPropertyDescriptor(proto, 'onload'))) {
+		proto = Object.getPrototypeOf(proto);
+	}
+	nativeOnload = nativeOnload || {};
+	Object.defineProperty(HTMLIFrameElement.prototype, 'onload', {
+		set: function (handler) {
+			const frame = this;
+			if (frame.contentWindow) {
+				kit.views.set(frame.contentWindow, frame);
+			}
+			if (!handler) {
+				return nativeOnload.set ? nativeOnload.set.call(frame, handler) : (frame.onloaded = handler);
+			}
+			const onLoad = function (event) {
+				let runOnce;
+				if (frame.readyState) {
+					return handler.call(frame, event);
+				}
+				runOnce = function () {
+					if (runOnce.d) {
+						return;
+					}
+					runOnce.d = 1;
+					handler.call(frame, event);
+				};
+				kit.ear(
+					'ready',
+					() => {
+						frame.readyState = 1;
+						runOnce();
+					},
+					frame
+				);
+				setTimeout(runOnce, 99);
+			};
+			if (nativeOnload.set) {
+				nativeOnload.set.call(frame, onLoad);
+			} else {
+				frame.addEventListener('load', onLoad);
+			}
+		}
+	});
+	kit.up(location.href, 'ready');
+})();

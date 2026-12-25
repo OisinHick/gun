@@ -35,22 +35,21 @@ var config = {
 				localStorage: false
 			},
 			/** Libraries to import before constructing Gun */
-			imports: [
-				'radix.js',
-				'radisk.js',
-				'store.js',
-				'rindexed.js'
-			]
+			imports: ['radix.js', 'radisk.js', 'store.js', 'rindexed.js']
 		}
 	}
 };
 
-var {loadBrowserScripts} = require('./util/load-browser-scripts');
+var { loadBrowserScripts } = require('./util/load-browser-scripts');
 var panic = require('panic-server');
-panic.server().on('request', function (req, res) {
-	config.route[req.url] && require('fs').createReadStream(config.route[req.url]).pipe(res);
-}).listen(config.port);
-
+panic
+	.server()
+	.on('request', function (req, res) {
+		if (config.route[req.url]) {
+			require('fs').createReadStream(config.route[req.url]).pipe(res);
+		}
+	})
+	.listen(config.port);
 
 var manager = require('panic-manager')();
 
@@ -67,52 +66,70 @@ var alice = browsers.pluck(1);
 var dave = browsers.excluding(alice).pluck(1);
 
 // Describe the test itself
-describe("gun.on should receive updates after crashed relay peer comes back online", function () {
+describe('gun.on should receive updates after crashed relay peer comes back online', function () {
 	this.timeout(10 * 1000);
 	config.variants.forEach((variant) => {
-		var variantConfig = config.variantConfigs[variant] || {};
+		const variantConfig = config.variantConfigs[variant] || {};
 
 		// Describe the variant
 		describe(`with ${variant} plugin configuration`, function () {
 			before('PANIC manager setup servers', function () {
 				// we are terminating the gun servers after each test variant, so we need to start them up again before each test variant
 				manager.start({
-					clients: Array(config.servers).fill().map(function (u, i) {
-						return {
-							type: 'node',
-							port: config.port + (i + 1)
-						}
-					}),
+					clients: Array(config.servers)
+						.fill()
+						.map(function (unused, i) {
+							return {
+								type: 'node',
+								port: config.port + (i + 1)
+							};
+						}),
 					panic: 'http://' + config.IP + ':' + config.port
 				});
 			});
 
-			before("Servers have joined!", function () {
+			before('Servers have joined!', function () {
 				return servers.atLeast(config.servers);
 			});
 
-			it("GUN started!", function () {
-				return bob.run(function (test) {
-					var env = test.props;
-					var filepath = env.dir + '/data';
-					test.async();
-					var fs = require('fs');
-					try {if (fs.existsSync(filepath)) {fs.rmdirSync(filepath, {recursive: true});} } catch (e) {console.error(e); test.fail('');}
-					var server = require('http').createServer(function (req, res) {
-						res.end("I AM BOB");
-					});
-					var port = env.config.port + 1;
-					try {var Gun = require(env.dir + '/../../index.js');} catch (e) {console.error(e); test.fail('');}
-					var gun = Gun({file: filepath, web: server});
-					server.listen(port, function () {
-						test.done();
-					});
-				}, {config: config, dir: __dirname});
+			it('GUN started!', function () {
+				return bob.run(
+					function (test) {
+						let Gun;
+						const env = test.props;
+						const filepath = env.dir + '/data';
+						test.async();
+						const fs = require('fs');
+						try {
+							if (fs.existsSync(filepath)) {
+								fs.rmdirSync(filepath, { recursive: true });
+							}
+						} catch (e) {
+							console.error(e);
+							test.fail('');
+						}
+						const server = require('http').createServer(function (req, res) {
+							res.end('I AM BOB');
+						});
+						const port = env.config.port + 1;
+						try {
+							Gun = require(env.dir + '/../../index.js');
+						} catch (e) {
+							console.error(e);
+							test.fail('');
+						}
+						const gun = Gun({ file: filepath, web: server });
+						server.listen(port, function () {
+							test.done();
+						});
+					},
+					{ config, dir: __dirname }
+				);
 			});
 
-			it(config.browsers + " browser(s) have joined!", function () {
-				require('./util/open').web(config.browsers, "http://" + config.IP + ":" + config.port, {
-					headless: true,
+			it(config.browsers + ' browser(s) have joined!', function () {
+				require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port, {
+					headless: true
 				});
 				return browsers.atLeast(config.browsers);
 			});
@@ -121,45 +138,59 @@ describe("gun.on should receive updates after crashed relay peer comes back onli
 				return loadBrowserScripts(browsers, variantConfig.imports);
 			});
 
-			it("Browsers initialized gun!", function () {
-				var tests = [], i = 0;
+			it('Browsers initialized gun!', function () {
+				const tests = [];
+				let i = 0;
 				browsers.each(function (client, id) {
-					tests.push(client.run(function (test) {
-						try {localStorage.clear()} catch (e) { }
-						try {indexedDB.deleteDatabase('radata')} catch (e) { }
-						var env = test.props;
-						var configOpts = env.variantConfig.opts || {};
-						var opts = {
-							peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'],
-							...configOpts
-						};
+					tests.push(
+						client.run(
+							function (test) {
+								try {
+									localStorage.clear();
+								} catch (e) {}
+								try {
+									indexedDB.deleteDatabase('radata');
+								} catch (e) {}
+								const env = test.props;
+								const configOpts = env.variantConfig.opts || {};
+								const gunOptions = {
+									peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'],
+									...configOpts
+								};
 
-						console.log('using constructor options: ', JSON.stringify(opts));
-						var gun = Gun(opts);
-						window.ref = gun.get('a');
-					}, {i: i += 1, config: config, variantConfig: variantConfig}));
+								console.log('using constructor options: ', JSON.stringify(gunOptions));
+								const gun = Gun(gunOptions);
+								window.ref = gun.get('a');
+							},
+							{ i: (i += 1), config, variantConfig }
+						)
+					);
 				});
 				return Promise.all(tests);
 			});
 
-			it("Dave subscribed to updates using gun.on()", function () {
+			it('Dave subscribed to updates using gun.on()', function () {
 				return dave.run(function (test) {
-					console.log("I AM DAVE");
+					console.log('I AM DAVE');
 					test.async();
 					ref.on(function (data) {
-						console.log("Just received data: ", JSON.stringify(data));
-						if (data.hello === 'world') {window.receivedFirst = true;}
-						if (data.foo === 'bar') {window.receivedSecond = true;}
+						console.log('Just received data: ', JSON.stringify(data));
+						if (data.hello === 'world') {
+							window.receivedFirst = true;
+						}
+						if (data.foo === 'bar') {
+							window.receivedSecond = true;
+						}
 					});
 					test.done();
 				});
 			});
 
-			it("Alice put first data", function () {
+			it('Alice put first data', function () {
 				return alice.run(function (test) {
-					console.log("I AM ALICE");
+					console.log('I AM ALICE');
 					test.async();
-					ref.put({hello: 'world'}, function (ack) {
+					ref.put({ hello: 'world' }, function (ack) {
 						if (!ack.err) {
 							test.done();
 						} else {
@@ -170,34 +201,35 @@ describe("gun.on should receive updates after crashed relay peer comes back onli
 				});
 			});
 
-			it("Dave received first data", function () {
+			it('Dave received first data', function () {
 				return dave.run(function (test) {
+					let poll;
 					test.async();
-					var myInterval;
-					myInterval = setInterval(function () {
+
+					poll = setInterval(function () {
 						if (window.receivedFirst) {
-							clearInterval(myInterval);
+							clearInterval(poll);
 							test.done();
 						}
 					}, 10);
 				});
 			});
 
-			it("Killed relay peer", function () {
+			it('Killed relay peer', function () {
 				return bob.run(function (test) {
 					test.async();
 					process.exit();
 				});
 			});
 
-			it("Waited 1 second", function (done) {
+			it('Waited 1 second', function (done) {
 				setTimeout(done, 1000);
 			});
 
-			it("Alice put second data", function () {
+			it('Alice put second data', function () {
 				return alice.run(function (test) {
 					test.async();
-					ref.put({foo: 'bar'}, function (ack) {
+					ref.put({ foo: 'bar' }, function (ack) {
 						if (!ack.err) {
 							test.done();
 						}
@@ -206,79 +238,104 @@ describe("gun.on should receive updates after crashed relay peer comes back onli
 			});
 
 			// FIXME: Don't copy paste the entire block!!
-			it("Restored relay peer", function () {
-				return carl.run(function (test) {
-					var env = test.props;
-					var filepath = env.dir + '/data';
-					test.async();
-					var fs = require('fs');
-					try {if (fs.existsSync(filepath)) {fs.rmdirSync(filepath, {recursive: true});} } catch (e) {console.error(e); test.fail('');}
-					var server = require('http').createServer(function (req, res) {
-						res.end("I AM CARL");
-					});
-					var port = env.config.port + 1;
-					try {var Gun = require(env.dir + '/../../index.js');} catch (e) {console.error(e); test.fail('');}
-					var gun = Gun({file: filepath, web: server});
-					server.listen(port, function () {
-						test.done();
-					});
-				}, {config: config, dir: __dirname});
+			it('Restored relay peer', function () {
+				return carl.run(
+					function (test) {
+						let Gun;
+						const env = test.props;
+						const filepath = env.dir + '/data';
+						test.async();
+						const fs = require('fs');
+						try {
+							if (fs.existsSync(filepath)) {
+								fs.rmdirSync(filepath, { recursive: true });
+							}
+						} catch (e) {
+							console.error(e);
+							test.fail('');
+						}
+						const server = require('http').createServer(function (req, res) {
+							res.end('I AM CARL');
+						});
+						const port = env.config.port + 1;
+						try {
+							Gun = require(env.dir + '/../../index.js');
+						} catch (e) {
+							console.error(e);
+							test.fail('');
+						}
+						const gun = Gun({ file: filepath, web: server });
+						server.listen(port, function () {
+							test.done();
+						});
+					},
+					{ config, dir: __dirname }
+				);
 			});
 
-			it("Browsers reconnected", function () {
-				var tests = [], i = 0;
+			it('Browsers reconnected', function () {
+				const tests = [];
+				const i = 0;
 				browsers.each(function (client, id) {
-					tests.push(client.run(function (test) {
-						test.async();
-						var config = test.props.config;
-						var seconds = 15;
-						var timeout = Date.now() + seconds * 1000;
-						var url = "http://" + config.IP + ":" + (config.port + 1) + "/gun";
-						var peers = ref.back(1)._.opt.peers;
-						var i;
-						i = setInterval(function () {
-							if (peers[url] && peers[url].wire.readyState === 1) {
-								clearInterval(i);
-								test.done();
-								return;
-							}
-							if (Date.now() >= timeout) {
-								test.fail('Timed out after ' + seconds + ' seconds');
-								return;
-							}
-						}, 10);
-					}, {config: config}));
+					tests.push(
+						client.run(
+							function (test) {
+								let i;
+								test.async();
+								const config = test.props.config;
+								const seconds = 15;
+								const timeout = Date.now() + seconds * 1000;
+								const url = 'http://' + config.IP + ':' + (config.port + 1) + '/gun';
+								const peers = ref.back(1)._.opt.peers;
+
+								i = setInterval(function () {
+									if (peers[url] && peers[url].wire.readyState === 1) {
+										clearInterval(i);
+										test.done();
+										return;
+									}
+									if (Date.now() >= timeout) {
+										test.fail('Timed out after ' + seconds + ' seconds');
+									}
+								}, 10);
+							},
+							{ config }
+						)
+					);
 				});
 				return Promise.all(tests);
 			});
 
-			it("Dave received second data", function () {
+			it('Dave received second data', function () {
 				return dave.run(function (test) {
 					test.async();
-					var seconds = 60;
-					var timeout = Date.now() + seconds * 1000;
-					var i;
-					i = setInterval(function () {
+					const seconds = 60;
+					const timeout = Date.now() + seconds * 1000;
+
+					const i = setInterval(function () {
 						if (window.receivedSecond) {
 							test.done();
 							return;
 						}
 						if (Date.now() >= timeout) {
 							test.fail('Timed out after ' + seconds + ' seconds');
-							return;
 						}
 					}, 10);
 				});
 			});
 
 			it('Closed browsers & servers', function () {
-				var promises = [];
-				promises.push(bob.run(function () {
-					process.exit();
-				}));
-				promises.push(carl.run(function () {
-					process.exit();
-				}));
+				const promises = [];
+				promises.push(
+					bob.run(function () {
+						process.exit();
+					})
+				);
+				promises.push(
+					carl.run(function () {
+						process.exit();
+					})
+				);
 				promises.push(require('./util/open').cleanup());
 				return Promise.all(promises);
 			});

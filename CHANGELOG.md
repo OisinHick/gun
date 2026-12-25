@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## Unreleased
+
+Code cleanup: clearer names, comments and formatting. The API, wire format and storage format are unchanged. Details are in [changes.md](./changes.md).
+
+ - Fixed: `lib/reboot.js` could replace an existing crontab; `lib/shunt.js` mixed up folders that start with the same name; `lib/rs3.js` now reports a missing AWS SDK clearly.
+ - Fixed, these only threw or did nothing: `user.alive()`, `user.trust()`, the callback of `user.leave()`, and `lib/fork.js`, `lib/level.js`, `lib/list.js`, `lib/mix.js`, `lib/forget.js`, `lib/radix2.js`, `lib/time.js`, `lib/space.js`.
+ - Removed from `lib/`, because they were broken, empty or abandoned: `afore`, `evict`, `hot`, `ipfs`, `match`, `nomem`, `not`, `radisk2`, `rls`, `rmem`, `role`, `super`, `untitled`, `uws`, `wsproto`. If you import one of these, stay on your current version or copy the file into your project.
+
 ## 0.2020.x
 
 `>0.2020.520` may break in-process `gun1` `gun2` message passing. Check `test/common.js` "Check multi instance message passing" for a hint and/or complain on community chat. 
@@ -26,7 +34,7 @@ No breaking changes, but the new Radix Storage Engine (RSE) has been finally int
 
 Adapter interfaces have changed from `Gun.on('event', cb)` to `gun.on('event', cb)`, this will force adapters to be instance specific.
 
-`.path()` and `.not()` have been officially removed from the core bundle, you can bundle them yourself at `lib/path.js` and `lib/not.js` if you still need them.
+`.path()` and `.not()` have been officially removed from the core bundle, you can bundle them yourself at `lib/path.js` and `lib/not.js` if you still need them. (`lib/not.js` no longer worked and has since been removed, see Unreleased.)
 
 ## 0.7.x
 

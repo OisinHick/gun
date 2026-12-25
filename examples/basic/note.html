@@ -3,7 +3,11 @@
 <textarea id="view" placeholder="write here..."></textarea>
 <script src="../../../gun/gun.js"></script><script>
 	gun = GUN(location.origin + '/gun');
-	note = gun.get('note').get(location.hash.replace('#','')||1);
-	view.oninput = () => { note.put(view.value) };
-	note.on((data) => { view.value = data });
+	note = gun.get('note').get(location.hash.replace('#', '') || 1);
+	view.oninput = () => {
+		note.put(view.value);
+	};
+	note.on((data) => {
+		view.value = data;
+	});
 </script>

@@ -1,9 +1,29 @@
 # changes.md — cleanup/modernize-2026 branch log
 
-Detailed record of every change made during the 2026-12 codebase cleanup pass.
-Branch: `cleanup/modernize-2026` (master untouched at e66754c until reviewed & merged).
-Method: Repowise index + reference-graph analysis for dead-code verification; Claude Code for
-bulk edits; full test suite re-run after every batch. Nothing is pushed anywhere.
+Detailed record of the cleanup in December 2026, phase by phase. The short list for users is in
+[CHANGELOG.md](./CHANGELOG.md).
+
+## Status and handover (2026-12-26)
+
+- **State.** Phases 1 to 8 are finished, and no known bugs are open. The work is on `cleanup/modernize-2026` of
+  [OisinHick/gun](https://github.com/OisinHick/gun), which has everything of amark/gun `e66754c`. `master` of the fork is level
+  with that commit. There is no pull request for this branch. Pull request 1366 to amark/gun has the older Azure adapter.
+- **Documentation.** `README.md`, this file, and the [wiki](https://github.com/OisinHick/gun/wiki), which is a repository
+  of its own (`gun.wiki.git`, branch `master`).
+- **How to work on it.** Edit `gun.js`, `sea.js` and `lib/`. Then run `npm run unbuild` and `npm run unbuildSea`, which write
+  `src/`, `sea/` and `gun.min.js`. Format with `npx prettier --write`. The tests are listed in `README.md`, and those with
+  several relays and browsers in `test/panic/util/README.md`.
+- **Careful.** `lib/service.js`, `lib/restart.js` and `lib/reboot.js` change the system: they install a systemd unit or a cron
+  entry. `npm start` uses the first two. In a test, pass `service: false`, and look at `crontab -l` afterwards.
+- **To do.**
+  - Try `lib/azure.js` with a real Azure account. It was tested with the Azurite emulator.
+  - Turn on GitHub Actions for the fork. The steps of `ci.yml` pass locally, but have not run on GitHub.
+  - Tests that were not run: see "Left open" in Phase 7.
+- **Limits.** Large nodes can still arrive incomplete between two peers that both run older versions. `require('gun')` in an ES
+  module bundle for Node fails, `import` works. Relays that reach each other through a proxy on a private network need
+  `dialback: true`.
+
+The sections below are a log: each one describes the state at its own time, and later phases correct earlier ones.
 
 ## Baseline (before any changes) — 2026-12-24
 
@@ -1007,3 +1027,10 @@ Safari or very large stores, and are dropped as well.
 | `test/rad/old` | 202 | stored data of old versions, read by `test/rad/migrate.js` |
 
 Vendored files (jQuery, Smoothie, mocha, `text-encoding`, the native projects of the React Native example) were left as they are.
+
+| Batch | Command | Result |
+|---|---|---|
+| Phase 8 | all steps of `ci.yml` on Node.js 14 and 22: main / sea / migrate / rad / book | 238-0-0 / 43-0-0 / 31-0-0 / 40-0-0 / 42-0-0 |
+| Phase 8 | `test/bug/*.js`, without `1243.js` | all pass |
+| Phase 8 | 33 PANIC tests, before the last changes (`Gun.serve`, types, CI) | all pass |
+| Phase 8 | `test/panic/infinite-scroll`, after them | passes |

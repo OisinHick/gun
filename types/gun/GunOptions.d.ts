@@ -15,6 +15,26 @@ export type GunOptions =
         fakes3?: any;
       };
 
+      /**
+       * Azure Blob Storage, after `require('gun/lib/azure')` and `npm install @azure/storage-blob`.
+       * Everything can also come from the environment, see `lib/azure.js`.
+       */
+      azure:
+        | false
+        | {
+            connectionString?: string;
+            accountName?: string;
+            accountKey?: string;
+            accountUrl?: string;
+            credential?: any;
+            containerName?: string;
+            prefix?: string;
+            /** A ready `ContainerClient`, instead of the account options. */
+            containerClient?: any;
+            /** `false`: do not try to create the container. */
+            create?: boolean;
+          };
+
       /** the URLs are properties, and the value is an empty object. */
       peers: string[] | Record<string, {}>;
 

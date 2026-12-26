@@ -1449,11 +1449,29 @@
 				) {
 					setState(target, key, state, value, soul);
 				}
+				const previous = objectHas(graph[soul], key) ? graph[soul][key] : undefined;
+				const previousState = getState(graph[soul], key);
+				const link = isValid(value);
+				const sameValue = previous === value || (typeof link === 'string' && link === isValid(previous));
 				graph[soul] = setState(graph[soul], key, state, value, soul);
 				++graphGeneration;
 				target = (root.next || EMPTY)[soul];
 				if (target) {
-					target.on('in', msg);
+					// `tick` tells the on() listeners whether the node changed since they were called (see get).
+					// Data that we have already, such as the answer to a read, does not count.
+					if (!sameValue || previousState !== state) {
+						target.tick = graphGeneration;
+					}
+					// A put below a node writes the link to that node again, with a new state. It leads to the same
+					// node as before, so the listeners of this node have nothing new to see: they would be called
+					// once for every such put. (An answer to a read, `miss`, is always passed on.)
+					if (typeof link === 'string' && sameValue && !(ctx.miss && objectHas(ctx, 'miss'))) {
+						if (target.put) {
+							setState(target.put, key, state, value, soul);
+						}
+					} else {
+						target.on('in', msg);
+					}
 				}
 				fire(ctx);
 				listener.to.next(msg);
@@ -2116,16 +2134,22 @@
 						return;
 					}
 					gun = context.root.$.get(soul);
+					// Only the first keys are sent in this turn. The later ones are for the same listener
+					// (root.pass, see get), or every listener of this chain would run again for each key.
+					const pass = root.pass;
 					return scheduler.each(Object.keys(update).sort(), (key) => {
 						// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
 						if (key == '_' || (state = getState(update, key)) === undefined) {
 							return;
 						}
+						const outerPass = root.pass;
+						root.pass = pass || outerPass;
 						context.on('in', {
 							$: gun,
 							put: { '#': soul, '.': key, '=': update[key], '>': state },
 							VIA: msg
 						});
+						root.pass = outerPass;
 					});
 				}
 				// TODO: This could be buggy: it approximates the update from cached data that may have changed.
@@ -2443,12 +2467,46 @@
 		let EMPTY;
 		const Gun = USE('./root');
 		// off() removes a chain from its parent. Put it back when it is used again.
+		// off() also removes the chains above and below it, so all of them up to the root are put back.
 		const reattach = (Gun.on.reattach = function (context) {
-			const siblings = context.get && (context.back || '').next;
-			if (siblings && !siblings[context.get]) {
-				siblings[context.get] = context;
+			if (context.left !== undefined) {
+				context.left = undefined;
+			}
+			for (let parent; context && (parent = context.back); context = parent) {
+				if (!context.get || context.mapped) {
+					continue;
+				}
+				const siblings = parent.next || (parent.next = Object.create(null));
+				if (!siblings[context.get]) {
+					siblings[context.get] = context;
+					if (parent.gone) {
+						delete parent.gone[context.get];
+					}
+				}
 			}
 		});
+		// off() keeps a weak reference to the chain it removes. While the program still holds that chain in a
+		// variable, get() must return the same one: two chains for one key would each have a part of the data.
+		const WeakReference = typeof WeakRef === 'function' ? WeakRef : undefined;
+		Gun.on.gone = function (parent, context) {
+			if (!WeakReference || !context.get) {
+				return;
+			}
+			(parent.gone || (parent.gone = Object.create(null)))[context.get] = new WeakReference(context);
+		};
+		function revive(key, parentContext) {
+			const gone = parentContext.gone;
+			const reference = gone && gone[key]; // `gone` has no prototype
+			if (!reference) {
+				return;
+			}
+			delete parentContext.gone[key];
+			const context = reference.deref();
+			if (context) {
+				reattach(context);
+			}
+			return context;
+		}
 		// get(string): return the cached child chain for key (root children are soul chains, children
 		// of soul or key chains are key "has" chains). get(fn, opt): internal read subscription used
 		// by on/once (adds the callback to context.any and sends a GET 'out'). get(fn, true): resolve the soul.
@@ -2475,7 +2533,7 @@
 				const children = context.next || EMPTY;
 				gun = children[key];
 				if (!gun) {
-					gun = key && cache(key, parent);
+					gun = key && (revive(key, context) || cache(key, parent));
 				}
 				gun = gun && gun.$;
 			} else if (typeof key === 'function') {
@@ -2522,11 +2580,19 @@
 					}
 					scratch = Gun.valid(data);
 					const isLink = typeof scratch === 'string';
+					// The chain whose cache the data comes from.
+					let source = linkingContext || dataContext;
 					if (isLink) {
-						scratch = root.$.get(scratch)._.put;
+						const linkedContext = root.$.get(scratch)._;
+						scratch = linkedContext.put;
+						if (scratch !== undefined) {
+							source = linkedContext;
+						}
 						data = scratch === undefined ? (readOptions.not ? undefined : data) : scratch;
 					}
-					if (readOptions.not && data === undefined) {
+					// on() is not called for "not found". Such an answer can be late: the data was written while it
+					// was passed on, and the listener has had that from the write itself.
+					if (readOptions.not && (data === undefined || msg.put === undefined)) {
 						return;
 					}
 					if (readOptions.stun === undefined) {
@@ -2588,6 +2654,29 @@
 						}
 						root.pass[listenerId + dataContext.id] = 1;
 					}
+					if (readOptions.not && !isNonCoreChain) {
+						// on() is called when the data changed, not for every message about it. Messages without
+						// news are common: a read is answered from the cache and then by every peer, each in
+						// several parts, and a write that began before on() ends after it. The node counts its
+						// changes in `tick` (see map() in root).
+						// A node can come from the cache of a key chain that links to it.
+						scratch = ((data || '')._ || '')['#'];
+						if (scratch && (root.next || '')[scratch]) {
+							source = root.next[scratch];
+						}
+						const changedNode = source.soul ? source : (root.next || '')[(msg.put || '')['#']];
+						if (changedNode) {
+							const version = source.id + ':' + (changedNode.tick || 0);
+							// One listener below a map() has many items. Any other has one value, which can reach
+							// it through several chains (the key, and the node that it links to).
+							const position = belowMap ? source.id : '';
+							const told = any.told || (any.told = Object.create(null));
+							if (told[position] === version) {
+								return;
+							}
+							told[position] = version;
+						}
+					}
 					// TODO: PERF: .call() is slower; consider no longer setting `this`.
 					if (readOptions.on) {
 						readOptions.ok.call(dataContext.$, data, dataContext.get, msg, listener || any);
@@ -2602,6 +2691,7 @@
 					msg.put = data;
 					readOptions.ok.call(readOptions.as, msg, listener || any);
 				}
+				const belowMap = !!context.$.back((ancestor) => ancestor.mapped || undefined);
 				any.at = context;
 				any.once = readOptions.once;
 				(context.any || (context.any = {}))[(listenerId = String.random(7))] = any;
@@ -3111,18 +3201,57 @@
 		// {key: data} for each level up to the nearest soul chain (or a new uuid), then put there.
 		function get(job) {
 			let innerData;
+			let mapContext;
 			const context = job.via._;
+			const data = job.data;
+			const path = [];
 			job.via = job.via.back((ancestor) => {
+				if (ancestor.mapped) {
+					mapContext = ancestor;
+					return ancestor.$;
+				}
 				if (ancestor.soul || !ancestor.get) {
 					return ancestor.$;
 				}
+				path.unshift(ancestor.get);
 				innerData = job.data;
 				(job.data = {})[ancestor.get] = innerData;
 			});
+			if (mapContext) {
+				putEach(job, mapContext, path, data);
+				return;
+			}
 			if (!job.via || !job.via._.soul) {
 				job.via = context.root.$.get(((job.data || '')._ || '')['#'] || context.$.back('opt.uuid')());
 			}
 			job.via.put(job.data, job.ack, job);
+		}
+		// A put below map(), such as list.map().get('done').put(true): write to every item that the list has
+		// now. Items that are added later are not written to.
+		function putEach(job, mapContext, path, data) {
+			const filter = mapContext.lex && (mapContext.lex['.'] || mapContext.lex['#'] || mapContext.lex);
+			const options = job.opt ? { opt: job.opt } : undefined;
+			if (job.stun) {
+				ran.end(job.stun, job.root); // this job writes nothing itself
+			}
+			mapContext.back.$.once(function (list) {
+				const keys = Object.plain(list)
+					? Object.keys(list).filter((key) => key !== '_' && (!filter || String.match(key, filter)))
+					: [];
+				if (!keys.length) {
+					if (job.ack) {
+						job.ack.call(job, { ok: 1 });
+					}
+					return;
+				}
+				keys.forEach((key) => {
+					let item = this.get(key);
+					path.forEach((step) => {
+						item = item.get(step);
+					});
+					item.put(data, job.ack, options);
+				});
+			});
 		}
 		// Name of a value's type for error messages, e.g. "Array".
 		function describeType(value, constructorFn) {
@@ -3248,6 +3377,9 @@
 						if (current === undefined) {
 							current = ((msg.$$ || '')._ || '').put;
 						}
+						if (current === undefined) {
+							current = dataContext.left; // off() was called meanwhile
+						}
 						if (typeof Gun.valid(current) === 'string') {
 							current = root.$.get(current)._.put;
 							if (current === undefined && !isRetry) {
@@ -3317,8 +3449,9 @@
 			Object.keys(context.each || '').forEach((id) => stopListening(context.each[id]._));
 			context.each = undefined;
 			let field = parentContext.next;
-			if (field) {
+			if (field && field[context.get] === context) {
 				delete field[context.get];
+				Gun.on.gone(parentContext, context);
 			}
 			// TODO: also delete the once() timers of this chain?
 			field = parentContext.any;
@@ -3333,7 +3466,12 @@
 			field = parentContext.put;
 			if (field) {
 				delete field[context.get];
+				delete ((field._ || '')['>'] || '')[context.get];
 			}
+			// Its own cache too: while that has a value, "not found" is not passed on, and a put that asks
+			// this chain for its soul would wait forever. A once() that is still waiting gets `left`.
+			context.left = context.put;
+			context.put = undefined;
 			field = context.soul;
 			if (field) {
 				delete parentContext.root.graph[field];

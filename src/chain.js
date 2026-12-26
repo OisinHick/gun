@@ -169,16 +169,22 @@ function input(msg, context) {
 				return;
 			}
 			gun = context.root.$.get(soul);
+			// Only the first keys are sent in this turn. The later ones are for the same listener
+			// (root.pass, see get), or every listener of this chain would run again for each key.
+			const pass = root.pass;
 			return scheduler.each(Object.keys(update).sort(), (key) => {
 				// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
 				if (key == '_' || (state = getState(update, key)) === undefined) {
 					return;
 				}
+				const outerPass = root.pass;
+				root.pass = pass || outerPass;
 				context.on('in', {
 					$: gun,
 					put: { '#': soul, '.': key, '=': update[key], '>': state },
 					VIA: msg
 				});
+				root.pass = outerPass;
 			});
 		}
 		// TODO: This could be buggy: it approximates the update from cached data that may have changed.

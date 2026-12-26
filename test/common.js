@@ -4231,8 +4231,8 @@ describe('Gun', function () {
 			}, 100);
 		});
 
-		it.skip('do not refire', (done) => {
-			// Reported by @yokowasis. Fails: `on` runs once per batch the puts are split into (16 times here), not once.
+		it('do not refire', (done) => {
+			// Reported by @yokowasis. `on` ran once for every batch that the puts are split into, not once.
 			const gun = Gun();
 
 			for (let i = 0; i <= 100; i++) {

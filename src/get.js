@@ -4,12 +4,46 @@ let isValid;
 let EMPTY;
 const Gun = require('./root');
 // off() removes a chain from its parent. Put it back when it is used again.
+// off() also removes the chains above and below it, so all of them up to the root are put back.
 const reattach = (Gun.on.reattach = function (context) {
-	const siblings = context.get && (context.back || '').next;
-	if (siblings && !siblings[context.get]) {
-		siblings[context.get] = context;
+	if (context.left !== undefined) {
+		context.left = undefined;
+	}
+	for (let parent; context && (parent = context.back); context = parent) {
+		if (!context.get || context.mapped) {
+			continue;
+		}
+		const siblings = parent.next || (parent.next = Object.create(null));
+		if (!siblings[context.get]) {
+			siblings[context.get] = context;
+			if (parent.gone) {
+				delete parent.gone[context.get];
+			}
+		}
 	}
 });
+// off() keeps a weak reference to the chain it removes. While the program still holds that chain in a
+// variable, get() must return the same one: two chains for one key would each have a part of the data.
+const WeakReference = typeof WeakRef === 'function' ? WeakRef : undefined;
+Gun.on.gone = function (parent, context) {
+	if (!WeakReference || !context.get) {
+		return;
+	}
+	(parent.gone || (parent.gone = Object.create(null)))[context.get] = new WeakReference(context);
+};
+function revive(key, parentContext) {
+	const gone = parentContext.gone;
+	const reference = gone && gone[key]; // `gone` has no prototype
+	if (!reference) {
+		return;
+	}
+	delete parentContext.gone[key];
+	const context = reference.deref();
+	if (context) {
+		reattach(context);
+	}
+	return context;
+}
 // get(string): return the cached child chain for key (root children are soul chains, children
 // of soul or key chains are key "has" chains). get(fn, opt): internal read subscription used
 // by on/once (adds the callback to context.any and sends a GET 'out'). get(fn, true): resolve the soul.
@@ -36,7 +70,7 @@ Gun.chain.get = function (key, callback, options) {
 		const children = context.next || EMPTY;
 		gun = children[key];
 		if (!gun) {
-			gun = key && cache(key, parent);
+			gun = key && (revive(key, context) || cache(key, parent));
 		}
 		gun = gun && gun.$;
 	} else if (typeof key === 'function') {
@@ -83,11 +117,19 @@ Gun.chain.get = function (key, callback, options) {
 			}
 			scratch = Gun.valid(data);
 			const isLink = typeof scratch === 'string';
+			// The chain whose cache the data comes from.
+			let source = linkingContext || dataContext;
 			if (isLink) {
-				scratch = root.$.get(scratch)._.put;
+				const linkedContext = root.$.get(scratch)._;
+				scratch = linkedContext.put;
+				if (scratch !== undefined) {
+					source = linkedContext;
+				}
 				data = scratch === undefined ? (readOptions.not ? undefined : data) : scratch;
 			}
-			if (readOptions.not && data === undefined) {
+			// on() is not called for "not found". Such an answer can be late: the data was written while it
+			// was passed on, and the listener has had that from the write itself.
+			if (readOptions.not && (data === undefined || msg.put === undefined)) {
 				return;
 			}
 			if (readOptions.stun === undefined) {
@@ -149,6 +191,29 @@ Gun.chain.get = function (key, callback, options) {
 				}
 				root.pass[listenerId + dataContext.id] = 1;
 			}
+			if (readOptions.not && !isNonCoreChain) {
+				// on() is called when the data changed, not for every message about it. Messages without
+				// news are common: a read is answered from the cache and then by every peer, each in
+				// several parts, and a write that began before on() ends after it. The node counts its
+				// changes in `tick` (see map() in root).
+				// A node can come from the cache of a key chain that links to it.
+				scratch = ((data || '')._ || '')['#'];
+				if (scratch && (root.next || '')[scratch]) {
+					source = root.next[scratch];
+				}
+				const changedNode = source.soul ? source : (root.next || '')[(msg.put || '')['#']];
+				if (changedNode) {
+					const version = source.id + ':' + (changedNode.tick || 0);
+					// One listener below a map() has many items. Any other has one value, which can reach
+					// it through several chains (the key, and the node that it links to).
+					const position = belowMap ? source.id : '';
+					const told = any.told || (any.told = Object.create(null));
+					if (told[position] === version) {
+						return;
+					}
+					told[position] = version;
+				}
+			}
 			// TODO: PERF: .call() is slower; consider no longer setting `this`.
 			if (readOptions.on) {
 				readOptions.ok.call(dataContext.$, data, dataContext.get, msg, listener || any);
@@ -163,6 +228,7 @@ Gun.chain.get = function (key, callback, options) {
 			msg.put = data;
 			readOptions.ok.call(readOptions.as, msg, listener || any);
 		}
+		const belowMap = !!context.$.back((ancestor) => ancestor.mapped || undefined);
 		any.at = context;
 		any.once = readOptions.once;
 		(context.any || (context.any = {}))[(listenerId = String.random(7))] = any;

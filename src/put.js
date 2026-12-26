@@ -372,18 +372,57 @@ ran.err = function (job, message) {
 // {key: data} for each level up to the nearest soul chain (or a new uuid), then put there.
 function get(job) {
 	let innerData;
+	let mapContext;
 	const context = job.via._;
+	const data = job.data;
+	const path = [];
 	job.via = job.via.back((ancestor) => {
+		if (ancestor.mapped) {
+			mapContext = ancestor;
+			return ancestor.$;
+		}
 		if (ancestor.soul || !ancestor.get) {
 			return ancestor.$;
 		}
+		path.unshift(ancestor.get);
 		innerData = job.data;
 		(job.data = {})[ancestor.get] = innerData;
 	});
+	if (mapContext) {
+		putEach(job, mapContext, path, data);
+		return;
+	}
 	if (!job.via || !job.via._.soul) {
 		job.via = context.root.$.get(((job.data || '')._ || '')['#'] || context.$.back('opt.uuid')());
 	}
 	job.via.put(job.data, job.ack, job);
+}
+// A put below map(), such as list.map().get('done').put(true): write to every item that the list has
+// now. Items that are added later are not written to.
+function putEach(job, mapContext, path, data) {
+	const filter = mapContext.lex && (mapContext.lex['.'] || mapContext.lex['#'] || mapContext.lex);
+	const options = job.opt ? { opt: job.opt } : undefined;
+	if (job.stun) {
+		ran.end(job.stun, job.root); // this job writes nothing itself
+	}
+	mapContext.back.$.once(function (list) {
+		const keys = Object.plain(list)
+			? Object.keys(list).filter((key) => key !== '_' && (!filter || String.match(key, filter)))
+			: [];
+		if (!keys.length) {
+			if (job.ack) {
+				job.ack.call(job, { ok: 1 });
+			}
+			return;
+		}
+		keys.forEach((key) => {
+			let item = this.get(key);
+			path.forEach((step) => {
+				item = item.get(step);
+			});
+			item.put(data, job.ack, options);
+		});
+	});
 }
 // Name of a value's type for error messages, e.g. "Array".
 function describeType(value, constructorFn) {

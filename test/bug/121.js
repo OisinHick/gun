@@ -47,8 +47,7 @@ describe('Gun', function () {
 	})(this);
 
 	describe('API - map', () => {
-		// Skipped: issue 121 is still open: put() after map().get(field) does not change the items.
-		it.skip('map and put', (done) => {
+		it('map and put', (done) => {
 			const gun = Gun();
 			const collection = gun.get('test');
 			const items = { 1: { v: 11 }, 2: { v: 22 }, 3: { v: 33 }, 4: { v: 44 }, 5: { v: 55 } };

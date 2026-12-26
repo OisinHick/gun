@@ -78,6 +78,9 @@ Gun.chain.once = function (callback, options) {
 				if (current === undefined) {
 					current = ((msg.$$ || '')._ || '').put;
 				}
+				if (current === undefined) {
+					current = dataContext.left; // off() was called meanwhile
+				}
 				if (typeof Gun.valid(current) === 'string') {
 					current = root.$.get(current)._.put;
 					if (current === undefined && !isRetry) {
@@ -147,8 +150,9 @@ Gun.chain.off = function () {
 	Object.keys(context.each || '').forEach((id) => stopListening(context.each[id]._));
 	context.each = undefined;
 	let field = parentContext.next;
-	if (field) {
+	if (field && field[context.get] === context) {
 		delete field[context.get];
+		Gun.on.gone(parentContext, context);
 	}
 	// TODO: also delete the once() timers of this chain?
 	field = parentContext.any;
@@ -163,7 +167,12 @@ Gun.chain.off = function () {
 	field = parentContext.put;
 	if (field) {
 		delete field[context.get];
+		delete ((field._ || '')['>'] || '')[context.get];
 	}
+	// Its own cache too: while that has a value, "not found" is not passed on, and a put that asks
+	// this chain for its soul would wait forever. A once() that is still waiting gets `left`.
+	context.left = context.put;
+	context.put = undefined;
 	field = context.soul;
 	if (field) {
 		delete parentContext.root.graph[field];

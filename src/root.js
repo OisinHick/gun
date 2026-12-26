@@ -392,11 +392,29 @@ Gun.ask = require('./ask');
 		) {
 			setState(target, key, state, value, soul);
 		}
+		const previous = objectHas(graph[soul], key) ? graph[soul][key] : undefined;
+		const previousState = getState(graph[soul], key);
+		const link = isValid(value);
+		const sameValue = previous === value || (typeof link === 'string' && link === isValid(previous));
 		graph[soul] = setState(graph[soul], key, state, value, soul);
 		++graphGeneration;
 		target = (root.next || EMPTY)[soul];
 		if (target) {
-			target.on('in', msg);
+			// `tick` tells the on() listeners whether the node changed since they were called (see get).
+			// Data that we have already, such as the answer to a read, does not count.
+			if (!sameValue || previousState !== state) {
+				target.tick = graphGeneration;
+			}
+			// A put below a node writes the link to that node again, with a new state. It leads to the same
+			// node as before, so the listeners of this node have nothing new to see: they would be called
+			// once for every such put. (An answer to a read, `miss`, is always passed on.)
+			if (typeof link === 'string' && sameValue && !(ctx.miss && objectHas(ctx, 'miss'))) {
+				if (target.put) {
+					setState(target.put, key, state, value, soul);
+				}
+			} else {
+				target.on('in', msg);
+			}
 		}
 		fire(ctx);
 		listener.to.next(msg);

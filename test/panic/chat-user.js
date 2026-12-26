@@ -222,7 +222,9 @@ describe(
 					while (--j && i) {
 						--i;
 						ref.get(i).put(randomText(100) + data + padding, function (ack) {
-							if (ack.err) {
+							// Carl has no network and no storage here, so nobody can acknowledge: `lack` only says that
+							// 9 seconds have passed, which happens when the computer is busy.
+							if (ack.err && !ack.lack) {
 								test.fail(ack.err);
 							}
 						});

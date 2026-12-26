@@ -114,6 +114,34 @@ function Mesh(root) {
 			});
 		}
 	};
+	// Names an answer to `requestId`, to recognize the same data when it comes again. The hash alone has only
+	// 32 bits: of the 11,000 parts of a node with 100,000 fields, two have the same hash in 1 of 70 reads,
+	// and one of them would be dropped. So this also says which fields are in it.
+	function answerId(requestId, msg) {
+		const name = requestId + msg['##'];
+		const put = msg.put;
+		if (!put || typeof put !== 'object') {
+			return name;
+		}
+		const souls = Object.keys(put);
+		const soul = first(souls);
+		const node = put[soul];
+		const keys = node && typeof node === 'object' ? Object.keys(node) : [];
+		return [name, souls.length, shorten(soul), keys.length, shorten(first(keys))].join('|');
+	}
+	// The first name in sorted order: storage and memory may list the same fields in another order.
+	function first(names) {
+		let lowest;
+		for (const name of names) {
+			if (name !== '_' && (lowest === undefined || name < lowest)) {
+				lowest = name;
+			}
+		}
+		return lowest || '';
+	}
+	function shorten(name) {
+		return name.length > 99 ? name.length + ':' + String.hash(name) : name;
+	}
 	// Handle one message: assign or keep its id, drop duplicates (also by ack+hash), record the
 	// peer it came from (msg._.via) and the peers it was already sent to ('><'). DAM control
 	// messages (msg.dam) go to mesh.hear[dam] handlers; everything else goes to root 'in'.
@@ -149,7 +177,7 @@ function Mesh(root) {
 		const hash = msg['##'];
 		// When C and D both reply to B with the same data their message ids differ, but the hash is
 		// the same, so B can drop the second. Also skip a GET whose sender already has this data.
-		if (hash && (field = msg['@'] || (msg.get && id)) && dup.check((ackHash = field + hash))) {
+		if (hash && (field = msg['@'] || (msg.get && id)) && dup.check((ackHash = answerId(field, msg)))) {
 			return;
 		}
 		(msg._ = function () {}).via = mesh.leap = peer;
@@ -456,19 +484,22 @@ function Mesh(root) {
 			if (hash && ack) {
 				// Memory and storage may both answer the same request: drop the duplicate. Not for messages
 				// from other peers, because those were already tracked when they were heard.
-				if (!meta.via && checkDuplicate(ack + hash)) {
+				const answer = answerId(ack, msg);
+				if (!meta.via && checkDuplicate(answer)) {
 					return false;
 				}
-				scratch = (dup.s[ack] || '').it;
+				const asked = dup.s[ack] || '';
+				scratch = asked.it;
 				if (scratch) {
 					// The asker already has this exact data.
-					if (hash === scratch['##']) {
+					if (hash === scratch['##'] && (!asked.first || asked.first === answer)) {
 						return false;
 					}
 					// Tell later repliers what was already answered. NOTE: only works for the first chunk of a
 					// streamed reply; later chunks are still sent and deduplicated by the receiver.
 					if (!scratch['##']) {
 						scratch['##'] = hash;
+						asked.first = answer;
 					}
 				}
 			}

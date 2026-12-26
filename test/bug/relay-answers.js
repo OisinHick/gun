@@ -143,6 +143,46 @@ describe('Relay', () => {
 		require('fs').rmSync(folder, { recursive: true, force: true });
 	});
 
+	// test/panic/chat.js: a large node was not complete in about 1 of 80 runs.
+	it('keeps the parts of a node apart when their hashes are the same', async () => {
+		const mesh = Gun({ ...off, axe: false }).back('opt.mesh');
+		const [source, alice] = ['source', 'alice'].map((id) => connect(mesh, id));
+		mesh.hear({ '#': 'whole', get: { '#': 'a' } }, alice);
+		await wait(50);
+		const part = (id, key, hash) =>
+			mesh.hear(
+				{ '#': id, '@': 'whole', '##': hash, put: { a: { _: { '#': 'a', '>': { [key]: 5 } }, [key]: 1 } } },
+				source
+			);
+		part('p1', 'x', 7);
+		part('p2', 'y', 7);
+		part('p3', 'x', 7); // the same data again
+		await wait(100);
+		expect(alice.heard.filter((msg) => msg['@'] === 'whole').map((msg) => msg['#'])).to.eql(['p1', 'p2']);
+	});
+	it('sends all parts of its own node when their hashes are the same', async () => {
+		const gun = Gun({ ...off, axe: false });
+		const mesh = gun.back('opt.mesh');
+		const alice = connect(mesh, 'alice');
+		const large = {};
+		for (let i = 0; i < 40; i++) {
+			large['key' + i] = i;
+		}
+		gun.get('a').put(large);
+		await wait(50);
+		const hash = String.hash;
+		String.hash = () => 7;
+		try {
+			mesh.hear({ '#': 'whole', get: { '#': 'a' } }, alice);
+			await wait(200);
+		} finally {
+			String.hash = hash;
+		}
+		const keys = new Set();
+		alice.heard.forEach((msg) => msg.put && Object.keys(msg.put.a).forEach((key) => keys.add(key)));
+		expect(keys.size).to.be(41); // and '_'
+	});
+
 	describe('that dialed another relay, which dialed back', () => {
 		const url = 'http://other.invalid/gun';
 

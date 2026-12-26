@@ -186,44 +186,58 @@ describe('Relay that restarts', function () {
 		}
 	});
 
-	it('dials back to a private address, but only to where a relay normally is', async function () {
+	it('asks who is at a private address, and does not join a relay that is not the one that asked', async () => {
 		const target = await relay(0, [], 'default');
-		const calls = [];
-		// Another machine of the network, with the same port as we have.
-		const other = http.createServer().on('upgrade', (req, socket) => {
-			calls.push(req.url);
-			socket.destroy();
-		});
-		const listens = await new Promise((resolve) => {
-			other.once('error', () => resolve(false));
-			other.listen(target.port, '127.0.0.2', () => resolve(true));
-		});
-		if (!listens) {
-			return this.skip(); // not every system has more than one loopback address
-		}
+		const secret = await relay(0, [], 'default'); // only for this machine, on another port
+		secret.gun.get('private').put({ data: 1 });
+		const heard = [];
+		const hear = secret.gun.back('opt.mesh').hear;
+		const one = hear.one;
+		hear.one = function (msg) {
+			heard.push(msg);
+			return one.apply(this, arguments);
+		};
 		const ask = async (path) => {
-			const socket = new (require('ws'))(target.url.replace('http', 'ws'), {
-				headers: { 'x-forwarded-for': '127.0.0.2' }
-			});
+			const socket = new (require('ws'))(target.url.replace('http', 'ws'));
 			await new Promise((resolve) => socket.on('open', resolve));
-			socket.send(JSON.stringify({ '#': String.random(9), dam: '?', pid: String.random(9) }));
+			socket.send(JSON.stringify({ '#': String.random(9), dam: '?', pid: 'someone' }));
 			await wait(100);
-			socket.send(JSON.stringify({ '#': String.random(9), dam: 'relay', key: 'k', port: target.port, path }));
+			socket.send(JSON.stringify({ '#': String.random(9), dam: 'relay', key: 'k', port: secret.port, path }));
 			await wait(1500);
 			socket.close();
-			return calls.splice(0);
+			return heard.splice(0);
 		};
-		try {
-			expect(await ask('/admin')).to.eql([]);
-			expect((await ask('/gun'))[0]).to.be('/gun');
-		} finally {
-			other.close();
+		expect(await ask('/other')).to.eql([]);
+		// Nothing but the question, and no connection stays.
+		expect((await ask('/gun')).map((msg) => [msg.dam, msg.pid, msg.get, msg.put])).to.eql([
+			['?', undefined, undefined, undefined]
+		]);
+		const peers = (gun) => Object.values(gun.back('opt.peers')).filter((peer) => peer.wire);
+		expect(peers(secret.gun)).to.eql([]);
+		expect(peers(target.gun).filter((peer) => peer.url)).to.eql([]);
+		// It stops asking after 9 times a minute.
+		let calls = 0;
+		const service = http.createServer().on('upgrade', (req, socket) => {
+			calls++;
+			socket.destroy();
+		});
+		await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
+		for (let i = 0; i < 15; i++) {
+			const socket = new (require('ws'))(target.url.replace('http', 'ws'));
+			await new Promise((resolve) => socket.on('open', resolve));
+			socket.send(JSON.stringify({ '#': 'p' + i, dam: '?', pid: 'p' + i }));
+			await wait(30);
+			socket.send(JSON.stringify({ '#': 'r' + i, dam: 'relay', key: 'k', port: service.address().port }));
 		}
+		await wait(1500);
+		service.close();
+		expect(calls).to.be(8);
 	});
 
 	it('knows a relay that dialed us by the key that only that relay was sent', async () => {
-		const a = await relay(0, []);
-		const b = await relay(0, [a.url]);
+		// Different ports, and no setting for private addresses.
+		const a = await relay(0, [], 'default');
+		const b = await relay(0, [a.url], 'default');
 		const inboundAtA = () => Object.values(a.gun.back('opt.peers')).find((peer) => !peer.url && peer.wire);
 		const isRelay = a.gun.back('axe').isRelay;
 		// B dialed A. A dials back to the port that B names, and B returns the key that A sends there.

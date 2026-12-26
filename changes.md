@@ -595,7 +595,7 @@ Code that could only throw, fail to load or do nothing, now working. Each was ru
 `lib/ras.js` and `lib/mobile.js`, removed in batch 1. The React Native guide tells people to import
 both. `lib/ras.js` was tested against a stand-in for AsyncStorage: it stores data and reads it back.
 
-### `gun.min.js` is out of date
+### `gun.min.js` is out of date (rebuilt in Phase 7)
 
 The committed file was built in 2022 and was not rebuilt here. Rebuilding would hand its users four
 years of engine changes at once, which is a decision for a release. `npm run unbuild` rebuilds it.
@@ -899,8 +899,20 @@ Tests: `test/bug/relay-mob.js`, `test/bug/relay-restart.js`, `test/bug/axe-webrt
   does not answer, the record is refused. Test: `test/bug/sea-account.js`.
 - **Nodes in several parts.** `on()` waits up to 50 ms for the other parts of an answer. A node of 60 fields gives one
   call instead of one per part; one of 5,000 gives about four. Test: `test/bug/listeners.js`.
-- **Relays on a private network** dial back by default, but only to `/gun` (or their own path) on their own port or
-  8765. Other ports need `dialback: true` or `DIALBACK=1`; `false` turns it off. Test: `test/bug/relay-restart.js`.
+- **Relays on a private network** find each other without a setting, whatever their ports. Before a relay dials back to
+  a private address, it only asks there for the id of the relay (`probe()` in `lib/axe.js`). It connects when that is the
+  one that asked, so a client cannot join it to another relay. It asks only at `/gun` or its own path, and 9 times a minute
+  for each address. A client behind a proxy can still cause such a request to a port of the proxy's machine; `dialback:
+  false` turns that off. Other paths need `dialback: true` or `DIALBACK=1`. Test: `test/bug/relay-restart.js`.
+- **Large nodes that were not complete.** Peers drop an answer that they had before, and told that by its 32-bit hash. Of
+  the 11,000 parts of a node with 100,000 fields, two have the same hash in about 1 of 70 reads, and one was dropped:
+  `test/panic/chat.js` then waited for ever. Which fields are in it counts now as well. Upstream has this too. With a hash of
+  16 bits the test failed in 5 of 5 runs before, and in 0 of 5 now; with the normal one, in 0 of 164. Messages between
+  peers are the same, but every peer on the way needs the fix. Test: `test/bug/relay-answers.js`.
+- **`test/panic/chat-user.js`** counted "No ACK yet" as a failure, but its browser has no network and no storage while it
+  writes, so there can be no acknowledgement. It failed when that took more than 9 seconds. A fault of the test.
+- **`gun.min.js`** is built from this code with `npm run minify` (59 kB). With it in place of `gun.js`, `npx mocha --exit`
+  (238), sea (43) and both Chromium pages (237 and 42) pass.
 - **`import 'gun/sea'`** works in strict ES modules through an `exports` map. `gun/lib/x`, `gun/lib/x.js` and the
   other script paths resolve as before. Not reachable any more by package name: files without an extension, and JSON
   files without `.json` (except `gun/package`).
@@ -931,10 +943,6 @@ Safari or very large stores, and are dropped as well.
 
 ### Left open
 
-- `gun.min.js` is still the build of 2022.
-- `test/panic/chat.js` (100,000 items) stalls now and then: 2 of about 160 runs, and also with the code before. It did not
-  happen in 110 runs with tracing, so the cause is not known.
-- `test/panic/chat-user.js` failed once in 37 runs with "No ACK yet", while other programs kept the processor busy.
 - Not run: `test/panic/scale.js` and `speak.js` (the `panic-client` package did not connect over HTTPS here, so they stop
   before GUN starts), `livestream` (camera), `level` and `curl-server` (extra packages), `radisk_split_failure`, and
   `bug/1243` (Heroku).

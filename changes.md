@@ -828,7 +828,8 @@ with a container in memory. Not checked against an Azure account.
   listener is called only when that count differs from the last call. Writing the same value again is a
   change, as before. This was the known limit about `map()`, and the skipped test "do not refire".
 - A put below a node writes the link to that node again. The listeners of the node above are no longer
-  called for that: the link is the same.
+  called for that: the link is the same. At first it still counted as a change, so that a late answer to a
+  read called them again: "do not refire" failed in about 1 of 5 runs under load.
 - **`off()`**: a chain that the program still holds works again when it is used, also when `off()` was
   called on a node above it, and `get()` returns that same chain (through a `WeakRef`, so that `off()`
   still frees memory). Before, a write through such a chain could wait forever, and a new `on()` got
@@ -902,13 +903,20 @@ Tests: `test/bug/relay-mob.js`, `test/bug/relay-restart.js`, `test/bug/axe-webrt
 - **Relays on a private network** find each other without a setting, whatever their ports. Before a relay dials back to
   a private address, it only asks there for the id of the relay (`probe()` in `lib/axe.js`). It connects when that is the
   one that asked, so a client cannot join it to another relay. It asks only at `/gun` or its own path, and 9 times a minute
-  for each address. A client behind a proxy can still cause such a request to a port of the proxy's machine; `dialback:
-  false` turns that off. Other paths need `dialback: true` or `DIALBACK=1`. Test: `test/bug/relay-restart.js`.
+  for each address. It asks only when no proxy is in between: the relay that dials names the port that its connection comes
+  from, and a client behind a proxy does not know the port of the proxy. (With 9 guesses a minute, one right guess takes
+  about two days, and gives one such question.) Relays behind a proxy, and other paths, need `dialback: true` or
+  `DIALBACK=1`. Test: `test/bug/relay-restart.js`.
 - **Large nodes that were not complete.** Peers drop an answer that they had before, and told that by its 32-bit hash. Of
   the 11,000 parts of a node with 100,000 fields, two have the same hash in about 1 of 70 reads, and one was dropped:
   `test/panic/chat.js` then waited for ever. Which fields are in it counts now as well. Upstream has this too. With a hash of
-  16 bits the test failed in 5 of 5 runs before, and in 0 of 5 now; with the normal one, in 0 of 164. Messages between
-  peers are the same, but every peer on the way needs the fix. Test: `test/bug/relay-answers.js`.
+  16 bits the test failed in 5 of 5 runs before, and in 0 of 5 now; with the normal one, in 0 of 164. Older
+  peers still know an answer by its hash alone, so a peer with the fix gives a part another hash when it sent the same one
+  for other data already. An upstream client that read 3,000 fields from a relay with a hash of 10 bits got 2,514 to 2,640
+  of them before, and all of them in 12 of 12 runs now. Data can still be lost only between two older peers. Test:
+  `test/bug/relay-answers.js`.
+- **A hash of 0** counted as no hash: the answer was hashed again until the stack overflowed, and never sent. Upstream has
+  this too. It happens to 1 answer in 4 billion. Test: `test/bug/relay-answers.js`.
 - **`test/panic/chat-user.js`** counted "No ACK yet" as a failure, but its browser has no network and no storage while it
   writes, so there can be no acknowledgement. It failed when that took more than 9 seconds. A fault of the test.
 - **`gun.min.js`** is built from this code with `npm run minify` (59 kB). With it in place of `gun.js`, `npx mocha --exit`
@@ -916,6 +924,9 @@ Tests: `test/bug/relay-mob.js`, `test/bug/relay-restart.js`, `test/bug/axe-webrt
 - **`import 'gun/sea'`** works in strict ES modules through an `exports` map. `gun/lib/x`, `gun/lib/x.js` and the
   other script paths resolve as before. Not reachable any more by package name: files without an extension, and JSON
   files without `.json` (except `gun/package`).
+- **ES module bundles for Node.** esbuild leaves `require` and `__dirname` out of these, so gun stopped at its first
+  `require('fs')`. `import` from `gun` and `gun/sea` now goes through `index.mjs` and `sea.mjs`, which add both when they are
+  missing (`lib/esm.mjs`). They return the same objects as `require`. A `require('gun')` in such a bundle still fails.
 - **The npm package** no longer contains local test data and tool settings that lie in the folder (`.npmignore`).
 - **webpack.** `test/common.js` (154) and `test/sea/sea.js` (43) pass on a bundle minified by webpack 5.114.
 - Not a problem after all: older relays and `resub`. No released version sends it; it was added on this branch.

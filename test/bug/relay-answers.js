@@ -183,6 +183,45 @@ describe('Relay', () => {
 		expect(keys.size).to.be(41); // and '_'
 	});
 
+	it('sends an answer whose hash is 0', async () => {
+		const gun = Gun({ ...off, axe: false });
+		const mesh = gun.back('opt.mesh');
+		const alice = connect(mesh, 'alice');
+		gun.get('a').put({ b: 1 });
+		await wait(50);
+		const hash = String.hash;
+		String.hash = () => 0;
+		try {
+			mesh.hear({ '#': 'whole', get: { '#': 'a' } }, alice);
+			await wait(200);
+		} finally {
+			String.hash = hash;
+		}
+		expect(alice.heard.some((msg) => msg.put && msg.put.a.b === 1)).to.be(true);
+	});
+	it('gives parts with the same hash different ones for older peers', async () => {
+		const gun = Gun({ ...off, axe: false });
+		const mesh = gun.back('opt.mesh');
+		const alice = connect(mesh, 'alice');
+		const large = {};
+		for (let i = 0; i < 300; i++) {
+			large['key' + i] = i;
+		}
+		gun.get('a').put(large);
+		await wait(50);
+		const hash = String.hash;
+		String.hash = (text, start) => hash(text, start) & 127; // few enough that some are the same
+		try {
+			mesh.hear({ '#': 'whole', get: { '#': 'a' } }, alice);
+			await wait(300);
+		} finally {
+			String.hash = hash;
+		}
+		const parts = alice.heard.filter((msg) => msg.put && msg['@'] === 'whole');
+		expect(parts.length).to.be.above(9);
+		expect(new Set(parts.map((msg) => msg['##'])).size).to.be(parts.length);
+	});
+
 	describe('that dialed another relay, which dialed back', () => {
 		const url = 'http://other.invalid/gun';
 

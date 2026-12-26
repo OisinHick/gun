@@ -1598,14 +1598,16 @@
 				target = (root.next || EMPTY)[soul];
 				if (target) {
 					// `tick` tells the on() listeners whether the node changed since they were called (see get).
-					// Data that we have already, such as the answer to a read, does not count.
-					if (!sameValue || previousState !== state) {
+					// Data that we have already, such as the answer to a read, does not count, and neither does a link
+					// that is written again: an answer that comes after it would call them for nothing.
+					const sameLink = typeof link === 'string' && sameValue;
+					if (!sameLink && (!sameValue || previousState !== state)) {
 						target.tick = graphGeneration;
 					}
 					// A put below a node writes the link to that node again, with a new state. It leads to the same
 					// node as before, so the listeners of this node have nothing new to see: they would be called
 					// once for every such put. (An answer to a read, `miss`, is always passed on.)
-					if (typeof link === 'string' && sameValue && !(ctx.miss && objectHas(ctx, 'miss'))) {
+					if (sameLink && !(ctx.miss && objectHas(ctx, 'miss'))) {
 						if (target.put) {
 							setState(target.put, key, state, value, soul);
 						}
@@ -4000,6 +4002,21 @@
 			function shorten(name) {
 				return name.length > 99 ? name.length + ':' + String.hash(name) : name;
 			}
+			// Older peers know an answer by request and hash only, and drop another part that has the same hash.
+			// So when we sent that hash for other data already, this one gets another hash.
+			function distinctHash(requestId, hash, answer) {
+				let distinct = hash;
+				for (let i = 0; i < 9; i++) {
+					const name = requestId + '##' + distinct;
+					const sent = dup.s[name];
+					if (!sent || sent.answer === answer) {
+						dup.track(name).answer = answer;
+						return distinct;
+					}
+					distinct = String.hash(answer + '|' + i) || 1;
+				}
+				return hash;
+			}
 			// Handle one message: assign or keep its id, drop duplicates (also by ack+hash), record the
 			// peer it came from (msg._.via) and the peers it was already sent to ('><'). DAM control
 			// messages (msg.dam) go to mesh.hear[dam] handlers; everything else goes to root 'in'.
@@ -4132,7 +4149,7 @@
 								console.STAT(startedAt, Date.now() - startedAt, 'say json+hash');
 							}
 							msg._.$put = fullText;
-							msg['##'] = hashSoFar;
+							msg['##'] = hashSoFar || 1; // 0 would count as not hashed, and never be sent
 							mesh.say(msg, peer);
 							delete msg._.$put;
 						},
@@ -4360,6 +4377,7 @@
 								asked.first = answer;
 							}
 						}
+						msg['##'] = distinctHash(ack, hash, answer);
 					}
 					if (!msg.dam && !msg['@']) {
 						let count = 0;

@@ -14,13 +14,13 @@ Code cleanup, and many functions that did not work now do. The API and the forma
  - Fixed: slow or missing answers between relays: AXE could close both of two duplicate connections, and a relay kept answers to itself when it already had the data.
  - Fixed: `lib/rindexed.js` recovers from a failed open. `rad.js` (experimental) no longer loses words; words with `|`, `:` or a backtick are now written differently.
  - Fixed, these did not work: `lib/file.js`, `lib/memdisk.js`, `lib/aws.js`, `lib/les.js`, `lib/cya.js`, `lib/promise.js` and others.
- - Fixed: large nodes could arrive incomplete. Two different parts of an answer with the same 32-bit hash were taken for one (about 1 of 70 reads of 100,000 fields). Update relays too: every peer on the way needs the fix.
+ - Fixed: large nodes could arrive incomplete. Two different parts of an answer with the same 32-bit hash were taken for one (about 1 of 70 reads of 100,000 fields). This also helps older peers that read from an updated one.
  - Fixed: "No ACK yet" for writes that were saved: of a peer whose clock is ahead, after a newer write of the same field, or when the answer to a read came first.
  - Fixed: `on()` and `map().on()` run once for each change, not for every message about the data. A node that arrives in parts is joined for up to 50 ms.
  - Fixed: a chain works again after `off()`. `put()` below `map()` writes to every item. A write right before `user.leave()` is kept. Reverse reads (`'-'`) go over several files.
  - Security: an old (before 2019) `auth` record is never replaced by an unverified one, also with `SEA.opt.legacy`. Extra fields in signed values are refused. A relay only tells other relays what its peers are subscribed to. Wrong admin passwords are limited to 10 in 15 minutes for each client.
- - New: Azure Blob Storage (`lib/azure.js`, `opt.azure`). `opt.mob` / `MOB`: a full relay sends peers to other relays. `opt.dialback` / `DIALBACK`: how a relay checks relays on private addresses.
- - New: `import 'gun/sea'` works in strict ES modules, and `gun` can be bundled with esbuild, webpack and Rollup, for browsers and servers.
+ - New: Azure Blob Storage (`lib/azure.js`, `opt.azure`). `opt.mob` / `MOB`: a full relay sends peers to other relays. `opt.dialback` / `DIALBACK`: how a relay checks relays on private addresses. Relays that reach each other through a proxy there need `true`.
+ - New: `import 'gun/sea'` works in strict ES modules, and `gun` can be bundled with esbuild, webpack and Rollup, for browsers and servers. In an ES module bundle for a server, use `import`, not `require`.
  - Changed: `package.json` has an `exports` map. Scripts are found as before; for JSON files add `.json`.
  - Changed: the `tag` mail command of a relay is off until `EMAIL_TAG` lists who may get mail, and its `https` command needs the setup code from the relay's log.
  - Changed: AXE no longer falls back to `gunjs.herokuapp.com`, which is gone.

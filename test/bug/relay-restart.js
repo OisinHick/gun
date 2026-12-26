@@ -164,14 +164,14 @@ describe('Relay that restarts', function () {
 		});
 		await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
 		// As through a proxy on the same machine: the relay sees a local address.
-		const attack = async (dialback) => {
+		const attack = async (dialback, path = '/admin', guess) => {
 			const target = await relay(0, [], dialback);
 			const socket = new (require('ws'))(target.url.replace('http', 'ws'));
 			await new Promise((resolve) => socket.on('open', resolve));
 			socket.send(JSON.stringify({ '#': 'p', dam: '?', pid: 'someone' }));
 			await wait(100);
 			const port = service.address().port;
-			socket.send(JSON.stringify({ '#': 'q', dam: 'relay', key: 'k', port, path: '/admin' }));
+			socket.send(JSON.stringify({ '#': 'q', dam: 'relay', key: 'k', port, path, from: guess }));
 			await wait(1500);
 			socket.close();
 			await target.stop();
@@ -180,6 +180,9 @@ describe('Relay that restarts', function () {
 		try {
 			expect(await attack(null)).to.be(0);
 			expect(await attack('default')).to.be(0);
+			// A client behind a proxy does not know the port that the proxy connects from.
+			expect(await attack('default', '/gun')).to.be(0);
+			expect(await attack('default', '/gun', 12345)).to.be(0);
 			expect(await attack(true)).to.be.above(0); // the operator allowed it
 		} finally {
 			service.close();
@@ -202,7 +205,10 @@ describe('Relay that restarts', function () {
 			await new Promise((resolve) => socket.on('open', resolve));
 			socket.send(JSON.stringify({ '#': String.random(9), dam: '?', pid: 'someone' }));
 			await wait(100);
-			socket.send(JSON.stringify({ '#': String.random(9), dam: 'relay', key: 'k', port: secret.port, path }));
+			const from = socket._socket.localPort;
+			socket.send(
+				JSON.stringify({ '#': String.random(9), dam: 'relay', key: 'k', port: secret.port, path, from })
+			);
 			await wait(1500);
 			socket.close();
 			return heard.splice(0);
@@ -227,7 +233,10 @@ describe('Relay that restarts', function () {
 			await new Promise((resolve) => socket.on('open', resolve));
 			socket.send(JSON.stringify({ '#': 'p' + i, dam: '?', pid: 'p' + i }));
 			await wait(30);
-			socket.send(JSON.stringify({ '#': 'r' + i, dam: 'relay', key: 'k', port: service.address().port }));
+			const from = socket._socket.localPort;
+			socket.send(
+				JSON.stringify({ '#': 'r' + i, dam: 'relay', key: 'k', port: service.address().port, from })
+			);
 		}
 		await wait(1500);
 		service.close();

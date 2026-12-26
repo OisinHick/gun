@@ -453,14 +453,16 @@ Gun.ask = require('./ask');
 		target = (root.next || EMPTY)[soul];
 		if (target) {
 			// `tick` tells the on() listeners whether the node changed since they were called (see get).
-			// Data that we have already, such as the answer to a read, does not count.
-			if (!sameValue || previousState !== state) {
+			// Data that we have already, such as the answer to a read, does not count, and neither does a link
+			// that is written again: an answer that comes after it would call them for nothing.
+			const sameLink = typeof link === 'string' && sameValue;
+			if (!sameLink && (!sameValue || previousState !== state)) {
 				target.tick = graphGeneration;
 			}
 			// A put below a node writes the link to that node again, with a new state. It leads to the same
 			// node as before, so the listeners of this node have nothing new to see: they would be called
 			// once for every such put. (An answer to a read, `miss`, is always passed on.)
-			if (typeof link === 'string' && sameValue && !(ctx.miss && objectHas(ctx, 'miss'))) {
+			if (sameLink && !(ctx.miss && objectHas(ctx, 'miss'))) {
 				if (target.put) {
 					setState(target.put, key, state, value, soul);
 				}

@@ -69,6 +69,27 @@ describe('Listeners', function () {
 			expect(old).to.be(2);
 			expect(young).to.be(2);
 		});
+		it('does not run for an answer that comes after a write below the node', async () => {
+			const gun = Gun(inMemory());
+			const node = gun.get('a').get('b');
+			node.put({ x: 1 });
+			node.get('c').put({ y: 1 });
+			await wait(100);
+			let calls = 0;
+			node.on(() => calls++);
+			await wait(100);
+			expect(calls).to.be(1);
+			// This writes the link to c again. Then the answer to a read comes with the node as it was.
+			node.get('c').put({ y: 2 });
+			await wait(100);
+			const root = gun._;
+			root.$.get('a/b')._.on('in', { put: root.graph['a/b'], get: 'a/b', $: root.$.get('a/b') });
+			await wait(100);
+			expect(calls).to.be(1);
+			node.put({ x: 2 });
+			await wait(100);
+			expect(calls).to.be(2);
+		});
 		it('waits for the other parts of a node that a peer sends in several', async () => {
 			const url = await relay();
 			const large = {};

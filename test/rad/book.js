@@ -344,15 +344,56 @@ var Gun;
 						'+Infinity'
 					]);
 				});
-				// Skipped: encode() writes objects, but decode() returns their text instead of rebuilding them.
-				it.skip('encode decode object', () => {
+				it('encode decode object', () => {
 					expect(B.decode(B.encode({ foo: 'bar', a: 1 }))).to.be.eql({ foo: 'bar', a: 1 });
+				});
+				const nested = {
+					list: [1, 'a|b', null, [true, { deep: 'x|y|z' }], {}],
+					'k|ey': { text: 'v:al`ue%', empty: '', none: null, minus: -1.5 },
+					'': []
+				};
+				it('encode decode nested objects and lists', () => {
+					expect(B.decode(B.encode(nested))).to.be.eql(nested);
+					expect(B.decode(B.encode([]))).to.be.eql([]);
+					expect(B.decode(B.encode({}))).to.be.eql({});
+					expect(B.decode(B.encode({ skipped: undefined, kept: 1 }))).to.be.eql({ kept: 1 });
+					// Text that looks like an object stays text.
+					expect(B.decode(B.encode('{"a'))).to.be('{"a');
+					expect(B.decode(B.escape('%{|'))).to.be('%{|');
+					const big = BigInt('-123456789012345678901234567890');
+					expect(B.decode(B.encode(big))).to.be(big);
+				});
+				it('objects are fields like any other', () => {
+					const page = '|+1|' + B.encode(nested) + '|"z|' + B.encode([nested, 'a|b']) + '| |';
+					expect(B.slot(page).map(B.decode)).to.be.eql([1, nested, 'z', [nested, 'a|b'], null]);
+					// Inside a page an object has none of the characters that pages and entries are split on.
+					expect(/[|:`]/.test(B.escape(nested))).to.be(false);
+					expect(B.decode(B.escape(nested))).to.be.eql(nested);
+				});
+				it('objects survive a book that is written as text', () => {
+					const book = Book();
+					book('object', nested);
+					book('after', 1);
+					const copy = Book('' + book.list[0]);
+					expect(copy('object')).to.be.eql(nested);
+					expect(copy('after')).to.be(1);
+				});
+				it('text that is not a list of fields gives no fields', () => {
+					// These once made heal() run forever.
+					expect(B.slot('')).to.be.eql([]);
+					expect(B.slot('ab')).to.be.eql([]);
+					expect(B.slot('a')).to.be.eql([]);
+					expect(B.slot('|')).to.be.eql([]);
+					expect(B.slot('||')).to.be.eql([]);
+					expect(B.slot('|a|b')).to.be.eql([]);
+					expect(B.slot('|a|b|')).to.be.eql(['a', 'b']);
+					// A count that goes past the end: the fields before it are kept.
+					expect(B.slot('|a||9"b|c|')).to.be.eql(['a']);
+					expect(B.slot('|a||b|')).to.be.eql(['a']);
 				});
 			});
 
 			describe('BASIC API', () => {
-				// TODO: slot("") and slot("ab") loop forever in the heal step; it must first detect that the page is not corrupted.
-
 				it('write', (done) => {
 					rad('hello', 'world', (err) => {
 						expect(err).to.not.be.ok();
@@ -413,12 +454,49 @@ var Gun;
 				});
 			});
 
+			describe('can disk write & read objects', () => {
+				const value = {
+					list: [1, 'a|b', null, { deep: 'x:y`z' }],
+					text: 'he||o',
+					big: BigInt(2) ** BigInt(80)
+				};
+				it('save and read with a new instance', (done) => {
+					const options = { file: 'badata' };
+					RAD(options)('type-object', value, (err) => {
+						expect(err).to.not.be.ok();
+						// A new instance has nothing in memory, so this comes from the file.
+						RAD(options)('type-object', (page) => {
+							expect(page.get('type-object')).to.be.eql(value);
+							done();
+						});
+					});
+				});
+			});
+
 			describe('error on invalid primitives', () => {
-				// Skipped: the experimental RAD does not check values, so NaN is stored without an error.
-				it.skip('test invalid', (done) => {
+				it('test invalid', (done) => {
 					rad('type-NaN', NaN, (err) => {
 						expect(err).to.be.ok();
-						done();
+						rad('type-NaN', (page) => {
+							expect(page.get('type-NaN')).to.be(undefined);
+							done();
+						});
+					});
+				});
+				it('invalid values inside objects', (done) => {
+					const circle = {};
+					circle.self = circle;
+					rad('type-circle', circle, (err) => {
+						expect(err).to.be.ok();
+						rad('type-nested-NaN', { list: [1, NaN] }, (err) => {
+							expect(err).to.be.ok();
+							// The same object twice is not a circle.
+							const twice = { a: 1 };
+							rad('type-twice', [twice, twice], (err) => {
+								expect(err).to.not.be.ok();
+								done();
+							});
+						});
 					});
 				});
 			});

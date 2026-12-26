@@ -51,6 +51,19 @@ String.match = function (text, pattern) {
 	}
 	return false;
 };
+// Is `pattern` a LEX object without a condition on the text? Then it only holds options, such as
+// '-' (reverse order) and '%' (byte limit), and a query with it asks for every key. String.match
+// itself matches nothing with such a pattern, which is what SEA needs for certificates.
+String.match.open = function (pattern) {
+	return (
+		!!pattern &&
+		typeof pattern === 'object' &&
+		!hasOwn.call(pattern, '=') &&
+		!hasOwn.call(pattern, '*') &&
+		!hasOwn.call(pattern, '>') &&
+		!hasOwn.call(pattern, '<')
+	);
+};
 // 32-bit string hash (same algorithm as Java's hashCode). Pass a previous result as `hash` to
 // continue hashing a long text in chunks.
 String.hash = function (text, hash) {

@@ -18,7 +18,8 @@ Gun.chain.get.next = function (gun, lex) {
 	target.lex = lex;
 	gun.on('in', function (msg) {
 		const key = fieldOf(msg, gun._);
-		if (key !== undefined && String.match(key, lex['.'] || lex['#'] || lex)) {
+		const pattern = lex['.'] || lex['#'] || lex;
+		if (key !== undefined && (String.match.open(pattern) || String.match(key, pattern))) {
 			target.on('in', msg);
 		}
 		this.to.next(msg);
@@ -109,7 +110,8 @@ function linkMatchingChild(msg) {
 		return;
 	}
 	const filter = mapContext.lex;
-	if (filter && !String.match(fieldOf(msg, mapContext.back), filter['.'] || filter['#'] || filter)) {
+	const pattern = filter && (filter['.'] || filter['#'] || filter);
+	if (filter && !String.match.open(pattern) && !String.match(fieldOf(msg, mapContext.back), pattern)) {
 		return;
 	}
 	Gun.on.link(msg, mapContext);

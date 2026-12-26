@@ -886,34 +886,170 @@ var Gun;
 					});
 			});
 
-			it.skip('read contacts in descending order', (done) => {
-				// Unfinished: GUN's `-` (reverse) option does not return map() results yet.
+			// The names that a new instance gets from disk for a query, and the order in which the store
+			// answered with them.
+			function readNames(lex, callback) {
 				let timer;
-				const all = {};
-				names.forEach((name) => {
-					all[name] = true;
+				const freshGun = Gun({ chunk: chunkSize });
+				const order = [];
+				const seen = {};
+				freshGun._.on('in', function (msg) {
+					Object.keys((msg.put || '').names || '').forEach((key) => {
+						if (key !== '_' && order.indexOf(key) < 0) {
+							order.push(key);
+						}
+					});
+					this.to.next(msg);
 				});
-				gun
+				freshGun
 					.get('names')
-					.get({ '.': { '-': 1 }, '%': 1000 * 100, '-': 1 })
+					.get(lex)
 					.once()
 					.map()
 					.once((data, key) => {
 						expect(data.name).to.be.ok();
 						expect(data.age).to.be.ok();
-						delete all[key];
+						seen[key] = true;
 						clearTimeout(timer);
 						timer = setTimeout(() => {
-							expect(Object.empty(all)).to.be.ok();
-							done();
-						}, 100);
+							callback(Object.keys(seen).sort(), order);
+						}, 300);
 					});
+			}
+			const lowerNames = names.map((name) => name.toLowerCase()).sort();
+			const descending = (list) => list.slice().sort().reverse();
+
+			// The test had the names with capitals in `all`, while the keys are in lower case, so it
+			// could not pass. It also used the instance that still had every name in memory.
+			it('read contacts in descending order', (done) => {
+				readNames({ '.': { '-': 1 }, '%': 1000 * 100, '-': 1 }, (seen, order) => {
+					expect(seen).to.eql(lowerNames);
+					expect(order).to.eql(descending(lowerNames));
+					done();
+				});
+			});
+
+			it('read a range of contacts in descending order', (done) => {
+				const expected = lowerNames.filter((name) => name >= 'b' && name <= 'm');
+				readNames({ '.': { '>': 'b', '<': 'm', '-': 1 }, '%': 1000 * 100 }, (seen, order) => {
+					expect(seen).to.eql(expected);
+					expect(order).to.eql(descending(expected));
+					done();
+				});
+			});
+
+			it('read a range of contacts that is in several files', (done) => {
+				const expected = lowerNames.filter((name) => name >= 'b' && name <= 'm');
+				readNames({ '.': { '>': 'b', '<': 'm' }, '%': 1000 * 100 }, (seen, order) => {
+					expect(seen).to.eql(expected);
+					expect(order).to.eql(expected);
+					done();
+				});
 			});
 		});
 
 		// P0 split & concurrent-write durability tests:
 		// - Split data-loss issue & mechanism documented by @SEBK4C
 		// - Cache invalidation / concurrent write ordering insights informed by @mblaney
+		// A range below a prefix (as GUN asks for the fields of a node) that is spread over many files.
+		describe('Radisk ranges across files', function () {
+			this.timeout(1000 * 9);
+			const files = {};
+			const store = {
+				get: (file, callback) => setTimeout(() => callback(null, files[file]), 1),
+				put: (file, content, callback) => setTimeout(() => callback(null, (files[file] = content) && 1), 1),
+				list: (onFile) => {
+					Object.keys(files).forEach((file) => onFile(file));
+					onFile();
+				}
+			};
+			const prefix = 'node' + String.fromCharCode(27);
+			const keys = [];
+			for (let i = 0; i < 120; i++) {
+				keys.push('k' + ('000' + i).slice(-3));
+			}
+			let radRange;
+
+			// Every key that a read answers with, in the order of the answers.
+			function read(options, callback) {
+				const found = [];
+				radRange(
+					prefix,
+					(err, data, info) => {
+						expect(err).to.not.be.ok();
+						if (data) {
+							Radix.map(
+								data,
+								(value, key) => {
+									found.push(key);
+								},
+								options
+							);
+						}
+						// A read that reaches its byte limit stops without a last answer.
+						if (!info || !info.more || info.parsed >= info.limit) {
+							callback(found);
+						}
+					},
+					options
+				);
+			}
+
+			before((done) => {
+				const writer = Radisk({ file: 'rad_ranges', chunk: 300, until: 1, store });
+				let pending = keys.length + 2;
+				const wrote = (err) => {
+					expect(err).to.not.be.ok();
+					if (--pending) {
+						return;
+					}
+					delete Radisk.has['rad_ranges'];
+					radRange = Radisk({ file: 'rad_ranges', chunk: 300, until: 1, store });
+					done();
+				};
+				// Other nodes before and after, which must stay out of the answers.
+				writer('mode' + String.fromCharCode(27) + 'x', 'before', wrote);
+				writer('nodes' + String.fromCharCode(27) + 'x', 'after', wrote);
+				keys.forEach((key) => writer(prefix + key, 'value of ' + key, wrote));
+			});
+
+			it('uses many files', () => {
+				expect(Object.keys(files).length).to.be.above(10);
+			});
+			it('reads all in ascending order', (done) => {
+				read({ limit: 1e6 }, (found) => {
+					expect(found).to.eql(keys);
+					done();
+				});
+			});
+			it('reads all in descending order', (done) => {
+				read({ limit: 1e6, reverse: true }, (found) => {
+					expect(found).to.eql(keys.slice().reverse());
+					done();
+				});
+			});
+			it('reads a range in ascending order', (done) => {
+				read({ limit: 1e6, start: 'k030', end: 'k090' }, (found) => {
+					expect(found).to.eql(keys.slice(30, 91));
+					done();
+				});
+			});
+			it('reads a range in descending order', (done) => {
+				read({ limit: 1e6, start: 'k030', end: 'k090', reverse: true }, (found) => {
+					expect(found).to.eql(keys.slice(30, 91).reverse());
+					done();
+				});
+			});
+			it('stops a descending read at the byte limit', (done) => {
+				read({ limit: 600, reverse: true }, (found) => {
+					expect(found.length).to.be.above(0);
+					expect(found.length).to.be.below(keys.length);
+					expect(found).to.eql(keys.slice(-found.length).reverse());
+					done();
+				});
+			});
+		});
+
 		describe('Radisk split & durability (P0)', function () {
 			this.timeout(1000 * 15);
 			let seq = 0;

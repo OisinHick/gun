@@ -31,7 +31,7 @@ function answerWithoutStorage(root) {
 		let found;
 		if (node && Object.plain(field)) {
 			Object.keys(node).forEach((key) => {
-				if (key !== '_' && String.match(key, field)) {
+				if (key !== '_' && (String.match.open(field) || String.match(key, field))) {
 					found = Gun.state.ify(found, key, Gun.state.is(node, key), node[key], soul);
 				}
 			});

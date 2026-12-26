@@ -100,6 +100,19 @@
 			}
 			return false;
 		};
+		// Is `pattern` a LEX object without a condition on the text? Then it only holds options, such as
+		// '-' (reverse order) and '%' (byte limit), and a query with it asks for every key. String.match
+		// itself matches nothing with such a pattern, which is what SEA needs for certificates.
+		String.match.open = function (pattern) {
+			return (
+				!!pattern &&
+				typeof pattern === 'object' &&
+				!hasOwn.call(pattern, '=') &&
+				!hasOwn.call(pattern, '*') &&
+				!hasOwn.call(pattern, '>') &&
+				!hasOwn.call(pattern, '<')
+			);
+		};
 		// 32-bit string hash (same algorithm as Java's hashCode). Pass a previous result as `hash` to
 		// continue hashing a long text in chunks.
 		String.hash = function (text, hash) {
@@ -589,36 +602,56 @@
 			}
 		}
 
-		// Split encoded text like "|a|b|" into fields. The first character is the separator.
-		// TODO: Check that the first and last characters match, and pass the separator in.
+		// Split encoded text like "|a|b|" into fields. The first character is the separator, and the
+		// last one has to be the same. Any other text is not a list of fields, and gives no fields.
 		function slot(text) {
-			return heal((text = text || '').substring(1, text.length - 1).split(text[0]), text[0]);
+			text = text || '';
+			const end = text.length - 1;
+			if (end < 1 || text[0] !== text[end]) {
+				return [];
+			}
+			return heal(text.substring(1, end).split(text[0]), text[0]);
 		}
 		Book.slot = slot;
 		// Rejoin fields that contained the separator. encode() marks them with a separator count, which
 		// shows up here as an empty field followed by that count.
 		function heal(parts, separator) {
 			// Fast path: nothing escaped (about 700M ops/sec on 4KB of random numbers).
-			const emptyIndex = parts.indexOf('');
+			let emptyIndex = parts.indexOf('');
 			if (emptyIndex < 0) {
 				return parts;
 			}
 			// Empty text.
-			if (parts[0] == '' && parts.length == 1) {
+			if (parts.length == 1) {
 				return [];
 			}
-			const count = parseInt(parts[emptyIndex + 1], 10);
-			// Not escaped by encode(), so the text is damaged.
-			if (!(count > 0)) {
-				return [];
+			const healed = parts.slice(0, emptyIndex);
+			let position = emptyIndex;
+			while (emptyIndex >= 0) {
+				for (; position < emptyIndex; position++) {
+					healed.push(parts[position]);
+				}
+				const count = parseInt(parts[emptyIndex + 1], 10);
+				const end = emptyIndex + 2 + count;
+				// Not escaped by encode(), or cut off: the text is damaged from here on.
+				if (!(count > 0) || end > parts.length) {
+					return healed;
+				}
+				healed.push(parts.slice(emptyIndex, end).join(separator || '|')); // rejoin the escaped value
+				position = end;
+				emptyIndex = parts.indexOf('', end);
 			}
-			const end = emptyIndex + 2 + count;
-			parts[emptyIndex] = parts.slice(emptyIndex, end).join(separator || '|'); // rejoin the escaped value
-			return parts.slice(0, emptyIndex + 1).concat(heal(parts.slice(end), separator)); // then repair whatever follows
+			for (; position < parts.length; position++) {
+				healed.push(parts[position]);
+			}
+			return healed;
 		}
 
 		// Approximate size in characters; numbers and booleans count as at least 1.
 		function size(value) {
+			if (value && typeof value === 'object') {
+				return Book.encode(value).length;
+			}
 			return (value || '').length || 1;
 		}
 		function entrySubstring() {
@@ -673,58 +706,78 @@
 			return entries;
 		}
 
-		// Encode a value as text: strings start with '"', numbers with their sign, booleans are + and -, null is a space.
-		Book.encode = function (value, separator, spacer) {
-			let text;
-			let keys;
-			let separatorCount;
-			let index;
+		// Text that has `separator` in it gets the separator and the number of them in front, so that
+		// heal() can put the fields back together that slot() cuts it into.
+		function counted(text, separator) {
+			let count = 0;
+			let index = text.indexOf(separator);
+			while (index != -1) {
+				count++;
+				index = text.indexOf(separator, index + 1);
+			}
+			return (count ? separator + count : '') + text;
+		}
+		// Encode a value as text: strings start with '"', numbers with their sign (a BigInt also ends with
+		// 'n'), booleans are + and -, null is a space.
+		// An object is '{' and a list is '[', followed by their encoded fields with the separator between
+		// them: for an object the keys, sorted, each followed by its value. Fields that are undefined, a
+		// function or a symbol are left out of an object, and are null in a list, as in JSON.
+		// Do not use ", +, -, {, [, %, a space or a digit as the separator.
+		Book.encode = function (value, separator) {
+			let fields;
 			separator = separator || '|';
-			spacer = spacer || String.fromCharCode(32);
 			switch (typeof value) {
 				case 'string':
-					index = value.indexOf(separator);
-					separatorCount = 0;
-					while (index != -1) {
-						separatorCount++;
-						index = value.indexOf(separator, index + 1);
-					}
-					return (separatorCount ? separator + separatorCount : '') + '"' + value;
+					return counted('"' + value, separator);
 				case 'number':
 					return value < 0 ? '' + value : '+' + value;
+				case 'bigint':
+					return (value < 0 ? '' : '+') + value + 'n';
 				case 'boolean':
 					return value ? '+' : '-';
 				case 'object':
 					if (!value) {
 						return ' ';
-					} // TODO: BUG! Nested objects do not split into fields correctly.
-					keys = Object.keys(value).sort();
-					text = separator;
-					for (const key of keys) {
-						text +=
-							spacer +
-							Book.encode(key, separator, spacer) +
-							spacer +
-							Book.encode(value[key], separator, spacer) +
-							spacer +
-							separator;
 					}
-					return text;
+					fields = [];
+					if (Array.isArray(value)) {
+						for (let i = 0; i < value.length; i++) {
+							fields.push(Book.encode(value[i], separator) || ' ');
+						}
+						return counted('[' + fields.join(separator), separator);
+					}
+					for (const key of Object.keys(value).sort()) {
+						const field = Book.encode(value[key], separator);
+						if (field !== undefined) {
+							fields.push(Book.encode(key, separator), field);
+						}
+					}
+					return counted('{' + fields.join(separator), separator);
 			}
 		};
 		// Like encode(), for a field inside an entry or a page list: a text with a separator in it is written
 		// as '%"' followed by the text with those characters as %XX, so that slot() cannot split it.
+		// An object or a list with such a character in it is written as '%{' followed by its encoded text,
+		// changed in the same way.
 		Book.escape = function (value) {
-			if (typeof value !== 'string' || !/[|:`]/.test(value)) {
+			let mark = '%"';
+			if (value && typeof value === 'object') {
+				value = Book.encode(value);
+				mark = '%{';
+			} else if (typeof value !== 'string') {
 				return Book.encode(value);
 			}
+			if (!/[|:`]/.test(value)) {
+				return mark === '%{' ? value : Book.encode(value);
+			}
 			return (
-				'%"' +
+				mark +
 				value.replace(/[%|:`]/g, (character) => '%' + character.charCodeAt(0).toString(16).toUpperCase())
 			);
 		};
 		// The reverse of encode() and escape().
 		Book.decode = function (text) {
+			let value;
 			if (typeof text !== 'string') {
 				return;
 			}
@@ -739,16 +792,51 @@
 			switch (text[0]) {
 				case '-':
 				case '+':
+					if (text[text.length - 1] === 'n' && /^[-+]\d+n$/.test(text)) {
+						return BigInt(text.slice(0, -1));
+					}
 					return parseFloat(text);
 				case '"':
 					return text.slice(1);
 				case '%':
-					return text.slice(2).replace(/%(25|7C|3A|60)/g, (escaped, code) => {
+					value = text.slice(2).replace(/%(25|7C|3A|60)/g, (escaped, code) => {
 						return String.fromCharCode(parseInt(code, 16));
 					});
+					return text[1] === '{' ? Book.decode(value) : value;
+				case '{':
+				case '[':
+					return decodeFields(text, text.length > 1 ? text.slice(1).split('|') : [], '|');
+			}
+			// The text begins with its separator and the number of them.
+			const separator = text[0];
+			let start = 1;
+			while (text[start] >= '0' && text[start] <= '9') {
+				start++;
+			}
+			if (text[start] === '{' || text[start] === '[') {
+				return decodeFields(text[start], text.slice(start + 1).split(separator), separator);
 			}
 			return text.slice(text.indexOf('"') + 1);
 		};
+		// Build the object ('{') or the list ('[') from its encoded fields.
+		function decodeFields(kind, parts, separator) {
+			const fields = heal(parts, separator);
+			if (kind[0] === '[') {
+				return fields.map(Book.decode);
+			}
+			const object = {};
+			for (let i = 0; i + 1 < fields.length; i += 2) {
+				const key = Book.decode(fields[i]);
+				// Assigning to '__proto__' would change the prototype instead of adding a field.
+				Object.defineProperty(object, key, {
+					value: Book.decode(fields[i + 1]),
+					enumerable: true,
+					writable: true,
+					configurable: true
+				});
+			}
+			return object;
+		}
 
 		// Same algorithm as String.hash.
 		Book.hash = function (text, hash) {
@@ -3519,7 +3607,8 @@
 			target.lex = lex;
 			gun.on('in', function (msg) {
 				const key = fieldOf(msg, gun._);
-				if (key !== undefined && String.match(key, lex['.'] || lex['#'] || lex)) {
+				const pattern = lex['.'] || lex['#'] || lex;
+				if (key !== undefined && (String.match.open(pattern) || String.match(key, pattern))) {
 					target.on('in', msg);
 				}
 				this.to.next(msg);
@@ -3610,7 +3699,8 @@
 				return;
 			}
 			const filter = mapContext.lex;
-			if (filter && !String.match(fieldOf(msg, mapContext.back), filter['.'] || filter['#'] || filter)) {
+			const pattern = filter && (filter['.'] || filter['#'] || filter);
+			if (filter && !String.match.open(pattern) && !String.match(fieldOf(msg, mapContext.back), pattern)) {
 				return;
 			}
 			Gun.on.link(msg, mapContext);
@@ -4641,7 +4731,7 @@
 				let found;
 				if (node && Object.plain(field)) {
 					Object.keys(node).forEach((key) => {
-						if (key !== '_' && String.match(key, field)) {
+						if (key !== '_' && (String.match.open(field) || String.match(key, field))) {
 							found = Gun.state.ify(found, key, Gun.state.is(node, key), node[key], soul);
 						}
 					});

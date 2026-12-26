@@ -3,7 +3,8 @@
 // Not loaded by gun; very alpha and not API compatible with lib/radisk.js. RAD is also available as
 // setTimeout.RAD and module.exports.
 //   const store = RAD({file: 'radata', log});
-//   store(word, value, (err, ok) => ...)    write
+//   store(word, value, (err, ok) => ...)    write; text, numbers, BigInt, booleans, null, and
+//                                           objects and lists of those. NaN gives an error.
 //   store(word, (page, err) => ...)         load the page that holds the word
 //   await store(word)                       the same, as a promise
 // Pages are saved in one file each. The file ' ' holds the list of all pages.
@@ -46,6 +47,15 @@
 					read(word, value, page);
 					return store;
 				}
+				const invalid = unstorable(value);
+				if (invalid) {
+					if (reply) {
+						reply(invalid);
+					} else {
+						log('ERR! ' + invalid);
+					}
+					return store;
+				}
 				// Write to memory now; the file follows once its page is loaded and any earlier write is
 				// done.
 				book(word, value);
@@ -62,6 +72,39 @@
 			store.read = store.results = function (callback) {
 				return store.then((page) => page.read(callback));
 			};
+
+			// Why a value cannot be stored, or undefined when it can. Text, numbers, BigInt, booleans and
+			// null can, and objects and lists of them. NaN cannot: it is not equal to itself, so what is
+			// read back could never be compared with what was written. `parents` is only passed when it
+			// calls itself.
+			function unstorable(value, parents) {
+				switch (typeof value) {
+					case 'number':
+						return value === value ? undefined : 'Invalid value: NaN cannot be stored.';
+					case 'symbol':
+						return 'Invalid value: a symbol cannot be stored.';
+					case 'object':
+						break;
+					default:
+						return;
+				}
+				if (!value) {
+					return;
+				}
+				parents = parents || [];
+				if (parents.indexOf(value) >= 0) {
+					return 'Invalid value: an object that contains itself cannot be stored.';
+				}
+				parents.push(value);
+				const keys = Object.keys(value);
+				for (let i = 0; i < keys.length; i++) {
+					const invalid = unstorable(value[keys[i]], parents);
+					if (invalid) {
+						return invalid;
+					}
+				}
+				parents.pop();
+			}
 
 			// Loads the page from disk, then calls reply(page, null, book) or reply(undefined, err).
 			async function read(word, reply, page) {

@@ -965,3 +965,45 @@ Safari or very large stores, and are dropped as well.
 | Phase 7 | Chromium: `test/mocha.html` / `test/rad/mocha.html` | 237-0-0 / 42-0-0 |
 | Phase 7 | the eight tests in `test/panic/axe` | all pass, 92 checks |
 | Phase 7 | 26 other PANIC tests | all pass |
+
+## Phase 8 — level with upstream, and every file checked (2026-12-26)
+
+### Upstream
+
+- `master` of the fork is level with amark/gun `e66754c` (22 December 2026). It was 23 commits behind. It keeps the first draft
+  of the Azure adapter. That `master` is merged into this branch, where `lib/azure.js` replaces the draft and accepts its options.
+- The files that the 23 commits touch are all here, changed or as they are, apart from `lib/bye.js` and `lib/crashed.js`,
+  which upstream removed as well, and `lib/uws.js`, `lib/wsp.js` and `lib/wsproto.js` (Phase 1). Upstream's tests give
+  the same results on this code as on its own, except for the two deliberate differences in Phase 7: `legacy` and
+  `axe-offline-retry`. `686` and the 20 tests of `book.js` that fail do so on both.
+
+### Found and fixed
+
+- **`app.use(Gun.serve)`** did nothing: Express takes a function with four parameters for an error handler. So
+  `examples/express.js`, the Angular example and the React tutorial of the wiki did not serve `gun.js`. Upstream has this too.
+  Test: `test/bug/serve.js`.
+- **Types in ES modules.** With `moduleResolution: node16`, `import GUN from 'gun'` had the type of the whole module.
+  `index.d.mts` and `sea.d.mts` describe the ES module entry points.
+- **`engines`** said Node.js 7.6. `ws` 8 needs 10. All suites pass on 14 and 22, and the main, SEA and
+  migration suites on 10; reading, writing, syncing and SEA were tried
+  on all even versions from 10 to 24.
+- **CI** ran the main suite on Node.js 14 only. It runs all suites on 14 and 22.
+- **`README.md`** says that this is a fork and how to install it, links to its wiki, lists all tests, and no longer describes
+  the `screen` session that `install.sh` does not use. Nine images that gun.eco does not serve now come from the
+  repository of that site; one that is nowhere any more is a text link.
+- **`test/trace.html`** loaded Underscore from an address that is gone. `npm run debug` pointed to a page that is gone.
+- **Wiki.** The header of every page sent readers to the docs of the original. Links lead to the pages of this wiki.
+
+### How the files were checked
+
+| Files | Number | Check |
+|---|---|---|
+| root, CI, `kit`, `hooks` | 41 | read; scripts parsed; package built, installed and bundled |
+| `lib` | 104 | parsed; each script loaded on its own in Node, except those that change the system, and those for browsers in pages |
+| `src`, `sea` | 47 | generated again from `gun.js` and `sea.js`: no difference |
+| `types` | 70 | `tsc` and `tsd`; resolution as `node10`, `node16` and `bundler` |
+| `examples` | 199 | 33 pages opened in Chromium; webpack, Vue and React examples built; Express and Angular servers run; React Native and Angular sources parsed only |
+| `test/bug`, `test/panic`, other tests | 122 | all suites, 34 PANIC tests, all test pages in Chromium, other scripts run for up to 15 seconds |
+| `test/rad/old` | 202 | stored data of old versions, read by `test/rad/migrate.js` |
+
+Vendored files (jQuery, Smoothie, mocha, `text-encoding`, the native projects of the React Native example) were left as they are.

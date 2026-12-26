@@ -1,12 +1,12 @@
-<p id="readme"><a href="https://gun.eco/"><img width="40%" src="https://cldup.com/TEy9yGh45l.svg"/></a><img width="50%" align="right" vspace="25" src="https://gun.eco/see/demo.gif"/></p>
+<p id="readme"><a href="https://gun.eco/"><img width="40%" src="https://cldup.com/TEy9yGh45l.svg"/></a><img width="50%" align="right" vspace="25" src="https://raw.githubusercontent.com/gundb/gun-site/master/see/demo.gif"/></p>
 
 [![](https://data.jsdelivr.com/v1/package/npm/gun/badge)](https://www.jsdelivr.com/package/npm/gun)
 ![Build](https://github.com/amark/gun/actions/workflows/ci.yml/badge.svg)
 [![Gitter](https://img.shields.io/gitter/room/amark/gun.js.svg)](http://chat.gun.eco)
 
-**GUN** is an [ecosystem](https://gun.eco/docs/Ecosystem) of **tools** that let you build [community run](https://www.nbcnews.com/tech/tech-news/these-technologists-think-internet-broken-so-they-re-building-another-n1030136) and [encrypted applications](https://gun.eco/docs/Cartoon-Cryptography) - like an Open Source Firebase or a Decentralized Dropbox.
+**GUN** is an [ecosystem](https://github.com/OisinHick/gun/wiki/Ecosystem) of **tools** that let you build [community run](https://www.nbcnews.com/tech/tech-news/these-technologists-think-internet-broken-so-they-re-building-another-n1030136) and [encrypted applications](https://github.com/OisinHick/gun/wiki/Cartoon-Cryptography) - like an Open Source Firebase or a Decentralized Dropbox.
 
-The [Internet Archive](https://news.ycombinator.com/item?id=17685682) and [100s of other apps](https://github.com/amark/gun/wiki/awesome-gun) run GUN in-production.
+The [Internet Archive](https://news.ycombinator.com/item?id=17685682) and [100s of other apps](https://github.com/OisinHick/gun/wiki/Awesome-GUN) run GUN in-production.
 
  + Multiplayer by default with realtime p2p state synchronization!
  + Graph data lets you use key/value, tables, documents, videos, & more!
@@ -17,20 +17,30 @@ Decentralized alternatives to [Zoom](https://www.zdnet.com/article/era-hatches-m
 <table>
 <tr>
 <a href="https://youtu.be/s_m16-w6bBI"><img width="31%" src="https://gun.eco/see/3dvr.gif" title="3D VR"/></a>
-<a href="https://github.com/cstefanache/cstefanache.github.io/blob/06697003449e4fc531fd32ee068bab532976f47b/_posts/2016-08-02-gun-db-artificial-knowledge-sharing.md"><img width="31%" src="https://gun.eco/see/aiml.gif" title="AI/ML"/></a>
+<a href="https://github.com/cstefanache/cstefanache.github.io/blob/06697003449e4fc531fd32ee068bab532976f47b/_posts/2016-08-02-gun-db-artificial-knowledge-sharing.md"><img width="31%" src="https://raw.githubusercontent.com/gundb/gun-site/master/see/aiml.gif" title="AI/ML"/></a>
 <img width="31%" src="https://gun.eco/see/gps.gif" title="GPS"/>
 </tr>
 <tr>
 <a href="https://github.com/lmangani/gun-scape#gun-scape"><img width="31%" src="https://gun.eco/see/dataviz.gif" title="Data Viz"/></a>
-<a href="https://github.com/amark/gun/wiki/Auth"><img width="31%" src="https://gun.eco/see/p2p.gif" title="P2P"/></a>
-<a href="https://github.com/Stefdv/gun-ui-lcd#okay-what-about-gundb-"><img width="31%" src="https://gun.eco/see/iot.gif" title="IoT"/></a>
+<a href="https://github.com/OisinHick/gun/wiki/Auth"><img width="31%" src="https://raw.githubusercontent.com/gundb/gun-site/master/see/p2p.gif" title="P2P"/></a>
+<a href="https://github.com/Stefdv/gun-ui-lcd#okay-what-about-gundb-"><img width="31%" src="https://raw.githubusercontent.com/gundb/gun-site/master/see/iot.gif" title="IoT"/></a>
 </tr>
 <tr>
 <a href="http://chat.gun.eco"><img width="31%" src="https://gun.eco/see/vr-world.gif" title="VR World"/></a>
 <a href="https://youtu.be/1ASrmQ-CwX4"><img width="31%" src="https://gun.eco/see/ar.gif" title="AR"/></a>
-<a href="https://meething.space/"><img width="31%" src="https://gun.eco/see/video-conf.gif" title="Video Conference"/></a>
+<a href="https://meething.space/"><img width="31%" src="https://raw.githubusercontent.com/gundb/gun-site/master/see/video-conf.gif" title="Video Conference"/></a>
 </tr>
 </table>
+
+## About this fork
+
+This is a cleaned-up version of [amark/gun](https://github.com/amark/gun), level with its `master` of 22 December 2026. The API and the stored data are the same, and it works together with the original. What is different is in the [changelog](./CHANGELOG.md), and in detail in [changes.md](./changes.md). Its documentation is in [this wiki](https://github.com/OisinHick/gun/wiki).
+
+`npm install gun`, the CDN links, the Docker image and the deploy commands below give you the original. To install this version, with Node.js 10 or newer:
+
+```bash
+npm install "github:OisinHick/gun#cleanup/modernize-2026"
+```
 
 ## Quickstart
 
@@ -104,10 +114,10 @@ First & foremost, GUN is **a community of the nicest and most helpful people** o
 
 <p align="center"><a href="https://www.youtube.com/watch?v=oTQXzhm8w_8"><img width="250" src="https://img.youtube.com/vi/oTQXzhm8w_8/0.jpg"><br/>Watch the 100 second intro!</a></p>
 
-The GUN ecosystem stack is a collection of independent and modular tools covering everything from [CRDT](https://crdt.tech/) [conflict resolution](https://gun.eco/distributed/matters.html), [cryptographic security](https://gun.eco/docs/Cartoon-Cryptography) & [encryption](https://gun.eco/docs/SEA), [radix storage serialization](https://gun.eco/docs/RAD), [mesh networking](https://gun.eco/docs/DAM) & [routing algorithms](https://gun.eco/docs/Routing), to distributed systems [correctness & load testing](https://github.com/gundb/panic-server), CPU scheduled [JSON parser](https://github.com/amark/gun/blob/master/lib/yson.js) to prevent UI lag, and more!
+The GUN ecosystem stack is a collection of independent and modular tools covering everything from [CRDT](https://crdt.tech/) [conflict resolution](https://gun.eco/distributed/matters.html), [cryptographic security](https://github.com/OisinHick/gun/wiki/Cartoon-Cryptography) & [encryption](https://github.com/OisinHick/gun/wiki/SEA), [radix storage serialization](https://github.com/OisinHick/gun/wiki/RAD), [mesh networking](https://github.com/OisinHick/gun/wiki/DAM) & [routing algorithms](https://github.com/OisinHick/gun/wiki/Routing), to distributed systems [correctness & load testing](https://github.com/gundb/panic-server), CPU scheduled [JSON parser](https://github.com/amark/gun/blob/master/lib/yson.js) to prevent UI lag, and more!
 
-<div><img width="48%" src="https://gun.eco/see/stack.png"/>
-<img width="48%" align="right" src="https://gun.eco/see/layers.png"/></div>
+<div><img width="48%" src="https://raw.githubusercontent.com/gundb/gun-site/master/see/stack.png"/>
+<img width="48%" align="right" src="https://raw.githubusercontent.com/gundb/gun-site/master/see/layers.png"/></div>
 
 On that note, let's get some official shout outs covered first:
 
@@ -119,13 +129,13 @@ Thanks to:
 <table>
 <tr>
 <td valign="center"><a href="https://mozilla.org/builders"><img height="100" src="https://user-images.githubusercontent.com/1423657/81992335-85346480-9643-11ea-8754-8275e98e06bc.png"></a></td>
-<td valign="center"><a href="http://unstoppabledomains.com/"><img src="https://gun.eco/img/unstoppable.png"></a></td>
+<td valign="center"><a href="http://unstoppabledomains.com/"><img src="https://raw.githubusercontent.com/gundb/gun-site/master/img/unstoppable.png"></a></td>
 <td valign="center"><a href="https://mask.io/"><img src="https://dimensiondev.github.io/Mask-VI/assets/Logo/MB--Logo--CombH-Circle--Blue.svg" width="250"></a></td>
 </tr>
 <tr>
 <td valign="center">&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<a href="https://www.ajar.org/"><img src="https://www.ajar.org/logo.png" height="120"></a></td>
 <td valign="center"><a href="https://wallie.io/"><img src="https://raw.githubusercontent.com/gundb/gun-site/master/img/wallie.png" width="250"></a></td>
-<td valign="center">&nbsp;&nbsp;<a href="https://ghostdrive.com/"><img src="https://gun.eco/img/ghostdrive.png" height="120"></a></td>
+<td valign="center">&nbsp;&nbsp;<a href="https://ghostdrive.com/">Ghost Drive</a></td>
 </tr>
 </table>
 
@@ -175,41 +185,41 @@ Murage Martin,
 
 The goal was to build a P2P database that could survive living inside **any** browser, and could correctly sync data between **any** device after assuming **any** offline-first activity.
 
-<img src="https://gun.eco/see/compare.png" title="comparison table">
+<img src="https://raw.githubusercontent.com/gundb/gun-site/master/see/compare.png" title="comparison table">
 
-Technically, **GUN is a graph synchronization protocol** with a *lightweight embedded engine*, capable of doing *[20M+ API ops/sec](https://gun.eco/docs/Performance)* in **just ~9KB gzipped size**.
+Technically, **GUN is a graph synchronization protocol** with a *lightweight embedded engine*, capable of doing *[20M+ API ops/sec](https://github.com/OisinHick/gun/wiki/Performance)* in **just ~9KB gzipped size**.
 
 ## Documentation
 
 <table>
   <tr>
-    <td style="border: 0;"><h3><a href="https://gun.eco/docs/API">API reference</a></h3></td>
+    <td style="border: 0;"><h3><a href="https://github.com/OisinHick/gun/wiki/API">API reference</a></h3></td>
     <td style="border: 0;"><h3><a href="https://gun.eco/docs/Todo-Dapp">Tutorials</a></h3></td>
     <td style="border: 0;"><h3><a href="https://github.com/amark/gun/tree/master/examples">Examples</a></h3></td>
   </tr>
   <tr>
     <td style="border: 0;"><h3><a href="https://github.com/brysgo/graphql-gun">GraphQL</a></h3></td>
     <td style="border: 0;"><h3><a href="https://github.com/PenguinMan98/electrontest">Electron</a></h3></td>
-    <td style="border: 0;"><h3><a href="https://gun.eco/docs/React-Native">React & Native</a></h3></td>
+    <td style="border: 0;"><h3><a href="https://github.com/OisinHick/gun/wiki/React-Native">React & Native</a></h3></td>
   </tr>
   <tr>
     <td style="border: 0;"><h3><a href="https://github.com/sjones6/vue-gun">Vue</a></h3></td>
-    <td style="border: 0;"><h3><a href="https://gun.eco/docs/Svelte">Svelte</a></h3></td>
+    <td style="border: 0;"><h3><a href="https://github.com/OisinHick/gun/wiki/Svelte">Svelte</a></h3></td>
     <td style="border: 0;"><h3><a href="https://github.com/Stefdv/gun-ui-lcd#syncing">Webcomponents</a></h3></td>
   </tr>
   <tr>
-    <td style="border: 0;"><h3><a href="https://gun.eco/docs/CAP-Theorem">CAP Theorem Tradeoffs</a></h3></td>
+    <td style="border: 0;"><h3><a href="https://github.com/OisinHick/gun/wiki/CAP-Theorem">CAP Theorem Tradeoffs</a></h3></td>
     <td style="border: 0;"><h3><a href="https://gun.eco/distributed/matters.html">How Data Sync Works</a></h3></td>
-    <td style="border: 0;"><h3><a href="https://gun.eco/docs/Porting-GUN">How GUN is Built</a></h3></td>
+    <td style="border: 0;"><h3><a href="https://github.com/OisinHick/gun/wiki/Porting-GUN">How GUN is Built</a></h3></td>
   </tr>
   <tr>
-    <td style="border: 0;"><h3><a href="https://gun.eco/docs/Auth">Crypto Auth</a></h3></td>
-    <td style="border: 0;"><h3><a href="https://github.com/amark/gun/wiki/Awesome-GUN">Modules</a></h3></td>
-    <td style="border: 0;"><h3><a href="https://gun.eco/docs/Roadmap">Roadmap</a></h3></td>
+    <td style="border: 0;"><h3><a href="https://github.com/OisinHick/gun/wiki/Auth">Crypto Auth</a></h3></td>
+    <td style="border: 0;"><h3><a href="https://github.com/OisinHick/gun/wiki/Awesome-GUN">Modules</a></h3></td>
+    <td style="border: 0;"><h3><a href="https://github.com/OisinHick/gun/wiki/Roadmap">Roadmap</a></h3></td>
   </tr>
 </table>
 
-Huge thanks to all of GUN's **community contributors** - this project would not be possible without you! For a maintained list of community projects, modules, and contributors, please see the [Awesome GUN wiki](https://github.com/amark/gun/wiki/Awesome-GUN) and the [GitHub contributors page](https://github.com/amark/gun/graphs/contributors).
+Huge thanks to all of GUN's **community contributors** - this project would not be possible without you! For a maintained list of community projects, modules, and contributors, please see the [Awesome GUN wiki](https://github.com/OisinHick/gun/wiki/Awesome-GUN) and the [GitHub contributors page](https://github.com/amark/gun/graphs/contributors).
 
 ## Testing
 
@@ -220,6 +230,10 @@ In the gun root folder run `npm install`, then:
 | `npm test` | the core and the storage engine |
 | `npm run testsea` | SEA: encryption, signatures and users |
 | `npx mocha --exit test/rad/migrate.js` | reading and migrating older storage formats |
+| `npx mocha --exit test/rad/rad.js`, and `test/rad/book.js` | RAD, the storage engine, and Book |
+| `npx mocha --exit test/bug/listeners.js`, and the other files in `test/bug` | regressions, one file at a time (`1243.js` needs Heroku) |
+
+The [PANIC](https://github.com/gundb/panic-server) tests in `test/panic` run several relays and browsers. How to run them is in [test/panic/util](./test/panic/util/README.md).
 
 The browser tests are `test/mocha.html` and `test/rad/mocha.html`; to serve them, run `WWW=. npm start` and open `/test/mocha.html`.
 
@@ -233,13 +247,13 @@ Tests write to disk, so a second run fails unless you first remove what they wro
 
  > These are only needed for NodeJS & React Native, they shim the native Browser WebCrypto API.
 
-If you want to use [SEA](https://gun.eco/docs/SEA) for `User` auth and security, you will need to install:
+If you want to use [SEA](https://github.com/OisinHick/gun/wiki/SEA) for `User` auth and security, you will need to install:
 
 `npm install @peculiar/webcrypto --save`
 
-Please see [our React Native docs](https://gun.eco/docs/React-Native) for installation instructions!
+Please see [our React Native docs](https://github.com/OisinHick/gun/wiki/React-Native) for installation instructions!
 
-Then you can require [SEA](https://gun.eco/docs/SEA) without an error:
+Then you can require [SEA](https://github.com/OisinHick/gun/wiki/SEA) without an error:
 
 ```javascript
 GUN = require('gun/gun');
@@ -267,9 +281,9 @@ curl -o- https://raw.githubusercontent.com/amark/gun/master/examples/install.sh 
  > Read [install.sh](https://github.com/amark/gun/blob/master/examples/install.sh) first!
  > If `curl` is not found, *copy&paste* the contents of install.sh into your ssh.
 
-You can now safely `CTRL+A+D` to escape without stopping the peer. To stop everything `killall screen` or `killall node`.
+The relay runs in the background, and sets up systemd or cron to start it again after a crash or a reboot. To stop a relay without that, use `killall node`.
 
-Environment variables may need to be set like `export HTTPS_CERT=~/cert.pem HTTPS_KEY=~/key.pem PORT=443`. You can also look at a sample [nginx](https://gun.eco/docs/nginx) config. For production deployments, you probably will want to use something like `pm2` or better to keep the peer alive after machine reboots.
+Environment variables may need to be set like `export HTTPS_CERT=~/cert.pem HTTPS_KEY=~/key.pem PORT=443`. You can also look at a sample [nginx](https://github.com/OisinHick/gun/wiki/nginx) config.
 
 ### [Dome](https://www.trydome.io/)
 [Deploy GUN in one-click](https://app.trydome.io/signup?package=gun) with [Dome](https://trydome.io) and receive a free trial:
@@ -282,7 +296,7 @@ Environment variables may need to be set like `export HTTPS_CERT=~/cert.pem HTTP
 
 [![Deploy](https://www.herokucdn.com/deploy/button.svg)](https://heroku.com/deploy?template=https://github.com/amark/gun)
 
- > Heroku deletes your data every 15 minutes, one way to fix this is by adding [cheap storage](https://gun.eco/docs/Using-Amazon-S3-for-Storage).
+ > Heroku deletes your data every 15 minutes, one way to fix this is by adding [cheap storage](https://github.com/OisinHick/gun/wiki/Using-Amazon-S3-for-Storage).
 
 Or:
 

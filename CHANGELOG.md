@@ -21,6 +21,9 @@ Code cleanup, and many functions that did not work now do. The API and the forma
  - Security: an old (before 2019) `auth` record is never replaced by an unverified one, also with `SEA.opt.legacy`. Extra fields in signed values are refused. A relay only tells other relays what its peers are subscribed to. Wrong admin passwords are limited to 10 in 15 minutes for each client.
  - New: Azure Blob Storage (`lib/azure.js`, `opt.azure`). `opt.mob` / `MOB`: a full relay sends peers to other relays. `opt.dialback` / `DIALBACK`: how a relay checks relays on private addresses. Relays that reach each other through a proxy there need `true`.
  - New: `import 'gun/sea'` works in strict ES modules, and `gun` can be bundled with esbuild, webpack and Rollup, for browsers and servers. In an ES module bundle for a server, use `import`, not `require`.
+ - Fixed: `app.use(Gun.serve)` serves `gun.js` and the other scripts with Express. Express took it for an error handler and skipped it.
+ - New: types for `import GUN from 'gun'` and `import SEA from 'gun/sea'` in strict ES module projects.
+ - Changed: `package.json` asks for Node.js 10 or newer. It said 7.6, but the `ws` package needs 10.
  - Changed: `package.json` has an `exports` map. Scripts are found as before; for JSON files add `.json`.
  - Changed: the `tag` mail command of a relay is off until `EMAIL_TAG` lists who may get mail, and its `https` command needs the setup code from the relay's log.
  - Changed: AXE no longer falls back to `gunjs.herokuapp.com`, which is gone.

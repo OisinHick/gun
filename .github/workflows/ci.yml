@@ -8,7 +8,7 @@ jobs:
   test:
     strategy:
       matrix:
-        node-version: [14.x]
+        node-version: [14.x, 22.x]
         os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
@@ -40,8 +40,27 @@ jobs:
         run: npm install
 
       # run tests
+      # The tests write to disk, so remove that before the next one.
       - name: Test
         run: npm test
+
+      - name: Test SEA
+        run: rm -rf radata data.json radatatest && npm run testsea -- --exit
+
+      - name: Test storage
+        run: |
+          for file in migrate rad book; do
+            rm -rf radata data.json radatatest
+            npx mocha --exit test/rad/$file.js || exit 1
+          done
+
+      # 1243.js needs Heroku.
+      - name: Test regressions
+        run: |
+          for file in test/bug/*.js; do
+            [ "$file" = test/bug/1243.js ] && continue
+            npx mocha --exit $file || exit 1
+          done
 
   # create github release
   release:

@@ -863,6 +863,29 @@ Tests: `test/bug/listeners.js` (11 of 12 fail on the code before), `test/bug/121
 
 Tests: `test/bug/sea-account.js`.
 
+### Relays (AXE)
+
+- **Who is a relay.** A relay sends a one-time key over each connection that it dials, and the other side
+  returns it over the connection that it dialed itself. Only a peer that has shown this way that it is a relay,
+  or one that we dialed, gets an answer to `resub`. This was the known limit about relays.
+- **Dialing back.** When only one of two relays dials, the other one dials back to check. The peer names the
+  port, so this is only done to public addresses: behind a proxy, a client could otherwise make the relay call
+  services of its own machine. Relays on one private network that do not all list each other as peers need
+  `dialback: true` or `DIALBACK=1`.
+- **Full relays (`opt.mob`).** A relay with too many peers sends the ones that came last to the other relays it is
+  connected to. The browser leaves the old relay, and returns when the new one does not answer.
+- **Writes while the relay is down.** A browser keeps trying its only relay, and sends what was written meanwhile
+  when it is back. The queue holds `opt.queue` messages (9999), and drops the oldest.
+- **WebRTC.** The signalling in `lib/webrtc.js` is rewritten, so that browsers that join at the same time all
+  connect. A browser sends a write to another browser only when that one asked for the data; relays get everything.
+- Relays lost acks when several writes were joined, and the list of peers that a message was sent to was cut at 99
+  characters, so some got it twice.
+
+The skipped checks of `axe/5mob`, `axe/data_balance` and `axe/data_balance_webrtc` are enabled. These tests were run with
+the real `panic-*` packages; `test/panic/util/README.md` explains how.
+
+Tests: `test/bug/relay-mob.js`, `test/bug/relay-restart.js`, `test/bug/axe-webrtc-routing.js`.
+
 ### Left open
 
 - With `SEA.opt.legacy`, a relay that has an old account record only on disk can still have it replaced.
@@ -870,4 +893,13 @@ Tests: `test/bug/sea-account.js`.
 - `import 'gun/sea'` in strict ES modules needs the extension (`gun/sea.js`); an `exports` map in
   `package.json` would fix it, but could break existing deep imports.
 - A node that arrives from a peer in several parts calls `on()` once for each part.
+- A relay with an older version cannot show that it is a relay: a new relay that did not dial it does not answer
+  its `resub`.
+- `gun.min.js` is still the build of 2022.
 
+| Batch | Command | Result |
+|---|---|---|
+| Phase 7 | `npx mocha --exit` / sea / migrate | 238-0-0 / 43-0-0 / 31-0-0 |
+| Phase 7 | `test/rad/rad.js` / `test/rad/book.js` | 40-0-0 / 42-0-0 |
+| Phase 7 | Chromium: `test/mocha.html` / `test/rad/mocha.html` | 237-0-0 / 42-0-0 |
+| Phase 7 | the eight tests in `test/panic/axe` | all pass, 92 checks |

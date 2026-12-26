@@ -57,18 +57,18 @@ is mocha's own module, not `lib/utils.js`.
 |---|---|---|
 | `lib/ipfs.js` | 45 | Header: "IPFS PLUGIN NOT OFFICIALLY MAINTAINED! PROBABLY WON'T WORK!"; 0 refs |
 | `lib/radisk2.js` | 525 | Prints "RADISK 2!!!!" on load; abandoned v2 experiment; 0 refs (live adapter is `lib/radisk.js`) |
-| `lib/rls.js` | 46 | Header: "DEPRECATED: use lib/rindexed.js or lib/ropfs.js instead"; only ref is a commented-out script tag |
+| `lib/rls.js` | 46 | **Restored later, see Phase 7.** Header: "DEPRECATED: use lib/rindexed.js or lib/ropfs.js instead"; only ref is a commented-out script tag |
 | `lib/ras.js` | 129 | **Restored later, see Phase 5.** Removed because it prints a deprecation notice; it works, and the React Native guide documents it |
 | `lib/wsproto.js` | 104 | Standalone WebSocket wrapper superseded by `lib/ws.js` (138 refs); 0 real refs (only its own doc comment) |
 | `lib/untitled.js` | 49 | Orphaned put-dispatch fragment; 0 refs |
 | `lib/role.js` | 60 | Experimental (`Gun.debug=1`, `console.log('********')`, unresolved design notes); 0 real refs |
-| `lib/afore.js` | 13 | 13-line listener-chain helper; 0 real refs |
+| `lib/afore.js` | 13 | **Restored later, see Phase 7.** 13-line listener-chain helper; 0 real refs |
 
 **Trivial zero-ref internals:**
 | File | Lines | Evidence |
 |---|---|---|
-| `lib/nomem.js` | 10 | /dev/null store stub; 0 refs |
-| `lib/rmem.js` | 21 | In-memory store stub; 0 refs |
+| `lib/nomem.js` | 10 | **Restored later, see Phase 7.** /dev/null store stub; 0 refs |
+| `lib/rmem.js` | 21 | **Restored later, see Phase 7.** In-memory store stub; 0 refs |
 | `test/index.js` | 18 | Entirely commented out (`@std/esm` era), requires nonexistent `../lib/server.mjs` |
 
 **Explicitly kept after audit** (not dead — do not re-litigate without new evidence):
@@ -720,7 +720,7 @@ All 33 HTML examples load without page errors in headless Chromium, and their ma
   after which an older peer could bring the deleted value back.
 - `package.json`: the `e2e` script, and the `ios` and `android` entries, whose files do not exist.
 
-### Known limits
+### Known limits (closed in Phase 7)
 
 - A `map()` listener can run more than once for the same item, more often since f8a6fb3. The data is right.
 - The old `{ek, s}` account record can still be verified with an old, weak signature.

@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-Code cleanup: clearer names, comments and formatting. The API, wire format and the format of the default storage are unchanged. Details are in [changes.md](./changes.md).
+Code cleanup, and many functions that did not work now do. The API and the format of the default storage are unchanged, and old and new peers work together. Details are in [changes.md](./changes.md).
 
  - Fixed: `lib/reboot.js` could replace an existing crontab; `lib/shunt.js` mixed up folders that start with the same name; `lib/rs3.js` now reports a missing AWS SDK clearly.
  - Fixed, these only threw or did nothing: `user.alive()`, `user.trust()`, the callback of `user.leave()`, and `lib/fork.js`, `lib/level.js`, `lib/list.js`, `lib/mix.js`, `lib/forget.js`, `lib/radix2.js`, `lib/time.js`, `lib/space.js`.
- - Security: `lib/verify.js` checks clients also when it is loaded after `gun`. SEA refuses old-format signatures over objects (except old account records), encryption with a pair that lacks `epriv`, and certificates with an unusable expiry. `lib/normalize.js` no longer lets scripts through. `gun stop <number>` only stops relays.
+ - Security: `lib/verify.js` checks clients also when it is loaded after `gun`. SEA refuses old-format signatures over objects, encryption with a pair that lacks `epriv`, and certificates with an unusable expiry. `lib/normalize.js` no longer lets scripts through. `gun stop <number>` only stops relays.
  - Fixed: `set()` with a chain runs its callback and uses its options. `map()` with different filters. `user.delete()` deletes the account.
  - Fixed: relays answer `{'=': key}` and `{'*': prefix}` queries for nodes that are in memory (`lib/store.js`).
  - Fixed: "Maximum call stack size exceeded" on a read after thousands of overlapping puts below one node.
@@ -14,7 +14,18 @@ Code cleanup: clearer names, comments and formatting. The API, wire format and t
  - Fixed: slow or missing answers between relays: AXE could close both of two duplicate connections, and a relay kept answers to itself when it already had the data.
  - Fixed: `lib/rindexed.js` recovers from a failed open. `rad.js` (experimental) no longer loses words; words with `|`, `:` or a backtick are now written differently.
  - Fixed, these did not work: `lib/file.js`, `lib/memdisk.js`, `lib/aws.js`, `lib/les.js`, `lib/cya.js`, `lib/promise.js` and others.
- - Removed from `lib/`, because they were broken, empty or abandoned: `afore`, `erase`, `evict`, `hot`, `http`, `ipfs`, `jsonp`, `match`, `nomem`, `not`, `radisk2`, `rls`, `rmem`, `role`, `super`, `untitled`, `uws`, `wsp`, `wsproto`. If you import one of these, stay on your current version or copy the file into your project.
+ - Fixed: large nodes could arrive incomplete. Two different parts of an answer with the same 32-bit hash were taken for one (about 1 of 70 reads of 100,000 fields). Update relays too: every peer on the way needs the fix.
+ - Fixed: "No ACK yet" for writes that were saved: of a peer whose clock is ahead, after a newer write of the same field, or when the answer to a read came first.
+ - Fixed: `on()` and `map().on()` run once for each change, not for every message about the data. A node that arrives in parts is joined for up to 50 ms.
+ - Fixed: a chain works again after `off()`. `put()` below `map()` writes to every item. A write right before `user.leave()` is kept. Reverse reads (`'-'`) go over several files.
+ - Security: an old (before 2019) `auth` record is never replaced by an unverified one, also with `SEA.opt.legacy`. Extra fields in signed values are refused. A relay only tells other relays what its peers are subscribed to. Wrong admin passwords are limited to 10 in 15 minutes for each client.
+ - New: Azure Blob Storage (`lib/azure.js`, `opt.azure`). `opt.mob` / `MOB`: a full relay sends peers to other relays. `opt.dialback` / `DIALBACK`: how a relay checks relays on private addresses.
+ - New: `import 'gun/sea'` works in strict ES modules, and `gun` can be bundled with esbuild, webpack and Rollup, for browsers and servers.
+ - Changed: `package.json` has an `exports` map. Scripts are found as before; for JSON files add `.json`.
+ - Changed: the `tag` mail command of a relay is off until `EMAIL_TAG` lists who may get mail, and its `https` command needs the setup code from the relay's log.
+ - Changed: AXE no longer falls back to `gunjs.herokuapp.com`, which is gone.
+ - `gun.min.js` is built from the current code. The last build was from 2022.
+ - Removed from `lib/`, because they were broken, empty or abandoned: `erase`, `evict`, `hot`, `http`, `ipfs`, `jsonp`, `match`, `not`, `radisk2`, `role`, `super`, `untitled`, `uws`, `wsp`, `wsproto`. If you import one of these, stay on your current version or copy the file into your project.
 
 ## 0.2020.x
 

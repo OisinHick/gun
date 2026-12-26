@@ -69,6 +69,25 @@ describe('Listeners', function () {
 			expect(old).to.be(2);
 			expect(young).to.be(2);
 		});
+		it('waits for the other parts of a node that a peer sends in several', async () => {
+			const url = await relay();
+			const large = {};
+			for (let i = 0; i < 60; i++) {
+				large['key' + i] = i;
+			}
+			Gun({ ...inMemory(), peers: [url] })
+				.get('parts')
+				.put(large);
+			await wait(1000);
+			const sizes = [];
+			const node = Gun({ ...inMemory(), peers: [url] }).get('parts');
+			node.on((data) => sizes.push(Object.keys(data).length - 1));
+			await wait(1500);
+			expect(sizes).to.eql([60]);
+			node.put({ key0: 'changed' });
+			await wait(200);
+			expect(sizes).to.eql([60, 60]);
+		});
 		it('runs again when the same value is written again', async () => {
 			const gun = Gun(inMemory());
 			const seen = [];

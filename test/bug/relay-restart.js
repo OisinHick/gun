@@ -36,7 +36,13 @@ describe('Relay that restarts', function () {
 		const sockets = new Set();
 		web.on('connection', (socket) => sockets.add(socket));
 		await new Promise((resolve) => web.listen(port, '127.0.0.1', resolve));
-		const gun = Gun({ ...common(), web, peers, axe: true, dialback });
+		const gun = Gun({
+			...common(),
+			web,
+			peers,
+			axe: true,
+			dialback: dialback === 'default' ? undefined : dialback
+		});
 		const url = 'http://127.0.0.1:' + web.address().port + '/gun';
 		const stop = () => {
 			servers.delete(stop);
@@ -173,9 +179,45 @@ describe('Relay that restarts', function () {
 		};
 		try {
 			expect(await attack(null)).to.be(0);
+			expect(await attack('default')).to.be(0);
 			expect(await attack(true)).to.be.above(0); // the operator allowed it
 		} finally {
 			service.close();
+		}
+	});
+
+	it('dials back to a private address, but only to where a relay normally is', async function () {
+		const target = await relay(0, [], 'default');
+		const calls = [];
+		// Another machine of the network, with the same port as we have.
+		const other = http.createServer().on('upgrade', (req, socket) => {
+			calls.push(req.url);
+			socket.destroy();
+		});
+		const listens = await new Promise((resolve) => {
+			other.once('error', () => resolve(false));
+			other.listen(target.port, '127.0.0.2', () => resolve(true));
+		});
+		if (!listens) {
+			return this.skip(); // not every system has more than one loopback address
+		}
+		const ask = async (path) => {
+			const socket = new (require('ws'))(target.url.replace('http', 'ws'), {
+				headers: { 'x-forwarded-for': '127.0.0.2' }
+			});
+			await new Promise((resolve) => socket.on('open', resolve));
+			socket.send(JSON.stringify({ '#': String.random(9), dam: '?', pid: String.random(9) }));
+			await wait(100);
+			socket.send(JSON.stringify({ '#': String.random(9), dam: 'relay', key: 'k', port: target.port, path }));
+			await wait(1500);
+			socket.close();
+			return calls.splice(0);
+		};
+		try {
+			expect(await ask('/admin')).to.eql([]);
+			expect((await ask('/gun'))[0]).to.be('/gun');
+		} finally {
+			other.close();
 		}
 	});
 

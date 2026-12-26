@@ -3,6 +3,7 @@
 let isValid;
 let EMPTY;
 const Gun = require('./root');
+const PARTS_WAIT = 50; // milliseconds that on() waits for more parts of an answer
 // off() removes a chain from its parent. Put it back when it is used again.
 // off() also removes the chains above and below it, so all of them up to the root are put back.
 const reattach = (Gun.on.reattach = function (context) {
@@ -91,7 +92,7 @@ Gun.chain.get = function (key, callback, options) {
 		// on this chain started before this listener is still running ("stun"), and batches
 		// until the end of the current write ("hatch"). Then calls the callback in on() style
 		// (data, key, msg, listener), v2020 style (msg, listener), or legacy style (msg with put = data).
-		function any(msg, listener, isFinal) {
+		function any(msg, listener, isFinal, isLate) {
 			let scratch;
 			if (any.stun) {
 				return;
@@ -209,6 +210,20 @@ Gun.chain.get = function (key, callback, options) {
 					const position = belowMap ? source.id : '';
 					const told = any.told || (any.told = Object.create(null));
 					if (told[position] === version) {
+						return;
+					}
+					// The answer to a read can have many parts, marked with '%' until the last one. Wait a moment for
+					// the rest of them, or a large node would call back once for every few fields. But not for
+					// all: a very large node still shows up while it loads.
+					const answer = ((msg._ || '').msg || '')['%'];
+					if (answer && data && typeof data === 'object' && !isLate) {
+						const late = any.late || (any.late = Object.create(null));
+						if (!late[position]) {
+							late[position] = setTimeout(() => {
+								delete late[position];
+								any(msg, listener, 1, 1);
+							}, PARTS_WAIT);
+						}
 						return;
 					}
 					told[position] = version;

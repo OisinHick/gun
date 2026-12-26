@@ -327,11 +327,15 @@ Gun.ask = require('./ask');
 			}
 			return;
 		}
+		let unwritten = false;
 		if (state === currentState && !(ctx.faith && objectHas(ctx, 'faith'))) {
 			// Same state: only a larger value wins, except for cache misses, which must still be delivered.
 			if (value === currentValue || stringify(value) <= stringify(currentValue)) {
 				if (!(ctx.miss && objectHas(ctx, 'miss'))) {
-					return;
+					unwritten = isUnwritten(value, currentValue, key, soul, state, msg);
+					if (!unwritten) {
+						return;
+					}
 				}
 			}
 		}
@@ -354,10 +358,43 @@ Gun.ask = require('./ask');
 			'#': id,
 			'@': msg['@'],
 			put: { '#': soul, '.': key, ':': value, '>': state },
+			unwritten, // see isUnwritten()
+			raw: value, // `put` can be changed on the way, by SEA for example
 			ok: msg.ok,
 			_: ctx,
 			g: state === currentState ? -1 : graphGeneration
 		});
+	}
+	// The answer to a read, or a repair (mesh.fix), can overtake the write that it comes from. The write then
+	// has nothing new, but it still has to be saved, passed on and acknowledged, or the writer never hears
+	// of it. So remember for a while which fields came without a request for an acknowledgement. Only the
+	// first write of such a field counts: more of them would travel around between relays for ever.
+	const UNACKED_MAX = 9999;
+	function rememberUnacked(root, soul, key, state, value, raw) {
+		const now = Date.now();
+		const unacked = root.unacked || (root.unacked = new Map());
+		for (const [id, old] of unacked) {
+			if (unacked.size < UNACKED_MAX && now - old.at < (root.opt.lack || 9000)) {
+				break; // the oldest come first
+			}
+			unacked.delete(id);
+		}
+		unacked.set(JSON.stringify([soul, key]), { state, value, raw, at: now });
+	}
+	function isUnwritten(value, currentValue, key, soul, state, msg) {
+		const root = msg._.root;
+		if (!root.unacked || !root.unacked.size || msg['@'] || !msg.ok || !msg._.via) {
+			return false;
+		}
+		const id = JSON.stringify([soul, key]);
+		const answer = root.unacked.get(id);
+		if (!answer || answer.state !== state || stringify(answer.value) !== stringify(currentValue)) {
+			return false;
+		}
+		if (stringify(value) !== stringify(answer.raw) && stringify(value) !== stringify(currentValue)) {
+			return false;
+		}
+		return root.unacked.delete(id);
 	}
 	// Root 'put' listener: applies an accepted field to root.graph. If the graph changed since
 	// ham() checked it (gen counter), re-checks staleness first. Also updates the outgoing message
@@ -377,7 +414,11 @@ Gun.ask = require('./ask');
 		const key = put['.'];
 		const value = put[':'];
 		const state = put['>'];
-		if (msg.g !== graphGeneration && dropIfStale(ctx, graph, soul, key, value, state)) {
+		const isOurs =
+			msg.unwritten &&
+			state === getState(graph[soul], key) &&
+			stringify(value) === stringify(graph[soul][key]);
+		if (msg.g !== graphGeneration && !isOurs && dropIfStale(ctx, graph, soul, key, value, state)) {
 			return fire(ctx);
 		}
 		// Needed so that outgoing messages contain SEA's transformed values.
@@ -398,6 +439,9 @@ Gun.ask = require('./ask');
 		const sameValue = previous === value || (typeof link === 'string' && link === isValid(previous));
 		graph[soul] = setState(graph[soul], key, state, value, soul);
 		++graphGeneration;
+		if (ctx.via && (msg['@'] || !msg.ok) && previousState !== state) {
+			rememberUnacked(root, soul, key, state, value, msg.raw);
+		}
 		target = (root.next || EMPTY)[soul];
 		if (target) {
 			// `tick` tells the on() listeners whether the node changed since they were called (see get).

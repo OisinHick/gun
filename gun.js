@@ -1472,11 +1472,15 @@
 					}
 					return;
 				}
+				let unwritten = false;
 				if (state === currentState && !(ctx.faith && objectHas(ctx, 'faith'))) {
 					// Same state: only a larger value wins, except for cache misses, which must still be delivered.
 					if (value === currentValue || stringify(value) <= stringify(currentValue)) {
 						if (!(ctx.miss && objectHas(ctx, 'miss'))) {
-							return;
+							unwritten = isUnwritten(value, currentValue, key, soul, state, msg);
+							if (!unwritten) {
+								return;
+							}
 						}
 					}
 				}
@@ -1499,10 +1503,43 @@
 					'#': id,
 					'@': msg['@'],
 					put: { '#': soul, '.': key, ':': value, '>': state },
+					unwritten, // see isUnwritten()
+					raw: value, // `put` can be changed on the way, by SEA for example
 					ok: msg.ok,
 					_: ctx,
 					g: state === currentState ? -1 : graphGeneration
 				});
+			}
+			// The answer to a read, or a repair (mesh.fix), can overtake the write that it comes from. The write then
+			// has nothing new, but it still has to be saved, passed on and acknowledged, or the writer never hears
+			// of it. So remember for a while which fields came without a request for an acknowledgement. Only the
+			// first write of such a field counts: more of them would travel around between relays for ever.
+			const UNACKED_MAX = 9999;
+			function rememberUnacked(root, soul, key, state, value, raw) {
+				const now = Date.now();
+				const unacked = root.unacked || (root.unacked = new Map());
+				for (const [id, old] of unacked) {
+					if (unacked.size < UNACKED_MAX && now - old.at < (root.opt.lack || 9000)) {
+						break; // the oldest come first
+					}
+					unacked.delete(id);
+				}
+				unacked.set(JSON.stringify([soul, key]), { state, value, raw, at: now });
+			}
+			function isUnwritten(value, currentValue, key, soul, state, msg) {
+				const root = msg._.root;
+				if (!root.unacked || !root.unacked.size || msg['@'] || !msg.ok || !msg._.via) {
+					return false;
+				}
+				const id = JSON.stringify([soul, key]);
+				const answer = root.unacked.get(id);
+				if (!answer || answer.state !== state || stringify(answer.value) !== stringify(currentValue)) {
+					return false;
+				}
+				if (stringify(value) !== stringify(answer.raw) && stringify(value) !== stringify(currentValue)) {
+					return false;
+				}
+				return root.unacked.delete(id);
 			}
 			// Root 'put' listener: applies an accepted field to root.graph. If the graph changed since
 			// ham() checked it (gen counter), re-checks staleness first. Also updates the outgoing message
@@ -1522,7 +1559,11 @@
 				const key = put['.'];
 				const value = put[':'];
 				const state = put['>'];
-				if (msg.g !== graphGeneration && dropIfStale(ctx, graph, soul, key, value, state)) {
+				const isOurs =
+					msg.unwritten &&
+					state === getState(graph[soul], key) &&
+					stringify(value) === stringify(graph[soul][key]);
+				if (msg.g !== graphGeneration && !isOurs && dropIfStale(ctx, graph, soul, key, value, state)) {
 					return fire(ctx);
 				}
 				// Needed so that outgoing messages contain SEA's transformed values.
@@ -1543,6 +1584,9 @@
 				const sameValue = previous === value || (typeof link === 'string' && link === isValid(previous));
 				graph[soul] = setState(graph[soul], key, state, value, soul);
 				++graphGeneration;
+				if (ctx.via && (msg['@'] || !msg.ok) && previousState !== state) {
+					rememberUnacked(root, soul, key, state, value, msg.raw);
+				}
 				target = (root.next || EMPTY)[soul];
 				if (target) {
 					// `tick` tells the on() listeners whether the node changed since they were called (see get).
@@ -2554,6 +2598,7 @@
 		let isValid;
 		let EMPTY;
 		const Gun = USE('./root');
+		const PARTS_WAIT = 50; // milliseconds that on() waits for more parts of an answer
 		// off() removes a chain from its parent. Put it back when it is used again.
 		// off() also removes the chains above and below it, so all of them up to the root are put back.
 		const reattach = (Gun.on.reattach = function (context) {
@@ -2642,7 +2687,7 @@
 				// on this chain started before this listener is still running ("stun"), and batches
 				// until the end of the current write ("hatch"). Then calls the callback in on() style
 				// (data, key, msg, listener), v2020 style (msg, listener), or legacy style (msg with put = data).
-				function any(msg, listener, isFinal) {
+				function any(msg, listener, isFinal, isLate) {
 					let scratch;
 					if (any.stun) {
 						return;
@@ -2760,6 +2805,20 @@
 							const position = belowMap ? source.id : '';
 							const told = any.told || (any.told = Object.create(null));
 							if (told[position] === version) {
+								return;
+							}
+							// The answer to a read can have many parts, marked with '%' until the last one. Wait a moment for
+							// the rest of them, or a large node would call back once for every few fields. But not for
+							// all: a very large node still shows up while it loads.
+							const answer = ((msg._ || '').msg || '')['%'];
+							if (answer && data && typeof data === 'object' && !isLate) {
+								const late = any.late || (any.late = Object.create(null));
+								if (!late[position]) {
+									late[position] = setTimeout(() => {
+										delete late[position];
+										any(msg, listener, 1, 1);
+									}, PARTS_WAIT);
+								}
 								return;
 							}
 							told[position] = version;

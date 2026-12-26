@@ -3,3 +3,16 @@
 !*.d.ts
 *.radata
 isolate-*
+# Local tools
+.claude
+.codex
+.repowise
+.vscode
+.mcp.json
+AGENTS.md
+.migrate*
+# Data that the tests and relays write here
+/radata*
+/*data
+/*dataaxe
+/stats.*

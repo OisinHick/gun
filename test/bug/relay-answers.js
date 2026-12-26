@@ -44,6 +44,34 @@ describe('Relay', () => {
 		expect(heard(bob, 'late').put.a.hello).to.be('world');
 	});
 
+	// test/panic/3puts.js: of many writes at once, some reached the relay first as the answer to a read.
+	it('passes on a write that an answer or a repair has overtaken, once', async () => {
+		const mesh = Gun({ ...off, axe: false }).back('opt.mesh');
+		const [alice, bob] = ['alice', 'bob'].map((id) => connect(mesh, id));
+		const send = (id, soul, value, more) =>
+			mesh.hear(
+				{ '#': id, put: { [soul]: { _: { '#': soul, '>': { hello: 5 } }, hello: value } }, ...more },
+				alice
+			);
+		const ok = { ok: { '@': 3, '/': 1 } };
+		const passedOn = (id) => bob.heard.filter((msg) => msg['#'] === id).length;
+		mesh.hear({ '#': 'read', get: { '#': 'a' } }, bob);
+		await wait(50);
+		send('answer', 'a', 'world', { '@': 'read' });
+		send('repair', 'b', 'world');
+		await wait(100);
+		send('write-a', 'a', 'world', ok);
+		send('write-b', 'b', 'world', ok);
+		await wait(100);
+		send('again', 'a', 'world', ok);
+		send('lower', 'b', 'aaa', ok); // the same time, but another value, which loses
+		await wait(200);
+		expect(passedOn('write-a')).to.be(1);
+		expect(passedOn('write-b')).to.be(1);
+		expect(passedOn('again')).to.be(0);
+		expect(passedOn('lower')).to.be(0);
+	});
+
 	describe('that dialed another relay, which dialed back', () => {
 		const url = 'http://other.invalid/gun';
 

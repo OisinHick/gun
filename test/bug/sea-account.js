@@ -93,6 +93,23 @@ describe('SEA accounts', function () {
 			delete SEA.opt.legacy;
 		});
 
+		it('never replaces a record that is only on disk', async () => {
+			const { gun } = await stored(old.auth);
+			SEA.opt.legacy = true;
+			expect(gun._.graph[soul]).to.be(undefined);
+			expect(await receive(gun, forge({ ek: 'theirs', s: 'salt' }), 2)).not.to.be.ok();
+			delete SEA.opt.legacy;
+			const ack = await login(gun);
+			expect(ack.err).to.not.be.ok();
+			expect(gun.user()._.sea.priv).to.be(priv);
+		});
+
+		it('is accepted where old data is allowed and the disk has none', async () => {
+			SEA.opt.legacy = true;
+			expect(await receive(create(), old.auth, 1)).to.be(old.auth);
+			delete SEA.opt.legacy;
+		});
+
 		it('still lets the owner log in, and their record is saved again with a real signature', async () => {
 			const { gun } = await stored(old.auth);
 			const ack = await login(gun);

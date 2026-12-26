@@ -4,6 +4,36 @@
   "description": "A realtime, decentralized, offline-first, graph data synchronization engine.",
   "types": "index.d.ts",
   "main": "index.js",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "react-native": "./browser.js",
+      "browser": "./browser.js",
+      "default": "./index.js"
+    },
+    "./package": "./package.json",
+    "./src": "./src/index.js",
+    "./lib/text-encoding": "./lib/text-encoding/index.js",
+    "./*.js": "./*.js",
+    "./*.cjs": "./*.cjs",
+    "./*.mjs": "./*.mjs",
+    "./*.json": "./*.json",
+    "./*.ts": "./*.ts",
+    "./*.css": "./*.css",
+    "./*.html": "./*.html",
+    "./*.map": "./*.map",
+    "./*.txt": "./*.txt",
+    "./*.md": "./*.md",
+    "./*.png": "./*.png",
+    "./*.ico": "./*.ico",
+    "./*.svg": "./*.svg",
+    "./*.vue": "./*.vue",
+    "./*.sh": "./*.sh",
+    "./*.yml": "./*.yml",
+    "./*.rad": "./*.rad",
+    "./*.service": "./*.service",
+    "./*": "./*.js"
+  },
   "bin": {
     "gun": "./lib/exit.js"
   },

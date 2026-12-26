@@ -2651,18 +2651,28 @@
 			// format is only allowed for trusted messages or with SEA.opt.legacy.
 			const verifyMsg = (keyPub) => {
 				const meta = msg._;
-				const allowLegacy = Boolean(
-					(typeof meta === 'function' &&
-						meta.faith &&
-						hasOwn.call(meta, 'faith') &&
-						!(meta.via && hasOwn.call(meta, 'via'))) ||
-					(SEA.opt.legacy && hasOwn.call(SEA.opt, 'legacy'))
+				// Read from our own storage or memory.
+				const isTrusted = Boolean(
+					typeof meta === 'function' &&
+					meta.faith &&
+					hasOwn.call(meta, 'faith') &&
+					!(meta.via && hasOwn.call(meta, 'via'))
 				);
+				const allowLegacy = isTrusted || Boolean(SEA.opt.legacy && hasOwn.call(SEA.opt, 'legacy'));
 				SEA.opt.pack(msg.put, (packed) => {
-					SEA.verify(packed, keyPub, (data) => {
+					SEA.verify(packed, keyPub, async (data) => {
 						data = SEA.opt.unpack(data, key, msg.put, allowLegacy);
 						if (data === undefined && allowLegacy) {
 							data = oldAuth(soul, key, value, msg.put['>'], keyPub, context);
+							if (data !== undefined && !isTrusted && get(context.graph[soul], 'auth') === undefined) {
+								// Not in memory, but it may be on disk.
+								const onDisk = await storedAuth(soul, context);
+								if (onDisk !== undefined && onDisk !== value) {
+									return reject('Unverified data.');
+								}
+								// Another record can have arrived meanwhile.
+								data = oldAuth(soul, key, value, msg.put['>'], keyPub, context);
+							}
 						}
 						// Not signed by keyPub, or signed for another soul, key or state.
 						if (data === undefined) {
@@ -2724,6 +2734,37 @@
 				return;
 			}
 			return record;
+		}
+
+		// The `auth` record of an account in our own storage. Resolves with undefined when there is none, and
+		// with null when the storage does not answer, so that nothing is replaced then.
+		function storedAuth(soul, context) {
+			const opt = context.opt;
+			// How many of our storages will answer: lib/store.js, which adds `stats` when it is in use, and the
+			// localStorage adapter of gun.js.
+			let waiting = opt.store && opt.store.stats ? 1 : 0;
+			if (opt.localStorage !== false) {
+				let builtIn;
+				try {
+					builtIn = localStorage;
+				} catch (e) {}
+				waiting += builtIn || (opt.localStorage || '').setItem || Gun.window ? 1 : 0;
+			}
+			if (!waiting) {
+				return Promise.resolve();
+			}
+			return new Promise((resolve) => {
+				const id = context.ask(function (reply) {
+					const found = get(get(get(reply, 'put'), soul), 'auth');
+					if (found === undefined && !reply.err && --waiting > 0) {
+						return; // the other storage has to answer too
+					}
+					this.off();
+					resolve(found === undefined && reply.err ? null : found);
+				});
+				// Only to the storage, not to other peers.
+				context.on('get', { '#': id, get: { '#': soul, '.': 'auth' }, $: context.$, _: function () {} });
+			});
 		}
 
 		// The message in a value of the format from before 2019, 'SEA{"m": message, "s": signature}', or

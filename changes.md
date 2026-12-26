@@ -730,6 +730,8 @@ All 33 HTML examples load without page errors in headless Chromium, and their ma
   the next `on()` is stored, but that `on()` does not get it.
 - `user.leave()` before a write is acknowledged: that write fails with "Unverified data." (issue 725).
 
+Phase 7 closed these.
+
 ### Relays: what strangers can do, and restarts
 
 - **Passwords.** A client that tried 10 wrong admin passwords is refused for 15 minutes (`lib/attempts.js`),
@@ -796,3 +798,76 @@ still there and could be fixed, 25 were about the documentation, 50 are new feat
 - 1285: `minimist` and `ansi-regex` in `package-lock.json` (only used by mocha).
 
 Tests: `test/bug/issues.js`.
+
+## Phase 7 — Azure storage, the known limits, and the skipped tests (2026-12-26)
+
+The limits that Phase 6 left on purpose are closed, the features behind the skipped tests are built, and
+the Azure Blob Storage adapter of pull request 1366 is written again on the current storage code.
+
+### Azure Blob Storage
+
+`lib/azure.js` is new on this branch. Against the version of the pull request:
+
+- It uses `lib/rfsmix.js` as `lib/rs3.js` does: writes to one file are joined, a read is answered from a
+  write that is under way, file names are checked, and errors of `list` are reported.
+- A disk cache is used unless `rfs: false`. The pull request asked for it with `rfs: true`, but threw the
+  result away.
+- `@azure/storage-blob` is not a dependency of gun: install it next to gun, as `aws-sdk` for S3.
+- Options are `opt.azure` (the old name `opt.azureBlob` still works); `azure: false` turns it off.
+- `examples/azure.js` is a relay with it, the option is in the types, and the wiki has a page.
+
+Checked with the real package (12.x) against the Azurite emulator, and in `test/bug/azure-storage.js`
+with a container in memory. Not checked against an Azure account.
+
+### Listeners (`gun.js`)
+
+- **`on()` and `map().on()` run once for each change.** They ran for every message about their data: a
+  read that is answered from memory arrives in parts, each peer answers again, and a late "not found"
+  from a relay called them with data that was written meanwhile. A `map()` listener ran up to 6 times
+  for an item, and `on()` on a node with 100 fields 107 times. Every node now counts its changes, and a
+  listener is called only when that count differs from the last call. Writing the same value again is a
+  change, as before. This was the known limit about `map()`, and the skipped test "do not refire".
+- A put below a node writes the link to that node again. The listeners of the node above are no longer
+  called for that: the link is the same.
+- **`off()`**: a chain that the program still holds works again when it is used, also when `off()` was
+  called on a node above it, and `get()` returns that same chain (through a `WeakRef`, so that `off()`
+  still frees memory). Before, a write through such a chain could wait forever, and a new `on()` got
+  nothing.
+- **`put()` below `map()`** (issue 121) writes to every item that the list has at that moment, also with
+  a filter and with more `get()` steps. Before, it wrote the value to a new node with a random name.
+
+Tests: `test/bug/listeners.js` (11 of 12 fail on the code before), `test/bug/121.js`, `test/common.js`.
+
+### Storage: reverse order, and Book
+
+- `lib/radisk.js`: a read in reverse order (`{'-': 1}`) returned the keys of one file only, a range that
+  spans several files stopped after the first, and the byte limit was counted wrongly for files in
+  memory. A LEX with only options matched no key in `get()` and `map()`.
+- Book (`gun.js`) and `rad.js`: objects and lists can be stored and read back, BigInt is no longer
+  written as `undefined`, and NaN, symbols and objects that contain themselves give an error.
+- The test for descending order compared names with capitals to keys in lower case, so it could not
+  pass; it is corrected.
+
+### SEA
+
+- **Old account records.** With `SEA.opt.legacy`, anyone could put the old `[object Object]` signature of
+  an account below a record of their own and replace `auth`. Such signatures are now refused everywhere.
+  An old record is taken only when none is known, a login checks that the decrypted key belongs to the
+  account, and the record is saved with a real signature at login. Old accounts could not log in at all
+  with the server build; they can now.
+- **`user.leave()` right after a write** (issue 725): the write is signed with the keys of the user who
+  made it, also when someone else logs in meanwhile.
+- **Bundling** (issue 1352): `sea.js` uses `require` calls that bundlers can follow, and `package.json`
+  tells them what to leave out for browsers. Checked with esbuild, webpack 5 and Rollup, for Node and
+  for browsers, from an `npm pack` of this branch.
+
+Tests: `test/bug/sea-account.js`.
+
+### Left open
+
+- With `SEA.opt.legacy`, a relay that has an old account record only on disk can still have it replaced.
+  That locks the owner out; it gives nobody the keys.
+- `import 'gun/sea'` in strict ES modules needs the extension (`gun/sea.js`); an `exports` map in
+  `package.json` would fix it, but could break existing deep imports.
+- A node that arrives from a peer in several parts calls `on()` once for each part.
+

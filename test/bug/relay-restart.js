@@ -31,12 +31,12 @@ describe('Relay that restarts', function () {
 	});
 
 	// Starts a relay. Its stop() closes the sockets, as when the process ends.
-	async function relay(port, peers) {
+	async function relay(port, peers, dialback = true) {
 		const web = http.createServer();
 		const sockets = new Set();
 		web.on('connection', (socket) => sockets.add(socket));
 		await new Promise((resolve) => web.listen(port, '127.0.0.1', resolve));
-		const gun = Gun({ ...common(), web, peers, axe: true });
+		const gun = Gun({ ...common(), web, peers, axe: true, dialback });
 		const url = 'http://127.0.0.1:' + web.address().port + '/gun';
 		const stop = () => {
 			servers.delete(stop);
@@ -148,6 +148,35 @@ describe('Relay that restarts', function () {
 		mesh.hear({ '#': 'r4', dam: 'resub' }, mallory);
 		await wait(300);
 		expect(mallory.heard.filter((msg) => msg.get)).to.eql([]);
+	});
+
+	it('does not let a client make it call a port of its own machine', async () => {
+		const calls = [];
+		const service = http.createServer().on('upgrade', (req, socket) => {
+			calls.push(req.url);
+			socket.destroy();
+		});
+		await new Promise((resolve) => service.listen(0, '127.0.0.1', resolve));
+		// As through a proxy on the same machine: the relay sees a local address.
+		const attack = async (dialback) => {
+			const target = await relay(0, [], dialback);
+			const socket = new (require('ws'))(target.url.replace('http', 'ws'));
+			await new Promise((resolve) => socket.on('open', resolve));
+			socket.send(JSON.stringify({ '#': 'p', dam: '?', pid: 'someone' }));
+			await wait(100);
+			const port = service.address().port;
+			socket.send(JSON.stringify({ '#': 'q', dam: 'relay', key: 'k', port, path: '/admin' }));
+			await wait(1500);
+			socket.close();
+			await target.stop();
+			return calls.splice(0).length;
+		};
+		try {
+			expect(await attack(null)).to.be(0);
+			expect(await attack(true)).to.be.above(0); // the operator allowed it
+		} finally {
+			service.close();
+		}
 	});
 
 	it('knows a relay that dialed us by the key that only that relay was sent', async () => {

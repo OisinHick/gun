@@ -34,7 +34,7 @@ describe('Relay that is full', function () {
 		const sockets = new Set();
 		web.on('connection', (socket) => sockets.add(socket));
 		await new Promise((resolve) => web.listen(0, '127.0.0.1', resolve));
-		const gun = Gun({ ...common(), web, peers, axe: true, mob });
+		const gun = Gun({ ...common(), web, dialback: true, peers, axe: true, mob });
 		const url = 'http://127.0.0.1:' + web.address().port + '/gun';
 		const stop = () => {
 			servers.delete(stop);

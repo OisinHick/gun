@@ -26,3 +26,5 @@ isolate*.log
 .migrate
 .migrate.*
 *.bak-*
+
+azuretet.js

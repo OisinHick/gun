@@ -324,7 +324,13 @@ describe('The Holy Grail AXE Test!', function () {
 					console.log('[OK] Bob received data via WebRTC: ', data);
 					return test.done();
 				} else {
-					const err = '[FAIL] Bob MUST receive: "Superpeer? Where are you?", but receive: ' + data;
+					const rtc = Object.values(gun.back('opt.peers')).filter((peer) => !peer.url && peer.wire).length;
+					const err =
+						'[FAIL] Bob MUST receive: "Superpeer? Where are you?", but receive: ' +
+						data +
+						' (WebRTC connections: ' +
+						rtc +
+						')';
 					return test.fail(err);
 				}
 			});
@@ -359,7 +365,13 @@ describe('The Holy Grail AXE Test!', function () {
 					console.log('[OK] Alice received data via WebRTC: ', data);
 					return test.done();
 				} else {
-					const err = '[FAIL] Alice MUST receive: "Alice, can you hear me?", but receive: ' + data;
+					const rtc = Object.values(gun.back('opt.peers')).filter((peer) => !peer.url && peer.wire).length;
+					const err =
+						'[FAIL] Alice MUST receive: "Alice, can you hear me?", but receive: ' +
+						data +
+						' (WebRTC connections: ' +
+						rtc +
+						')';
 					return test.fail(err);
 				}
 			});

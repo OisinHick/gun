@@ -4,7 +4,7 @@
 if (undefined + '' === typeof btoa) {
 	if (undefined + '' === typeof Buffer) {
 		try {
-			global.Buffer = require('buffer', 1).Buffer;
+			global.Buffer = require('buffer').Buffer;
 		} catch (error) {
 			console.log('Please `npm install buffer` or add it to your package.json !');
 		}

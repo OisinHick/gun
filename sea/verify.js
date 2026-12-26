@@ -154,10 +154,6 @@ SEA.opt.slow_leak = (pub) => {
 };
 
 const seaOpt = SEA.opt;
-// The `auth` record of an old account: {ek: encrypted keys, s: salt}.
-function isOldAuth(value) {
-	return Object.keys(value).sort().join() === 'ek,s';
-}
 // Verifies data written by old SEA versions. The signature is tried as base64 (or opt.encode),
 // then as utf8. Throws if nothing matches.
 // Also leaves soul, key, value and state of the last message in SEA.opt.fall_*, which
@@ -183,9 +179,10 @@ SEA.opt.fall_verify = async function (data, pair, callback, opt) {
 	}
 	const parsed = await settings.parse(json.m);
 	// Old versions hashed the parsed message, converted to text. That text is "[object Object]"
-	// for every object, and old accounts published a signature of it with their `auth` record.
-	// So it proves nothing: only accept it for such a record, never for other objects.
-	if (parsed + '' === '[object Object]' && !(typeof json.m === 'string' && isOldAuth(parsed))) {
+	// for every object, and old accounts published a signature of it with their `auth` record
+	// ({ek: encrypted keys, s: salt}). So it proves nothing, and is never accepted. The login
+	// checks such a record in another way: the keys in it must belong to the account.
+	if (parsed + '' === '[object Object]') {
 		throw 'Signature did not match.';
 	}
 	const hash = shim.Buffer.from(

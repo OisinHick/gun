@@ -23,16 +23,16 @@
 	// Tiny module loader:
 	//   USE(factory)(USE, './name')  runs the factory and registers its exports as "name"
 	//   USE('./name')                returns the exports of a registered module
-	//   USE('name', 1)               calls the real Node `require`
-	function USE(moduleOrFactory, useNodeRequire) {
-		return useNodeRequire
-			? require(moduleOrFactory)
-			: moduleOrFactory.slice
-				? USE[moduleName(moduleOrFactory)]
-				: function (mod, modulePath) {
-						moduleOrFactory((mod = { exports: {} }));
-						USE[moduleName(modulePath)] = mod.exports;
-					};
+	// Files outside this bundle are loaded with a plain `require('name')`, and never through a
+	// variable: bundlers (webpack, esbuild, Rollup) only follow a require whose name they can read.
+	// lib/unbuild.js turns './gun' and './lib/…' into '../gun' and '../lib/…' for sea/*.js.
+	function USE(moduleOrFactory) {
+		return moduleOrFactory.slice
+			? USE[moduleName(moduleOrFactory)]
+			: function (mod, modulePath) {
+					moduleOrFactory((mod = { exports: {} }));
+					USE[moduleName(modulePath)] = mod.exports;
+				};
 		// './lib/name.js' -> 'name'
 		function moduleName(modulePath) {
 			return modulePath.split('/').slice(-1).toString().replace('.js', '');
@@ -100,7 +100,7 @@
 		if (undefined + '' === typeof btoa) {
 			if (undefined + '' === typeof Buffer) {
 				try {
-					global.Buffer = USE('buffer', 1).Buffer;
+					global.Buffer = require('buffer').Buffer;
 				} catch (error) {
 					console.log('Please `npm install buffer` or add it to your package.json !');
 				}
@@ -308,18 +308,20 @@
 			api.TextEncoder = TextEncoder;
 		}
 		if (!api.TextDecoder) {
-			const { TextEncoder, TextDecoder } = USE(
-				(undefined + '' === typeof MODULE ? '.' : '') + './lib/text-encoding',
-				1
-			);
+			const { TextEncoder, TextDecoder } = require('./lib/text-encoding');
 			api.TextDecoder = TextDecoder;
 			api.TextEncoder = TextEncoder;
 		}
 		if (!api.crypto) {
 			try {
-				crypto = USE('crypto', 1);
+				crypto = require('crypto');
+				// A bundle for browsers has an empty object here (see "browser" in package.json).
+				if (typeof crypto.randomBytes !== 'function') {
+					crypto = undefined;
+					throw new Error('No Node crypto.');
+				}
 				Object.assign(api, { crypto, random: (length) => api.Buffer.from(crypto.randomBytes(length)) });
-				const { Crypto: WebCrypto } = USE('@peculiar/webcrypto', 1);
+				const { Crypto: WebCrypto } = require('@peculiar/webcrypto');
 				api.ossl = api.subtle = new WebCrypto({ directory: 'ossl' }).subtle;
 			} catch (error) {
 				// The package is optional: fall back to the WebCrypto built into Node or globalThis.
@@ -898,10 +900,6 @@
 		};
 
 		const seaOpt = SEA.opt;
-		// The `auth` record of an old account: {ek: encrypted keys, s: salt}.
-		function isOldAuth(value) {
-			return Object.keys(value).sort().join() === 'ek,s';
-		}
 		// Verifies data written by old SEA versions. The signature is tried as base64 (or opt.encode),
 		// then as utf8. Throws if nothing matches.
 		// Also leaves soul, key, value and state of the last message in SEA.opt.fall_*, which
@@ -927,9 +925,10 @@
 			}
 			const parsed = await settings.parse(json.m);
 			// Old versions hashed the parsed message, converted to text. That text is "[object Object]"
-			// for every object, and old accounts published a signature of it with their `auth` record.
-			// So it proves nothing: only accept it for such a record, never for other objects.
-			if (parsed + '' === '[object Object]' && !(typeof json.m === 'string' && isOldAuth(parsed))) {
+			// for every object, and old accounts published a signature of it with their `auth` record
+			// ({ek: encrypted keys, s: salt}). So it proves nothing, and is never accepted. The login
+			// checks such a record in another way: the keys in it must belong to the account.
+			if (parsed + '' === '[object Object]') {
 				throw 'Signature did not match.';
 			}
 			const hash = shim.Buffer.from(
@@ -1434,7 +1433,7 @@
 		if (SEA.window) {
 			Gun = SEA.window.GUN || { chain: {} };
 		} else {
-			Gun = USE((undefined + '' === typeof MODULE ? '.' : '') + './gun', 1);
+			Gun = require('./gun');
 		}
 		SEA.GUN = Gun;
 
@@ -1493,10 +1492,7 @@
 	USE((module) => {
 		// gun.then(callback, opt): the value of gun.once() as a promise. Defining `then` also makes
 		// chains awaitable.
-		const Gun =
-			'undefined' !== typeof GUN
-				? GUN || { chain: {} }
-				: USE(('undefined' === typeof MODULE ? '.' : '') + './gun', 1);
+		const Gun = 'undefined' !== typeof GUN ? GUN || { chain: {} } : require('./gun');
 		Gun.chain.then = function (callback, opt) {
 			const gun = this;
 			const promise = new Promise((resolve) => {
@@ -1821,8 +1817,16 @@
 					act.enc = null;
 					return act.b();
 				}
-				act.half = half;
-				act.f(act.data);
+				// The record may be unsigned (old accounts) or come from a store that anyone could write to,
+				// so the decrypted key must be the private half of the account's public key.
+				ownsKey(get(act.data, 'pub'), get(half, 'priv')).then((owns) => {
+					if (!owns) {
+						act.enc = null;
+						return act.b();
+					}
+					act.half = half;
+					act.f(act.data);
+				});
 			};
 			// f: assemble the full pair from the given pair, the account and the decrypted half.
 			act.f = function (pair) {
@@ -1970,6 +1974,20 @@
 			}
 			return gun;
 		};
+		// True if `priv` is the private signing key of `pub`: a signature made with it must verify.
+		async function ownsKey(pub, priv) {
+			if (typeof pub !== 'string' || typeof priv !== 'string') {
+				return false;
+			}
+			try {
+				const challenge = SEA.random(16).toString('base64');
+				const signed = await SEA.sign(challenge, { pub, priv });
+				return signed !== undefined && (await SEA.verify(signed, pub)) === challenge;
+			} catch (error) {
+				// With SEA.throw set, a signature that does not match is an exception.
+				return false;
+			}
+		}
 		// Parses JSON text; {} if invalid. Non-strings are returned as they are.
 		function parseObject(value) {
 			if (typeof value !== 'string') {
@@ -2178,7 +2196,7 @@
 		const settings = USE('./settings');
 		const hasOwn = shim.has;
 		const get = shim.get;
-		const Gun = (SEA.window || '').GUN || USE(('undefined' === typeof MODULE ? '.' : '') + './gun', 1);
+		const Gun = (SEA.window || '').GUN || require('./gun');
 
 		// Like String.match(target, pattern), except that a {'*': prefix} pattern only matches at
 		// path boundaries: 'inbox' matches 'inbox' and 'inbox/a', but not 'inbox2'.
@@ -2208,6 +2226,22 @@
 			}
 			return String.match(target, pattern);
 		}
+
+		// put() does its work later: it first looks up souls, and then every property passes check()
+		// in a turn of its own. A user who leaves meanwhile (user.leave() right after a put) would have
+		// that write refused as unsigned. So put() notes who is logged in when it is called, under the
+		// graph that it sends: writers maps that graph to the key pair. The pair is never sent.
+		const writers = new WeakMap();
+		const chainPut = Gun.chain.put;
+		Gun.chain.put = function (data, callback, job) {
+			const pair = get(get(get(this._.root, 'user'), '_'), 'sea');
+			if (pair && !(job && job.run)) {
+				job = Object.assign({}, job);
+				job.graph = job.graph || Object.create(null);
+				writers.set(job.graph, pair);
+			}
+			return chainPut.call(this, data, callback, job);
+		};
 
 		// Runs when a gun instance is created and whenever its options change.
 		Gun.on('opt', function (context) {
@@ -2250,6 +2284,10 @@
 				SEA.opt.pack(put, (raw) => {
 					SEA.verify(raw, false, (data) => {
 						put['='] = SEA.opt.unpack(data, key, put, true);
+						if (put['='] === undefined && state < SEA.opt.shuffle_attack) {
+							// Stored by a version from before 2019, as 'SEA{"m": value, "s": signature}'.
+							put['='] = oldMessage(value);
+						}
 						eve.to.next(msg);
 					});
 				});
@@ -2288,9 +2326,11 @@
 				check.hash(eve, msg, value, key, soul, context, reject);
 				return;
 			}
-			candidate = SEA.opt.pub(soul);
-			if (candidate) {
-				check.pub(eve, msg, value, key, soul, context, reject, context.user || '', candidate);
+			// A constant of its own, not `candidate`: the minifier of webpack 5.114 writes the
+			// assignment and the test as `candidate = pub(soul) ? … : …`, which passes on the old value.
+			const pub = SEA.opt.pub(soul);
+			if (pub) {
+				check.pub(eve, msg, value, key, soul, context, reject, context.user || '', pub);
 				return;
 			}
 			check.any(eve, msg, value, key, soul, context, reject, context.user || '');
@@ -2538,10 +2578,11 @@
 
 			const rawStar = get(raw, '*');
 			const rawPlus = get(raw, '+');
-			const myIdentity = get(user, 'is');
-			const myPub = get(myIdentity, 'pub');
-			const myPair = get(get(user, '_'), 'sea');
 			const meta = msg._ || 0;
+			// A write is signed by the user who made it, also when they have left since (see writers).
+			const writer = writers.get(get(meta.msg && hasOwn.call(meta, 'msg') && meta.msg, 'put'));
+			const myPair = writer || get(get(user, '_'), 'sea');
+			const myPub = writer ? get(writer, 'pub') : get(get(user, 'is'), 'pub');
 			const putOptions = get(meta.msg && hasOwn.call(meta, 'msg') && meta.msg, 'opt');
 			const certOption = get(putOptions, 'cert');
 			if (
@@ -2620,6 +2661,9 @@
 				SEA.opt.pack(msg.put, (packed) => {
 					SEA.verify(packed, keyPub, (data) => {
 						data = SEA.opt.unpack(data, key, msg.put, allowLegacy);
+						if (data === undefined && allowLegacy) {
+							data = oldAuth(soul, key, value, msg.put['>'], keyPub, context);
+						}
 						// Not signed by keyPub, or signed for another soul, key or state.
 						if (data === undefined) {
 							return reject('Unverified data.');
@@ -2661,6 +2705,45 @@
 				})
 				.on.on('secure', msg);
 		};
+
+		// The `auth` record of an account made before 2019: {ek: encrypted keys, s: salt}. Its
+		// signature proves nothing (see SEA.opt.fall_verify), so it cannot be verified here. Where old
+		// data is allowed, it is taken as it is when no `auth` of this account is known yet, and never
+		// replaces one: user.auth() only logs in with keys that belong to the account, and then saves
+		// the record again in the current format. Returns the record, or undefined.
+		function oldAuth(soul, key, value, state, pub, context) {
+			if (key !== 'auth' || soul !== '~' + pub || !(state < SEA.opt.shuffle_attack)) {
+				return;
+			}
+			const known = get(context.graph[soul], 'auth');
+			if (known !== undefined && known !== value) {
+				return;
+			}
+			const record = oldMessage(value);
+			if (!record || typeof record !== 'object' || Object.keys(record).sort().join() !== 'ek,s') {
+				return;
+			}
+			return record;
+		}
+
+		// The message in a value of the format from before 2019, 'SEA{"m": message, "s": signature}', or
+		// undefined. The signature is not checked.
+		function oldMessage(value) {
+			if (typeof value !== 'string' || value.slice(0, 4) !== 'SEA{') {
+				return;
+			}
+			try {
+				const signed = JSON.parse(value.slice(3));
+				if (!hasOwn.call(signed, 'm') || typeof signed.s !== 'string') {
+					return;
+				}
+				try {
+					return typeof signed.m === 'string' ? JSON.parse(signed.m) : signed.m;
+				} catch (error) {
+					return signed.m;
+				}
+			} catch (error) {}
+		}
 
 		// The text to store for a verified value: only the fields that were checked, in the order they
 		// had. Otherwise any peer could add fields, spaces or signature padding to someone's signed

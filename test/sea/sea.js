@@ -321,7 +321,10 @@ var Gun;
 						priv: 'leIA-BOFLECsOOdT_B8B0s1Ii0VHZZGlHz8q_dK-xLs',
 						epriv: '1BTJpYdwSLesrtuB7pYQdsrFHsxKSJ-d9PXt2qp6NyQ'
 					};
-					const auth = await SEA.verify(oldUser.auth, oldUser.pub);
+					// The signature of this record is of the text "[object Object]", so it proves nothing and is
+					// refused. The login checks instead that the keys in it belong to the account.
+					expect(await SEA.verify(oldUser.auth, oldUser.pub)).to.be(undefined);
+					const auth = await SEA.verify(oldUser.auth, false);
 					const proof = await SEA.work(password, auth.s, null, { encode: 'utf8' });
 					const decryptedKeys = await SEA.decrypt(auth.ek, proof, null);
 					expect(decryptedKeys.priv).to.be(expectedKeys.priv);

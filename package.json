@@ -7,7 +7,16 @@
   "bin": {
     "gun": "./lib/exit.js"
   },
-  "browser": "browser.js",
+  "browser": {
+    "./index.js": "./browser.js",
+    "./lib/text-encoding": false,
+    "./lib/text-encoding/index.js": false,
+    "@peculiar/webcrypto": false,
+    "buffer": false,
+    "crypto": false
+  },
+  "unpkg": "gun.js",
+  "jsdelivr": "gun.js",
   "scripts": {
     "start": "node examples/http.js",
     "debug": "node --prof-process --preprocess -j isolate*.log > v8data.json && rm isolate*.log && echo 'drag & drop ./v8data.json into https://mapbox.github.io/flamebearer/'",

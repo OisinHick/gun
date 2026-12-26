@@ -5,7 +5,7 @@ const SEA = require('./sea');
 if (SEA.window) {
 	Gun = SEA.window.GUN || { chain: {} };
 } else {
-	Gun = require((undefined + '' === typeof MODULE ? '.' : '') + './gun', 1);
+	Gun = require('../gun');
 }
 SEA.GUN = Gun;
 

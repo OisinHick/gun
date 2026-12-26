@@ -12,7 +12,7 @@ const shim = require('./shim');
 const settings = require('./settings');
 const hasOwn = shim.has;
 const get = shim.get;
-const Gun = (SEA.window || '').GUN || require(('undefined' === typeof MODULE ? '.' : '') + './gun', 1);
+const Gun = (SEA.window || '').GUN || require('../gun');
 
 // Like String.match(target, pattern), except that a {'*': prefix} pattern only matches at
 // path boundaries: 'inbox' matches 'inbox' and 'inbox/a', but not 'inbox2'.
@@ -42,6 +42,22 @@ function matchPath(target, pattern) {
 	}
 	return String.match(target, pattern);
 }
+
+// put() does its work later: it first looks up souls, and then every property passes check()
+// in a turn of its own. A user who leaves meanwhile (user.leave() right after a put) would have
+// that write refused as unsigned. So put() notes who is logged in when it is called, under the
+// graph that it sends: writers maps that graph to the key pair. The pair is never sent.
+const writers = new WeakMap();
+const chainPut = Gun.chain.put;
+Gun.chain.put = function (data, callback, job) {
+	const pair = get(get(get(this._.root, 'user'), '_'), 'sea');
+	if (pair && !(job && job.run)) {
+		job = Object.assign({}, job);
+		job.graph = job.graph || Object.create(null);
+		writers.set(job.graph, pair);
+	}
+	return chainPut.call(this, data, callback, job);
+};
 
 // Runs when a gun instance is created and whenever its options change.
 Gun.on('opt', function (context) {
@@ -84,6 +100,10 @@ function check(msg) {
 		SEA.opt.pack(put, (raw) => {
 			SEA.verify(raw, false, (data) => {
 				put['='] = SEA.opt.unpack(data, key, put, true);
+				if (put['='] === undefined && state < SEA.opt.shuffle_attack) {
+					// Stored by a version from before 2019, as 'SEA{"m": value, "s": signature}'.
+					put['='] = oldMessage(value);
+				}
 				eve.to.next(msg);
 			});
 		});
@@ -122,9 +142,11 @@ function check(msg) {
 		check.hash(eve, msg, value, key, soul, context, reject);
 		return;
 	}
-	candidate = SEA.opt.pub(soul);
-	if (candidate) {
-		check.pub(eve, msg, value, key, soul, context, reject, context.user || '', candidate);
+	// A constant of its own, not `candidate`: the minifier of webpack 5.114 writes the
+	// assignment and the test as `candidate = pub(soul) ? … : …`, which passes on the old value.
+	const pub = SEA.opt.pub(soul);
+	if (pub) {
+		check.pub(eve, msg, value, key, soul, context, reject, context.user || '', pub);
 		return;
 	}
 	check.any(eve, msg, value, key, soul, context, reject, context.user || '');
@@ -372,10 +394,11 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 
 	const rawStar = get(raw, '*');
 	const rawPlus = get(raw, '+');
-	const myIdentity = get(user, 'is');
-	const myPub = get(myIdentity, 'pub');
-	const myPair = get(get(user, '_'), 'sea');
 	const meta = msg._ || 0;
+	// A write is signed by the user who made it, also when they have left since (see writers).
+	const writer = writers.get(get(meta.msg && hasOwn.call(meta, 'msg') && meta.msg, 'put'));
+	const myPair = writer || get(get(user, '_'), 'sea');
+	const myPub = writer ? get(writer, 'pub') : get(get(user, 'is'), 'pub');
 	const putOptions = get(meta.msg && hasOwn.call(meta, 'msg') && meta.msg, 'opt');
 	const certOption = get(putOptions, 'cert');
 	if (
@@ -454,6 +477,9 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 		SEA.opt.pack(msg.put, (packed) => {
 			SEA.verify(packed, keyPub, (data) => {
 				data = SEA.opt.unpack(data, key, msg.put, allowLegacy);
+				if (data === undefined && allowLegacy) {
+					data = oldAuth(soul, key, value, msg.put['>'], keyPub, context);
+				}
 				// Not signed by keyPub, or signed for another soul, key or state.
 				if (data === undefined) {
 					return reject('Unverified data.');
@@ -495,6 +521,45 @@ check.any = function (eve, msg, value, key, soul, context, reject) {
 		})
 		.on.on('secure', msg);
 };
+
+// The `auth` record of an account made before 2019: {ek: encrypted keys, s: salt}. Its
+// signature proves nothing (see SEA.opt.fall_verify), so it cannot be verified here. Where old
+// data is allowed, it is taken as it is when no `auth` of this account is known yet, and never
+// replaces one: user.auth() only logs in with keys that belong to the account, and then saves
+// the record again in the current format. Returns the record, or undefined.
+function oldAuth(soul, key, value, state, pub, context) {
+	if (key !== 'auth' || soul !== '~' + pub || !(state < SEA.opt.shuffle_attack)) {
+		return;
+	}
+	const known = get(context.graph[soul], 'auth');
+	if (known !== undefined && known !== value) {
+		return;
+	}
+	const record = oldMessage(value);
+	if (!record || typeof record !== 'object' || Object.keys(record).sort().join() !== 'ek,s') {
+		return;
+	}
+	return record;
+}
+
+// The message in a value of the format from before 2019, 'SEA{"m": message, "s": signature}', or
+// undefined. The signature is not checked.
+function oldMessage(value) {
+	if (typeof value !== 'string' || value.slice(0, 4) !== 'SEA{') {
+		return;
+	}
+	try {
+		const signed = JSON.parse(value.slice(3));
+		if (!hasOwn.call(signed, 'm') || typeof signed.s !== 'string') {
+			return;
+		}
+		try {
+			return typeof signed.m === 'string' ? JSON.parse(signed.m) : signed.m;
+		} catch (error) {
+			return signed.m;
+		}
+	} catch (error) {}
+}
 
 // The text to store for a verified value: only the fields that were checked, in the order they
 // had. Otherwise any peer could add fields, spaces or signature padding to someone's signed

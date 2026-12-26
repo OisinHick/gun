@@ -111,8 +111,16 @@ User.prototype.auth = function (...args) {
 			act.enc = null;
 			return act.b();
 		}
-		act.half = half;
-		act.f(act.data);
+		// The record may be unsigned (old accounts) or come from a store that anyone could write to,
+		// so the decrypted key must be the private half of the account's public key.
+		ownsKey(get(act.data, 'pub'), get(half, 'priv')).then((owns) => {
+			if (!owns) {
+				act.enc = null;
+				return act.b();
+			}
+			act.half = half;
+			act.f(act.data);
+		});
 	};
 	// f: assemble the full pair from the given pair, the account and the decrypted half.
 	act.f = function (pair) {
@@ -260,6 +268,20 @@ User.prototype.auth = function (...args) {
 	}
 	return gun;
 };
+// True if `priv` is the private signing key of `pub`: a signature made with it must verify.
+async function ownsKey(pub, priv) {
+	if (typeof pub !== 'string' || typeof priv !== 'string') {
+		return false;
+	}
+	try {
+		const challenge = SEA.random(16).toString('base64');
+		const signed = await SEA.sign(challenge, { pub, priv });
+		return signed !== undefined && (await SEA.verify(signed, pub)) === challenge;
+	} catch (error) {
+		// With SEA.throw set, a signature that does not match is an exception.
+		return false;
+	}
+}
 // Parses JSON text; {} if invalid. Non-strings are returned as they are.
 function parseObject(value) {
 	if (typeof value !== 'string') {

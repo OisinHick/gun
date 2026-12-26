@@ -82,18 +82,20 @@ if (!api.TextDecoder && typeof TextDecoder !== 'undefined') {
 	api.TextEncoder = TextEncoder;
 }
 if (!api.TextDecoder) {
-	const { TextEncoder, TextDecoder } = require(
-		(undefined + '' === typeof MODULE ? '.' : '') + './lib/text-encoding',
-		1
-	);
+	const { TextEncoder, TextDecoder } = require('../lib/text-encoding');
 	api.TextDecoder = TextDecoder;
 	api.TextEncoder = TextEncoder;
 }
 if (!api.crypto) {
 	try {
-		crypto = require('crypto', 1);
+		crypto = require('crypto');
+		// A bundle for browsers has an empty object here (see "browser" in package.json).
+		if (typeof crypto.randomBytes !== 'function') {
+			crypto = undefined;
+			throw new Error('No Node crypto.');
+		}
 		Object.assign(api, { crypto, random: (length) => api.Buffer.from(crypto.randomBytes(length)) });
-		const { Crypto: WebCrypto } = require('@peculiar/webcrypto', 1);
+		const { Crypto: WebCrypto } = require('@peculiar/webcrypto');
 		api.ossl = api.subtle = new WebCrypto({ directory: 'ossl' }).subtle;
 	} catch (error) {
 		// The package is optional: fall back to the WebCrypto built into Node or globalThis.

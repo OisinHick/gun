@@ -110,13 +110,18 @@
 		// peer.sub is a Map of soul -> Map of key -> 1 ('' meaning every key), peer.lex the LEX queries for souls.
 		const MAX_SUBSCRIPTIONS = 9999; // per peer; one that asks for more gets every write
 		root.on('in', function (msg) {
-			const via = (msg._ || '').via;
-			const get = msg.get;
-			if (get && via && !via.url && !via.all) {
-				subscribe(via, get['#'], get['.']);
-			}
+			heardGet(msg, (msg._ || '').via);
 			this.to.next(msg);
 		});
+		// The same request can come from the peer itself and, passed on, from a relay. The mesh drops the one
+		// that comes last; when that is the peer's own, this is where we hear of it.
+		mesh.again = heardGet;
+		function heardGet(msg, peer) {
+			const get = msg && hasOwn.call(msg, 'get') && msg.get;
+			if (get && peer && !peer.url && !peer.all) {
+				subscribe(peer, get['#'], get['.']);
+			}
+		}
 		function subscribe(peer, soul, key) {
 			if (soul && typeof soul === 'object') {
 				const queries = peer.lex || (peer.lex = []);

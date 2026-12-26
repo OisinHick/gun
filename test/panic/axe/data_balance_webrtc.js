@@ -319,21 +319,23 @@ describe('The Holy Grail AXE Test!', function () {
 	it('Bob receive what Alice change via WebRTC.', function () {
 		return bob.run(function (test) {
 			test.async();
-			ref.once(function (data) {
-				if (data === 'Superpeer? Where are you?') {
-					console.log('[OK] Bob received data via WebRTC: ', data);
-					return test.done();
-				} else {
-					const rtc = Object.values(gun.back('opt.peers')).filter((peer) => !peer.url && peer.wire).length;
-					const err =
-						'[FAIL] Bob MUST receive: "Superpeer? Where are you?", but receive: ' +
-						data +
-						' (WebRTC connections: ' +
-						rtc +
-						')';
-					return test.fail(err);
+			// Not once(): the browsers send in batches of a second (the `wait` option), so the write can still be
+			// on its way when this step starts.
+			let last;
+			ref.on(function (data, key, msg, listener) {
+				last = data;
+				if (data !== 'Superpeer? Where are you?') {
+					return;
 				}
+				clearTimeout(test.to);
+				listener.off();
+				console.log('[OK] Bob received data via WebRTC: ', data);
+				test.done();
 			});
+			test.to = setTimeout(function () {
+				const rtc = Object.values(gun.back('opt.peers')).filter((peer) => !peer.url && peer.wire).length;
+				test.fail('[FAIL] Bob MUST receive: "Superpeer? Where are you?", but receive: ' + last + ' (WebRTC connections: ' + rtc + ')');
+			}, 4000);
 		});
 	});
 
@@ -360,21 +362,23 @@ describe('The Holy Grail AXE Test!', function () {
 	it("Alice MUST receive 'Alice, can you hear me?' via WebRTC.", function () {
 		return alice.run(function (test) {
 			test.async();
-			ref.once(function (data) {
-				if (data === 'Alice, can you hear me?') {
-					console.log('[OK] Alice received data via WebRTC: ', data);
-					return test.done();
-				} else {
-					const rtc = Object.values(gun.back('opt.peers')).filter((peer) => !peer.url && peer.wire).length;
-					const err =
-						'[FAIL] Alice MUST receive: "Alice, can you hear me?", but receive: ' +
-						data +
-						' (WebRTC connections: ' +
-						rtc +
-						')';
-					return test.fail(err);
+			// Not once(): the browsers send in batches of a second (the `wait` option), so the write can still be
+			// on its way when this step starts.
+			let last;
+			ref.on(function (data, key, msg, listener) {
+				last = data;
+				if (data !== 'Alice, can you hear me?') {
+					return;
 				}
+				clearTimeout(test.to);
+				listener.off();
+				console.log('[OK] Alice received data via WebRTC: ', data);
+				test.done();
 			});
+			test.to = setTimeout(function () {
+				const rtc = Object.values(gun.back('opt.peers')).filter((peer) => !peer.url && peer.wire).length;
+				test.fail('[FAIL] Alice MUST receive: "Alice, can you hear me?", but receive: ' + last + ' (WebRTC connections: ' + rtc + ')');
+			}, 4000);
 		});
 	});
 
@@ -420,15 +424,22 @@ describe('The Holy Grail AXE Test!', function () {
 	it("Bob MUST receive 'Yes Bob! Thanks for asking!'", function () {
 		return bob.run(function (test) {
 			test.async();
-			ref.once(function (data) {
-				if (data === 'Yes Bob! Thanks for asking!') {
-					console.log('[OK] Bob received the data change: ', data);
-					return test.done();
-				} else {
-					const err = '[FAIL] Bob MUST receive: "Yes Bob! Thanks for asking!", but receive: ' + data;
-					return test.fail(err);
+			// Not once(): the browsers send in batches of a second (the `wait` option), so the write can still be
+			// on its way when this step starts.
+			let last;
+			ref.on(function (data, key, msg, listener) {
+				last = data;
+				if (data !== 'Yes Bob! Thanks for asking!') {
+					return;
 				}
+				clearTimeout(test.to);
+				listener.off();
+				console.log('[OK] Bob received the data change: ', data);
+				test.done();
 			});
+			test.to = setTimeout(function () {
+				test.fail('[FAIL] Bob MUST receive: "Yes Bob! Thanks for asking!", but receive: ' + last);
+			}, 4000);
 		});
 	});
 

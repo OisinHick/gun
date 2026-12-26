@@ -3902,6 +3902,10 @@
 				}
 				let field = checkDuplicate(id);
 				if (field) {
+					// Heard before, from another peer. Routing may still want to know that this peer sent it too.
+					if (mesh.again) {
+						mesh.again(msg, peer);
+					}
 					return;
 				}
 				const hash = msg['##'];
@@ -3914,9 +3918,11 @@
 				// Peers it was already sent to.
 				field = msg['><'];
 				if (typeof field === 'string' && field && hasOwn.call(msg, '><')) {
+					// Up to 9 names; the sender lists 7 at most. (Cutting the text at 99 characters, as before, lost
+					// most of a list of urls, and the peers in it got the message a second time.)
 					field
-						.slice(0, 99)
-						.split(',')
+						.slice(0, 2048)
+						.split(',', 9)
 						.forEach(
 							function (peerId) {
 								this[peerId] = 1;
@@ -4435,7 +4441,7 @@
 				peer.moved = chosenUrl; // gun/axe.js: do not look for another relay
 				delete opt.peers[backUrl];
 				mesh.bye(peer);
-				const chosen = { id: chosenUrl, url: chosenUrl };
+				const chosen = (opt.peers[chosenUrl] = { id: chosenUrl, url: chosenUrl });
 				mesh.hi(chosen);
 				setTimeout(() => {
 					if (chosen.met || opt.peers[chosenUrl] !== chosen) {

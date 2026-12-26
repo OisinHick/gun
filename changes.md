@@ -896,6 +896,10 @@ Tests: `test/bug/relay-mob.js`, `test/bug/relay-restart.js`, `test/bug/axe-webrt
 - A relay with an older version cannot show that it is a relay: a new relay that did not dial it does not answer
   its `resub`.
 - `gun.min.js` is still the build of 2022.
+- `test/panic/3puts.js` fails in most runs: of 1,000 writes in one turn, about 300 are not acknowledged by the other
+  browser. This is older than Phase 7 (2 of 10 runs passed before it, 4 of 10 after), and the cause is not known.
+- `test/panic/scale.js` does not finish within 100 seconds, before and after Phase 7. Not run: `livestream` (camera),
+  `level` and `curl-server` (extra packages), `radisk_split_failure`, and `bug/1243` (Heroku).
 
 | Batch | Command | Result |
 |---|---|---|
@@ -903,3 +907,4 @@ Tests: `test/bug/relay-mob.js`, `test/bug/relay-restart.js`, `test/bug/axe-webrt
 | Phase 7 | `test/rad/rad.js` / `test/rad/book.js` | 40-0-0 / 42-0-0 |
 | Phase 7 | Chromium: `test/mocha.html` / `test/rad/mocha.html` | 237-0-0 / 42-0-0 |
 | Phase 7 | the eight tests in `test/panic/axe` | all pass, 92 checks |
+| Phase 7 | the other 28 PANIC tests that were run | 26 pass; `3puts` and `scale`, see Left open |

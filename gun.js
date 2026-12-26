@@ -1451,10 +1451,13 @@
 				if (state > now) {
 					// TODO: verify SEA before HAM deferral so invalid future writes aren't relayed or timer-queued.
 					ctx.lag++;
+					ctx.waiting = (ctx.waiting || 0) + 1;
 					// setTimeout only supports 32-bit delays.
 					setTimeout(
 						() => {
+							ctx.waiting--;
 							ham(value, key, soul, state, msg);
+							ackSuperseded(ctx); // a newer write can have arrived meanwhile
 						},
 						(scratch = state - now) > MAX_TIMEOUT ? MAX_TIMEOUT : scratch
 					);
@@ -1470,6 +1473,7 @@
 					if (!ctx.via && !msg['@']) {
 						removeField(ctx, soul, key); // SEA never signs a skipped field, so it must not be sent
 					}
+					ctx.superseded = 1;
 					return;
 				}
 				let unwritten = false;
@@ -1640,6 +1644,11 @@
 			// original put on 'out' to peers, unless it errored or nothing new was accepted.
 			function fire(ctx, msg) {
 				if (ctx.stop) {
+					// A field that ham() had postponed is done. Without this, its write is never acknowledged.
+					if (!ctx.err && ctx.stun > 0) {
+						ctx.stun--;
+					}
+					ackSuperseded(ctx);
 					return;
 				}
 				// TODO: SEA's 'forget' feature depends on this counter. Change both together.
@@ -1673,6 +1682,7 @@
 				if (!msg || ctx.err || msg.err) {
 					return;
 				}
+				ackSuperseded(ctx);
 				if (ctx.cut && msg.put && Object.empty(msg.put)) {
 					return;
 				}
@@ -1730,6 +1740,24 @@
 				}
 				sendCombinedAck(ctx);
 			}
+			// A write that arrives after a newer one of the same fields has nothing to save, so no storage answers it.
+			// Tell the writer that it is dealt with, or it gets "No ACK yet". Only a peer with a disk does so.
+			function ackSuperseded(ctx) {
+				const msg = ctx.msg;
+				const store = ctx.root && ctx.root.opt.store;
+				if (!ctx.stop || ctx.waiting || !ctx.superseded || !ctx.via || !store || !store.stats) {
+					return; // fire(), or the timer of ham(), calls this again
+				}
+				if (!msg || !msg.ok || msg['@'] || ctx.err) {
+					return;
+				}
+				if (ctx.all > (ctx.dropped || 0)) {
+					sendCombinedAck(ctx); // storage answers for the other fields, if it has not yet
+					return;
+				}
+				ctx.superseded = 0;
+				ctx.root.on('in', { '@': ctx['#'], ok: msg.ok });
+			}
 			function sendCombinedAck(ctx) {
 				if (!ctx || !ctx.root) {
 					return;
@@ -1781,6 +1809,11 @@
 						!(ctx.miss && objectHas(ctx, 'miss')))
 				) {
 					removeField(ctx, soul, key);
+					ctx.dropped = (ctx.dropped || 0) + 1;
+					ctx.acks = (ctx.acks || 0) + 1; // storage will not answer for this field
+					if (state < currentState) {
+						ctx.superseded = 1;
+					}
 					return true;
 				}
 			}

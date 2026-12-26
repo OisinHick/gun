@@ -891,6 +891,10 @@ Tests: `test/bug/relay-mob.js`, `test/bug/relay-restart.js`, `test/bug/axe-webrt
   from. The write then had nothing new, so it was not passed on or acknowledged: in `test/panic/3puts.js`, about 300 of
   1,000. A peer now remembers for a while which fields came that way, and lets the first write of each through. The test
   passes in every run (60 of 60, and 20 of 20 on the final code). Test: `test/bug/relay-answers.js`.
+- **"No ACK yet" for writes that were fine.** Upstream has both of these as well. A write of a peer whose clock is a little
+  ahead is postponed by the receiver; it was saved, but never acknowledged. And a write that arrived after a newer one of
+  the same field was dropped without an answer; a peer with a disk now acknowledges it. `test/panic/map-late-subscribe.js`
+  failed in 3 of 20 runs (upstream too), and now in 0 of 80. Test: `test/bug/relay-answers.js`.
 - **Old account records on disk.** With `SEA.opt.legacy`, storage is asked as well before a record is accepted; when it
   does not answer, the record is refused. Test: `test/bug/sea-account.js`.
 - **Nodes in several parts.** `on()` waits up to 50 ms for the other parts of an answer. A node of 60 fields gives one
@@ -928,8 +932,9 @@ Safari or very large stores, and are dropped as well.
 ### Left open
 
 - `gun.min.js` is still the build of 2022.
-- `test/panic/chat.js` can stall when other GUN processes run on the same network, which share its multicast group (also
-  with the code before). On its own: 0 of 75 runs.
+- `test/panic/chat.js` (100,000 items) stalls now and then: 2 of about 160 runs, and also with the code before. It did not
+  happen in 110 runs with tracing, so the cause is not known.
+- `test/panic/chat-user.js` failed once in 37 runs with "No ACK yet", while other programs kept the processor busy.
 - Not run: `test/panic/scale.js` and `speak.js` (the `panic-client` package did not connect over HTTPS here, so they stop
   before GUN starts), `livestream` (camera), `level` and `curl-server` (extra packages), `radisk_split_failure`, and
   `bug/1243` (Heroku).

@@ -72,6 +72,77 @@ describe('Relay', () => {
 		expect(passedOn('lower')).to.be(0);
 	});
 
+	// test/panic/map-late-subscribe.js: "No ACK yet" for a write that came after a newer one.
+	it('acknowledges a write that a newer one has replaced, when it has a disk', async function () {
+		this.timeout(9000);
+		const folder = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'gun-answers-'));
+		const acks = async (options) => {
+			const gun = Gun({ ...off, axe: false, stats: false, ...options });
+			const mesh = gun.back('opt.mesh');
+			const [alice, bob] = ['alice', 'bob'].map((id) => connect(mesh, id));
+			const send = (id, value, state, more) =>
+				mesh.hear(
+					{ '#': id, put: { a: { _: { '#': 'a', '>': { hello: state } }, hello: value } }, ...more },
+					alice
+				);
+			const ok = { ok: { '@': 3, '/': 1 } };
+			send('new', 'new', 7, ok);
+			await wait(600);
+			send('old', 'old', 5, ok);
+			send('unasked', 'old', 4);
+			// Two writes in one turn, the newer one first; the older one also has a field of its own.
+			const both = (id, hello, state) =>
+				mesh.hear(
+					{ '#': id, put: { b: { _: { '#': 'b', '>': { hello: state, [id]: 5 } }, hello, [id]: 1 } }, ...ok },
+					alice
+				);
+			both('first', 'new', 7);
+			both('second', 'old', 5);
+			await wait(600);
+			expect(gun._.graph.a.hello).to.be('new');
+			expect(bob.heard.some((msg) => msg['#'] === 'old')).to.be(false);
+			return ['new', 'old', 'unasked', 'first', 'second'].map(
+				(id) => alice.heard.filter((msg) => msg['@'] === id && msg.ok && !msg.err).length
+			);
+		};
+		expect(await acks({ radisk: true, rfs: true, file: folder + '/data' })).to.eql([1, 1, 0, 1, 1]);
+		expect(await acks({})).to.eql([0, 0, 0, 0, 0]);
+		require('fs').rmSync(folder, { recursive: true, force: true });
+	});
+
+	it('acknowledges writes of a peer whose clock is ahead', async function () {
+		this.timeout(9000);
+		const folder = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'gun-answers-'));
+		const gun = Gun({ ...off, axe: false, stats: false, radisk: true, rfs: true, file: folder + '/data' });
+		const mesh = gun.back('opt.mesh');
+		const alice = connect(mesh, 'alice');
+		const send = (id, soul, state) =>
+			mesh.hear(
+				{
+					'#': id,
+					put: { [soul]: { _: { '#': soul, '>': { hello: state } }, hello: id } },
+					ok: { '@': 3, '/': 1 }
+				},
+				alice
+			);
+		const now = Gun.state();
+		send('alone', 'a', now + 150);
+		send('older', 'b', now + 150);
+		send('newer', 'b', now + 100);
+		send('newest', 'b', now + 160);
+		await wait(1000);
+		const acks = (id) => alice.heard.filter((msg) => msg['@'] === id && msg.ok && !msg.err).length;
+		expect(['alone', 'older', 'newer', 'newest'].map(acks)).to.eql([1, 1, 1, 1]);
+		expect(gun._.graph.b.hello).to.be('newest');
+		// Postponed, and replaced before its time comes.
+		send('late', 'c', Gun.state() + 200);
+		gun._.graph.c = Gun.state.ify({}, 'hello', Gun.state() + 300, 'theirs', 'c');
+		await wait(800);
+		expect(acks('late')).to.be(1);
+		expect(gun._.graph.c.hello).to.be('theirs');
+		require('fs').rmSync(folder, { recursive: true, force: true });
+	});
+
 	describe('that dialed another relay, which dialed back', () => {
 		const url = 'http://other.invalid/gun';
 

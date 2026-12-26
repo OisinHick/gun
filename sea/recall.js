@@ -19,7 +19,7 @@ User.prototype.recall = function (opt, callback) {
 			root._.opt.remember = true;
 			(gun.back('user')._.opt || opt).remember = true;
 			if (session.pair) {
-				root.user().auth(JSON.parse(session.pair), callback);
+				root.user().auth(JSON.parse(session.pair), callback, { alias: session.alias });
 			}
 		}
 	} catch (error) {}

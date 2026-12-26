@@ -1,5 +1,6 @@
 ;(function(){
 
+const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 let logger;
 let eachKey;
 let setState;
@@ -321,6 +322,9 @@ Gun.ask = require('./ask');
 			if (ctx.via && msg['@'] && ctx.via.url && root.opt.mesh && root.opt.mesh.fix) {
 				root.opt.mesh.fix(soul, key, currentState, currentValue, ctx.via, msg['@']);
 			}
+			if (!ctx.via && !msg['@']) {
+				removeField(ctx, soul, key); // SEA never signs a skipped field, so it must not be sent
+			}
 			return;
 		}
 		if (state === currentState && !(ctx.faith && objectHas(ctx, 'faith'))) {
@@ -449,7 +453,7 @@ Gun.ask = require('./ask');
 		if (ctx.hatch) {
 			ctx.hatch();
 		} // TODO: rework how this and put interact.
-		setTimeout.each(ctx.match, (callback) => {
+		scheduler.each(ctx.match, (callback) => {
 			if (callback) {
 				callback();
 			}
@@ -706,7 +710,7 @@ Gun.ask = require('./ask');
 				if (!keysLeft) {
 					return;
 				}
-				setTimeout.turn(sendChunk);
+				scheduler.turn(sendChunk);
 			})();
 		}
 		// TODO: "Not found" is a sensitive answer; storage adapters should handle it individually.
@@ -783,7 +787,7 @@ eachKey = function (object, visit) {
 hasOwn = Object.prototype.hasOwnProperty;
 objectHas = Object.has;
 randomText = String.random;
-runInTurn = setTimeout.turn;
+runInTurn = scheduler.turn;
 isValid = Gun.valid;
 getState = Gun.state.is;
 setState = Gun.state.ify;

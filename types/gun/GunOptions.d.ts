@@ -24,6 +24,12 @@ export type GunOptions =
       /** default: true, persists local (browser) data to localStorage. */
       localStorage: boolean;
 
+      /** How many milliseconds to wait for an answer or an acknowledgement. Default: 9000. */
+      lack: number;
+
+      /** A storage adapter for Radisk: `{put(file, data, cb), get(file, cb), list(cb)}`. */
+      store: any;
+
       /** uuid allows you to override the default 24 random alphanumeric soul generator with your own function. */
       uuid(): string;
 

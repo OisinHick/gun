@@ -1,5 +1,6 @@
 ;(function(){
 
+const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 let hasOwn;
 let noop;
 require('./shim');
@@ -17,7 +18,7 @@ function Mesh(root) {
 	opt.max = opt.max || (opt.memory ? opt.memory * 999 * 999 : 300000000) * 0.3;
 	opt.pack = opt.pack || opt.max * 0.01 * 0.01;
 	opt.puff = opt.puff || 9; // TODO: benchmark at start and choose this automatically.
-	const runInTurn = setTimeout.turn || setTimeout;
+	const runInTurn = scheduler.turn || setTimeout;
 	const parse =
 		opt.parseAsync ||
 		JSON.parseAsync ||
@@ -596,7 +597,7 @@ function Mesh(root) {
 		// Send what was queued while the peer was offline.
 		pending = peer.queue;
 		peer.queue = [];
-		setTimeout.each(
+		scheduler.each(
 			pending || [],
 			(msg) => {
 				send(msg, peer);
@@ -708,13 +709,13 @@ function Mesh(root) {
 					'Warning: You have more than 10K live GETs, which might use more bandwidth than your screen can show - consider `.off()`.')
 			);
 		}
-		setTimeout.each(souls, (soul) => {
+		scheduler.each(souls, (soul) => {
 			const node = root.next[soul];
 			if ((node.ask || '')['']) {
 				mesh.say({ get: { '#': soul } }, peer);
 				return;
 			}
-			setTimeout.each(Object.keys(node.ask || ''), (key) => {
+			scheduler.each(Object.keys(node.ask || ''), (key) => {
 				if (!key) {
 					return;
 				}

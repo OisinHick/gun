@@ -5,7 +5,8 @@ export type GunMessagePut =
     }
   | {
       /** if there was a success message (none is required though) */
-      ok: { '': 1 };
+      ok: number | { '': 1 };
+      err?: undefined;
     };
 
 export type GunCallbackPut = (ack: GunMessagePut) => void;

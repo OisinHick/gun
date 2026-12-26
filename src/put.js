@@ -1,5 +1,6 @@
 ;(function(){
 
+const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 let noop;
 let setState;
 let isValid;
@@ -12,6 +13,7 @@ const Gun = require('./root');
 Gun.chain.put = function (data, callback, job) {
 	const gun = this;
 	const context = gun._;
+	Gun.on.reattach(context);
 	const root = context.root;
 	if (!job || !job.run) {
 		job = Object.assign({}, job); // the caller may use its options again
@@ -64,9 +66,7 @@ Gun.chain.put = function (data, callback, job) {
 				todo.push(parent);
 			}
 		}
-		if (key) {
-			(todo.path || (todo.path = [])).push(key);
-		}
+		const path = key ? (parent.path || []).concat(key) : parent.path || [];
 		validity = isValid(value);
 		if (!validity && !(isChain = Gun.is(value))) {
 			if (!Object.plain(value)) {
@@ -84,7 +84,7 @@ Gun.chain.put = function (data, callback, job) {
 							(scratch = [])
 						) || scratch.join('.')) +
 						'.' +
-						(todo.path || []).join('.')
+						path.join('.')
 				);
 				return;
 			}
@@ -110,7 +110,7 @@ Gun.chain.put = function (data, callback, job) {
 					it: value,
 					link: {},
 					todo: isChain ? [] : Object.keys(value).sort().reverse(),
-					path: (todo.path || []).slice(),
+					path,
 					up: parent
 				})
 			);
@@ -186,6 +186,10 @@ Gun.chain.put = function (data, callback, job) {
 				if (!knownSoul) {
 					stun(job, msg.$);
 				}
+				if (isChain && !soul && isValid((value._ || '').put) === true && value._.put !== null) {
+					ran.err(job, 'Only a node can be linked! Not "' + value._.put + '"!');
+					return;
+				}
 				if (!soul && !parent.link['#']) {
 					// The parent's soul is not known yet: wait for it.
 					(parent.wait || (parent.wait = [])).push(() => {
@@ -213,7 +217,7 @@ Gun.chain.put = function (data, callback, job) {
 				}
 				delete job.wait[waitId];
 				if (child.wait) {
-					setTimeout.each(child.wait, (resume) => {
+					scheduler.each(child.wait, (resume) => {
 						if (resume) {
 							resume();
 						}
@@ -270,16 +274,13 @@ function ran(job) {
 	if (job.todo.length || job.end || !Object.empty(job.wait)) {
 		return;
 	}
-	// A new empty object has no fields to send, only the link to it.
-	const souls = Object.keys(job.graph);
-	if (souls.length > 1) {
-		souls.forEach((soul) => {
-			if (!job.graph[soul]._['>']) {
-				delete job.graph[soul];
-			}
-		});
-	}
 	job.end = 1;
+	// A new empty object has a link to it, but no fields of its own to send.
+	Object.keys(job.graph).forEach((soul) => {
+		if (!job.graph[soul]._['>']) {
+			delete job.graph[soul];
+		}
+	});
 	const rootContext = job.$.back(-1)._;
 	const root = rootContext.root;
 	const askId = rootContext.ask(function (ack) {
@@ -296,6 +297,9 @@ function ran(job) {
 		}
 		job.ack(ack, this);
 	}, job.opt);
+	if (Object.empty(job.graph)) {
+		rootContext.ask(askId, { '@': askId, ok: 1 }); // nothing to save
+	}
 	ackCount = 0;
 	let heldReads = job.stun;
 	const finish = function () {
@@ -304,18 +308,18 @@ function ran(job) {
 			return;
 		}
 		ran.end(heldReads, root);
-		setTimeout.each(Object.keys((heldReads = heldReads.add || '')), (resume) => {
-			resume = heldReads[resume];
-			if (resume) {
-				resume();
-			}
-		});
+		const reads = Object.values(heldReads.add || '');
+		heldReads = undefined;
+		resumeReads(root, reads);
 	};
 	finish.hatch = finish; // read by fire(). TODO: not an official API yet
 	// TODO: Only for old API support. Remove in future.
 	if (job.ack && !job.ok) {
 		job.ok = job.acks || 9;
 	}
+	// This may run inside a get() that found a soul. Its root.pass must not hide the write from other listeners.
+	const pass = root.pass;
+	root.pass = undefined;
 	job.via._.on('out', {
 		put: (job.out = job.graph),
 		ok: job.ok && { '@': job.ok + 1 },
@@ -323,6 +327,30 @@ function ran(job) {
 		'#': askId,
 		_: finish
 	});
+	root.pass = pass;
+}
+// Runs held reads one after another. A read can finish the next put, which then has reads of its own
+// to resume. Those wait in the same queue: when nested, hundreds of puts overflow the stack.
+function resumeReads(root, reads) {
+	if (root.resuming) {
+		root.resuming.push(...reads);
+		return;
+	}
+	const queue = (root.resuming = reads);
+	const started = Date.now();
+	try {
+		while (queue.length && Date.now() - started < 9) {
+			const resume = queue.shift();
+			if (resume) {
+				resume();
+			}
+		}
+	} finally {
+		root.resuming = undefined;
+		if (queue.length) {
+			scheduler.turn(() => resumeReads(root, queue)); // let other work go first
+		}
+	}
 }
 ran.end = function (stunHandle, root) {
 	// a function is truthy too, and can still be called like the listener it replaces
@@ -363,7 +391,7 @@ function describeType(value, constructorFn) {
 }
 
 noop = function () {};
-runInTurn = setTimeout.turn;
+runInTurn = scheduler.turn;
 isValid = Gun.valid;
 setState = Gun.state.ify;
 	

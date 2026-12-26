@@ -17,7 +17,8 @@ Gun.chain.get.next = function (gun, lex) {
 	target = gun.chain()._;
 	target.lex = lex;
 	gun.on('in', function (msg) {
-		if (String.match(msg.get || (msg.put || '')['.'], lex['.'] || lex['#'] || lex)) {
+		const key = fieldOf(msg, gun._);
+		if (key !== undefined && String.match(key, lex['.'] || lex['#'] || lex)) {
 			target.on('in', msg);
 		}
 		this.to.next(msg);
@@ -46,6 +47,7 @@ Gun.chain.map = function (callbackOrLex) {
 		}
 		chains[filterId] = chain = gun.chain();
 		chain._.lex = lex || chain._.lex || context.lex;
+		chain._.mapped = true;
 		chain._.nix = gun.back('nix');
 		gun.on('in', linkMatchingChild, chain._);
 		return chain;
@@ -72,6 +74,29 @@ Gun.chain.map = function (callbackOrLex) {
 	});
 	return chain;
 };
+// The field a message is about. A message from a linked node has the key of the link in `get`.
+function fieldOf(msg, context) {
+	const field = (msg.put || '')['.'];
+	const source = msg.$._;
+	if (!source.has) {
+		return msg.get || field;
+	}
+	if (msg.$$ && context.mapped) {
+		return field; // a field of an item
+	}
+	// Several chains can stand for one link, so compare the key and what it links to.
+	while (
+		context &&
+		context !== source &&
+		!(context.get === source.has && (!context.link || context.link === source.link))
+	) {
+		context = context.back;
+	}
+	if (!context) {
+		return msg.get || field; // from a chain that is not above this one, such as an item of a map
+	}
+	return msg.$$ ? field : undefined; // without $$ it is the link itself, or a plain value
+}
 function linkMatchingChild(msg) {
 	this.to.next(msg);
 	const mapContext = this.as;
@@ -84,7 +109,7 @@ function linkMatchingChild(msg) {
 		return;
 	}
 	const filter = mapContext.lex;
-	if (filter && !String.match(msg.get || (put || '')['.'], filter['.'] || filter['#'] || filter)) {
+	if (filter && !String.match(fieldOf(msg, mapContext.back), filter['.'] || filter['#'] || filter)) {
 		return;
 	}
 	Gun.on.link(msg, mapContext);

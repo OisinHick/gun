@@ -77,6 +77,10 @@ if (SEA.window) {
 	api.random = (length) =>
 		api.Buffer.from(api.crypto.getRandomValues(new Uint8Array(api.Buffer.alloc(length))));
 }
+if (!api.TextDecoder && typeof TextDecoder !== 'undefined') {
+	api.TextDecoder = TextDecoder;
+	api.TextEncoder = TextEncoder;
+}
 if (!api.TextDecoder) {
 	const { TextEncoder, TextDecoder } = require(
 		(undefined + '' === typeof MODULE ? '.' : '') + './lib/text-encoding',

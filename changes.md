@@ -726,6 +726,9 @@ All 33 HTML examples load without page errors in headless Chromium, and their ma
 - The old `{ek, s}` account record can still be verified with an old, weak signature.
 - Relays do not agree on who is a relay: a peer that sends `dam: 'resub'` is asked once per connection for
   everything that the other peers are subscribed to. Requests already went to every peer before.
+- After `off()`, a chain in a variable works again when it is used. Data that was written through it between `off()` and
+  the next `on()` is stored, but that `on()` does not get it.
+- `user.leave()` before a write is acknowledged: that write fails with "Unverified data." (issue 725).
 
 ### Relays: what strangers can do, and restarts
 
@@ -748,3 +751,48 @@ Tests: `test/bug/relay-security.js`, `test/bug/relay-restart.js`.
 | Batch | Command | Result |
 |---|---|---|
 | Phase 6 | `npx mocha --exit` / sea / migrate | 228-2-0 / 43-0-0 / 31-0-0 |
+
+### Problems from the GitHub issues
+
+All 319 issues and pull requests that were looked at were compared with this code: 127 were already fixed, 55 were
+still there and could be fixed, 25 were about the documentation, 50 are new features or decisions for the maintainer,
+50 are not about this code, and 12 could not be decided (they need Safari, a ServiceWorker or very large stores).
+
+**Security**
+- 1442: any peer could add fields, spaces or signature padding to someone's signed value. It still verified and could
+  replace the original. `sea.js` now stores and passes on only the fields that were checked. Honest values keep the
+  same text. Test: `test/bug/signed-junk.js`.
+- 1148: `SEA.random` is used for salts. 992: SEA does not redirect `http://[::1]`.
+
+**Reading and writing**
+- 754, 993, 1051, 1063, 1259, 1267: a LEX works below the root, in `get()` and `map()`.
+- 1186, 1204: a LEX, also in a certificate, checks prefix and range together. Before, the prefix alone decided.
+- 1406: `map()` missed items when several were written in one turn. The reads that a finished write lets
+  go now run from one queue, because hundreds of nested writes in one turn would overflow the stack.
+- 517, 1319: `once()` answers when a link leads to nothing. 988: so do keys below a plain value.
+- 541, 1314: `off()` stops `map()` listeners, and the chain can be used again. `once(cb).off()` still calls back.
+- 421, 683, 987, 1294: empty objects are left out of a write without an error.
+- 780, 1320: errors name the right key. 1359: linking something that is not a node gives a clear error.
+- 941: a write on a new path works without storage or peers. 1068: old fields are removed from the graph.
+- 1048, 1338: `put()` and `set()` do not change the options they are given. 852: ids sort by time.
+- 1289: works with monitoring tools that replace `setTimeout`.
+
+**Peers**
+- 983, 1089: a Node client with AXE sends its writes to its relay. 359, 381, 499: peers added with `opt()` are used at once.
+
+**Accounts**
+- 755: the name of a deleted account can be used again. 1119: the alias is there after `recall()`.
+- 909: `SEA.throw` with a wrong password. Writes between `user.create()` and `user.auth()` go to the account.
+- 1253: Node signed objects with sorted keys and browsers did not, so they could not verify each other's signature.
+  `lib/yson.js` now sorts only when a `replacer` is given, as `gun.js` does for hashes.
+- 1352: `sea.js` uses the `TextEncoder` of the platform first, for server bundles. Bundling `gun` itself into them can
+  still fail.
+
+**Plugins, types and packages**
+- `lib/open.js`: 516, 1090 (`map().open()` mixed items up), 515 (an old `null` stayed in the item).
+- `lib/load.js`: 896 (no answer when there is nothing). `lib/unset.js`: 404 (item not loaded yet).
+- `lib/ison.js`: 1209 (no `Buffer` in browsers).
+- Types: 1221 (`ack.err`), 1298 (the user in `on('auth')`), and the options `lack` and `store`.
+- 1285: `minimist` and `ansi-regex` in `package-lock.json` (only used by mocha).
+
+Tests: `test/bug/issues.js`.

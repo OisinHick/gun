@@ -1,7 +1,14 @@
-import { GunHookMessagePut, GunUser, IGunOnEvent } from '..';
+import { GunHookMessagePut, GunUser, IGunOnEvent, ISEAPair } from '..';
 
 export type GunHookCallbackAuth = (
-  user: GunUser,
+  user: {
+    /** ~publicKeyOfUser */
+    soul: string;
+    /** ~publicKeyOfUser */
+    get: string;
+    put: GunUser;
+    sea: ISEAPair;
+  },
   message: GunHookMessagePut,
   event: IGunOnEvent
 ) => void;

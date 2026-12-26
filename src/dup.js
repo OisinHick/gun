@@ -1,5 +1,6 @@
 ;(function(){
 
+const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 require('./shim');
 // check(id) returns the tracked entry (and refreshes it) if seen; track(id) records it.
 // Entries older than opt.age (9s default) are swept by drop() on a timer.
@@ -34,7 +35,7 @@ function Dup(opt) {
 			console.STAT(dup.now, Date.now() - dup.now, 'dup drop keys');
 		}
 		// TODO: is Object.keys slow here?
-		setTimeout.each(
+		scheduler.each(
 			ids,
 			(id) => {
 				const entry = seen[id];

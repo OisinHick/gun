@@ -463,6 +463,7 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 					(context.sea.own[link] = context.sea.own[link] || Object.create(null))[pub] = 1;
 				}
 				msg.put['='] = data;
+				msg.put[':'] = onlyChecked(raw, value);
 				return eve.to.next(msg);
 			});
 		});
@@ -494,6 +495,48 @@ check.any = function (eve, msg, value, key, soul, context, reject) {
 		})
 		.on.on('secure', msg);
 };
+
+// The text to store for a verified value: only the fields that were checked, in the order they
+// had. Otherwise any peer could add fields, spaces or signature padding to someone's signed
+// value. It would still verify, and could replace the original, because of two values with the
+// same state the one that sorts last wins. Honest values keep the same text.
+const SIGNED_FIELDS = [':', '~', '+', '*']; // value, signature, certificate, its holder
+function onlyChecked(raw, text) {
+	if (!raw || typeof raw !== 'object' || !hasOwn.call(raw, ':') || !hasOwn.call(raw, '~')) {
+		return text;
+	}
+	const isCertified = Boolean(get(raw, '*'));
+	const result = {};
+	for (const field of Object.keys(raw)) {
+		if (!SIGNED_FIELDS.includes(field) || (!isCertified && (field === '+' || field === '*'))) {
+			continue;
+		}
+		result[field] =
+			field === '~' ? plainSignature(raw[field]) : field === '+' ? onlySigned(raw[field]) : raw[field];
+	}
+	return JSON.stringify(result);
+}
+// A certificate with only its message and signature.
+function onlySigned(certificate) {
+	if (!certificate || typeof certificate !== 'object') {
+		return certificate;
+	}
+	const result = {};
+	for (const field of Object.keys(certificate)) {
+		if (field === 'm' || field === 's') {
+			result[field] = field === 's' ? plainSignature(certificate[field]) : certificate[field];
+		}
+	}
+	return result;
+}
+// Decoding base64 skips characters that do not belong in it, so encode the signature again.
+function plainSignature(signature) {
+	if (typeof signature !== 'string') {
+		return signature;
+	}
+	const bytes = shim.Buffer.from(signature, 'base64');
+	return bytes.length === 64 ? bytes.toString('base64') : signature; // 64: P-256
+}
 
 // The soul a value links to, or false if it is not a link.
 function linkOf(value) {

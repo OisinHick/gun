@@ -3,6 +3,13 @@
 let isValid;
 let EMPTY;
 const Gun = require('./root');
+// off() removes a chain from its parent. Put it back when it is used again.
+const reattach = (Gun.on.reattach = function (context) {
+	const siblings = context.get && (context.back || '').next;
+	if (siblings && !siblings[context.get]) {
+		siblings[context.get] = context;
+	}
+});
 // get(string): return the cached child chain for key (root children are soul chains, children
 // of soul or key chains are key "has" chains). get(fn, opt): internal read subscription used
 // by on/once (adds the callback to context.any and sends a GET 'out'). get(fn, true): resolve the soul.
@@ -39,6 +46,7 @@ Gun.chain.get = function (key, callback, options) {
 		}
 		gun = this;
 		context = gun._;
+		reattach(context);
 		readOptions = callback || {};
 		root = context.root;
 		readOptions.at = context;
@@ -156,6 +164,7 @@ Gun.chain.get = function (key, callback, options) {
 			readOptions.ok.call(readOptions.as, msg, listener || any);
 		}
 		any.at = context;
+		any.once = readOptions.once;
 		(context.any || (context.any = {}))[(listenerId = String.random(7))] = any;
 		any.off = function () {
 			any.stun = 1;

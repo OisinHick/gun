@@ -55,9 +55,30 @@ User.prototype.create = function (...args) {
 		act.pubs = pubs;
 		if (pubs && !opt.already) {
 			// Best effort only: peers cannot guarantee that an alias is unique.
-			return act.err('User already created!');
+			// An account that was deleted has auth: null, and no longer holds the alias.
+			const souls = Object.keys(pubs).filter((soul) => soul !== '_');
+			let waiting = souls.length;
+			let taken;
+			souls.forEach((soul) => {
+				root
+					.get(soul)
+					.get('auth')
+					.once((auth) => {
+						taken = taken || auth !== null;
+						if (--waiting) {
+							return;
+						}
+						if (taken) {
+							act.err('User already created!');
+						} else {
+							opt.already = true;
+							act.a(pubs);
+						}
+					});
+			});
+			return;
 		}
-		act.salt = String.random(64);
+		act.salt = SEA.random(48).toString('base64'); // 64 characters
 		// PBKDF2 is slow on purpose, against brute force.
 		SEA.work(pass, act.salt, act.b);
 	};
@@ -170,6 +191,7 @@ User.prototype.leave = function (opt, callback) {
 			const session = SEA.window.sessionStorage;
 			delete session.recall;
 			delete session.pair;
+			delete session.alias;
 		} catch (error) {}
 	}
 	callback = typeof opt === 'function' ? opt : callback;

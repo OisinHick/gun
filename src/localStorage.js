@@ -1,5 +1,6 @@
 ;(function(){
 
+const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 const Gun = require('./root');
 
 const EMPTY = Object.create(null);
@@ -170,7 +171,7 @@ Gun.on('create', function attachLocalStorage(root) {
 	});
 	function flush() {
 		// Still busy and nothing to ack: write later.
-		if (!acks.length && ((setTimeout.turn || '').s || '').length) {
+		if (!acks.length && ((scheduler.turn || '').s || '').length) {
 			setTimeout(flush, 99);
 			return;
 		}
@@ -196,7 +197,7 @@ Gun.on('create', function attachLocalStorage(root) {
 			}
 			size = (text || '').length;
 
-			setTimeout.each(
+			scheduler.each(
 				ackIds,
 				(id) => {
 					// A low ok value, because localStorage is not reliable.

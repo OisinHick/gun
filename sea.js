@@ -303,6 +303,10 @@
 			api.random = (length) =>
 				api.Buffer.from(api.crypto.getRandomValues(new Uint8Array(api.Buffer.alloc(length))));
 		}
+		if (!api.TextDecoder && typeof TextDecoder !== 'undefined') {
+			api.TextDecoder = TextDecoder;
+			api.TextEncoder = TextEncoder;
+		}
 		if (!api.TextDecoder) {
 			const { TextEncoder, TextDecoder } = USE(
 				(undefined + '' === typeof MODULE ? '.' : '') + './lib/text-encoding',
@@ -1558,9 +1562,30 @@
 				act.pubs = pubs;
 				if (pubs && !opt.already) {
 					// Best effort only: peers cannot guarantee that an alias is unique.
-					return act.err('User already created!');
+					// An account that was deleted has auth: null, and no longer holds the alias.
+					const souls = Object.keys(pubs).filter((soul) => soul !== '_');
+					let waiting = souls.length;
+					let taken;
+					souls.forEach((soul) => {
+						root
+							.get(soul)
+							.get('auth')
+							.once((auth) => {
+								taken = taken || auth !== null;
+								if (--waiting) {
+									return;
+								}
+								if (taken) {
+									act.err('User already created!');
+								} else {
+									opt.already = true;
+									act.a(pubs);
+								}
+							});
+					});
+					return;
 				}
-				act.salt = String.random(64);
+				act.salt = SEA.random(48).toString('base64'); // 64 characters
 				// PBKDF2 is slow on purpose, against brute force.
 				SEA.work(pass, act.salt, act.b);
 			};
@@ -1673,6 +1698,7 @@
 					const session = SEA.window.sessionStorage;
 					delete session.recall;
 					delete session.pair;
+					delete session.alias;
 				} catch (error) {}
 			}
 			callback = typeof opt === 'function' ? opt : callback;
@@ -1780,7 +1806,9 @@
 				SEA.work(pass, actSalt, act.d, act.enc);
 			};
 			act.d = function (proof) {
-				SEA.decrypt(get(act.auth, 'ek'), proof, act.e, act.enc);
+				const decrypted = SEA.decrypt(get(act.auth, 'ek'), proof, undefined, act.enc);
+				// it rejects if SEA.throw is set
+				decrypted.catch(noop).then(act.e);
 			};
 			// e: `half` is the decrypted private half of the pair, undefined if the password is wrong.
 			act.e = function (half) {
@@ -1828,7 +1856,7 @@
 				userContext = user._ = root.get('~' + pair.pub)._;
 				userContext.opt = userOptions;
 				// The credentials are kept in memory only, on the root's user.
-				user.is = { pub: pair.pub, epub: pair.epub, alias: alias || pair.pub };
+				user.is = { pub: pair.pub, epub: pair.epub, alias: alias || get(opt, 'alias') || pair.pub };
 				if (get(pair, 'kpub')) {
 					user.is.kpub = get(pair, 'kpub');
 				}
@@ -1849,6 +1877,7 @@
 					try {
 						const session = SEA.window.sessionStorage;
 						session.recall = true;
+						session.alias = user.is.alias;
 						session.pair = JSON.stringify(pair); // auth using pair is more reliable than alias/pass
 					} catch (error) {}
 				}
@@ -1878,7 +1907,7 @@
 			};
 			// z, y, x, w: encrypt the private keys with the new password and save them.
 			act.z = function () {
-				act.salt = String.random(64);
+				act.salt = SEA.random(48).toString('base64'); // 64 characters
 				SEA.work(get(opt, 'change'), act.salt, act.y);
 			};
 			act.y = function (proof) {
@@ -1975,7 +2004,7 @@
 					root._.opt.remember = true;
 					(gun.back('user')._.opt || opt).remember = true;
 					if (session.pair) {
-						root.user().auth(JSON.parse(session.pair), callback);
+						root.user().auth(JSON.parse(session.pair), callback, { alias: session.alias });
 					}
 				}
 			} catch (error) {}
@@ -2600,6 +2629,7 @@
 							(context.sea.own[link] = context.sea.own[link] || Object.create(null))[pub] = 1;
 						}
 						msg.put['='] = data;
+						msg.put[':'] = onlyChecked(raw, value);
 						return eve.to.next(msg);
 					});
 				});
@@ -2631,6 +2661,48 @@
 				})
 				.on.on('secure', msg);
 		};
+
+		// The text to store for a verified value: only the fields that were checked, in the order they
+		// had. Otherwise any peer could add fields, spaces or signature padding to someone's signed
+		// value. It would still verify, and could replace the original, because of two values with the
+		// same state the one that sorts last wins. Honest values keep the same text.
+		const SIGNED_FIELDS = [':', '~', '+', '*']; // value, signature, certificate, its holder
+		function onlyChecked(raw, text) {
+			if (!raw || typeof raw !== 'object' || !hasOwn.call(raw, ':') || !hasOwn.call(raw, '~')) {
+				return text;
+			}
+			const isCertified = Boolean(get(raw, '*'));
+			const result = {};
+			for (const field of Object.keys(raw)) {
+				if (!SIGNED_FIELDS.includes(field) || (!isCertified && (field === '+' || field === '*'))) {
+					continue;
+				}
+				result[field] =
+					field === '~' ? plainSignature(raw[field]) : field === '+' ? onlySigned(raw[field]) : raw[field];
+			}
+			return JSON.stringify(result);
+		}
+		// A certificate with only its message and signature.
+		function onlySigned(certificate) {
+			if (!certificate || typeof certificate !== 'object') {
+				return certificate;
+			}
+			const result = {};
+			for (const field of Object.keys(certificate)) {
+				if (field === 'm' || field === 's') {
+					result[field] = field === 's' ? plainSignature(certificate[field]) : certificate[field];
+				}
+			}
+			return result;
+		}
+		// Decoding base64 skips characters that do not belong in it, so encode the signature again.
+		function plainSignature(signature) {
+			if (typeof signature !== 'string') {
+				return signature;
+			}
+			const bytes = shim.Buffer.from(signature, 'base64');
+			return bytes.length === 64 ? bytes.toString('base64') : signature; // 64: P-256
+		}
 
 		// The soul a value links to, or false if it is not a link.
 		function linkOf(value) {

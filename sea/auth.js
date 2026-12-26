@@ -96,7 +96,9 @@ User.prototype.auth = function (...args) {
 		SEA.work(pass, actSalt, act.d, act.enc);
 	};
 	act.d = function (proof) {
-		SEA.decrypt(get(act.auth, 'ek'), proof, act.e, act.enc);
+		const decrypted = SEA.decrypt(get(act.auth, 'ek'), proof, undefined, act.enc);
+		// it rejects if SEA.throw is set
+		decrypted.catch(noop).then(act.e);
 	};
 	// e: `half` is the decrypted private half of the pair, undefined if the password is wrong.
 	act.e = function (half) {
@@ -144,7 +146,7 @@ User.prototype.auth = function (...args) {
 		userContext = user._ = root.get('~' + pair.pub)._;
 		userContext.opt = userOptions;
 		// The credentials are kept in memory only, on the root's user.
-		user.is = { pub: pair.pub, epub: pair.epub, alias: alias || pair.pub };
+		user.is = { pub: pair.pub, epub: pair.epub, alias: alias || get(opt, 'alias') || pair.pub };
 		if (get(pair, 'kpub')) {
 			user.is.kpub = get(pair, 'kpub');
 		}
@@ -165,6 +167,7 @@ User.prototype.auth = function (...args) {
 			try {
 				const session = SEA.window.sessionStorage;
 				session.recall = true;
+				session.alias = user.is.alias;
 				session.pair = JSON.stringify(pair); // auth using pair is more reliable than alias/pass
 			} catch (error) {}
 		}
@@ -194,7 +197,7 @@ User.prototype.auth = function (...args) {
 	};
 	// z, y, x, w: encrypt the private keys with the new password and save them.
 	act.z = function () {
-		act.salt = String.random(64);
+		act.salt = SEA.random(48).toString('base64'); // 64 characters
 		SEA.work(get(opt, 'change'), act.salt, act.y);
 	};
 	act.y = function (proof) {

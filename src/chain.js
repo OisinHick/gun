@@ -1,5 +1,6 @@
 ;(function(){
 
+const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 let setState;
 let isValid;
 let EMPTY;
@@ -109,6 +110,11 @@ function output(msg) {
 		}
 		if (query['.']) {
 			if (context.get) {
+				if (Object.plain(query['.'])) {
+					// A LEX query: link() sends it once the soul of this node is known.
+					const queries = context.lexAsk || (context.lexAsk = Object.create(null));
+					queries[JSON.stringify(query)] = msg.$._;
+				}
 				msg = { get: { '.': context.get }, $: context.$ };
 				// TODO: PERF: more elegant way?
 				(parentContext.ask || (parentContext.ask = Object.create(null)))[context.get] = msg.$._;
@@ -163,7 +169,7 @@ function input(msg, context) {
 				return;
 			}
 			gun = context.root.$.get(soul);
-			return setTimeout.each(Object.keys(update).sort(), (key) => {
+			return scheduler.each(Object.keys(update).sort(), (key) => {
 				// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
 				if (key == '_' || (state = getState(update, key)) === undefined) {
 					return;
@@ -236,7 +242,7 @@ function input(msg, context) {
 	// TODO: Only do this for chain types we recognize? Other listeners could then filter for themselves.
 	// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
 	if (context.any) {
-		setTimeout.each(
+		scheduler.each(
 			Object.keys(context.any),
 			(listener) => {
 				listener = context.any[listener];
@@ -250,7 +256,7 @@ function input(msg, context) {
 	}
 	// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
 	if (context.echo) {
-		setTimeout.each(
+		scheduler.each(
 			Object.keys(context.echo),
 			(linkedContext) => {
 				linkedContext = context.echo[linkedContext];
@@ -304,6 +310,15 @@ function link(msg, context) {
 		if (this === Gun.on) {
 			(linkingContext.echo || (linkingContext.echo = {}))[context.id] = context;
 		}
+		if (msg['@'] && context.has && context.ask && !(root.pass || '')[context.id]) {
+			// a plain value has no children: answer the ones that wait
+			Object.keys(context.ask).forEach((key) => {
+				const child = context.ask[key];
+				if (child && child !== context && child.has && child.put === undefined) {
+					child.on('in', { get: key, put: undefined, $: child.$ });
+				}
+			});
+		}
 		return; // otherwise only links can be linked
 	}
 	if (
@@ -334,7 +349,10 @@ function link(msg, context) {
 		// They need the whole node. TODO: LEX probably has edge case bugs here; needs more tests.
 		linkedContext.on('out', { get: { '#': linkedSoul } });
 	}
-	setTimeout.each(
+	Object.keys(context.lexAsk || '').forEach((id) => {
+		context.lexAsk[id].on('out', { get: { '#': linkedSoul } }); // it adds its own filter
+	});
+	scheduler.each(
 		Object.keys(passes),
 		(key, childContext) => {
 			// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
@@ -383,7 +401,7 @@ function unlink(msg, context) {
 		// For example: Alice no longer has a car, so the color of Alice's car is gone too.
 		context.put = undefined;
 		// TODO: BUG! For maps, only the child concerned should be triggered, not all of them.
-		setTimeout.each(
+		scheduler.each(
 			Object.keys(context.next || ''),
 			(key, childContext) => {
 				// Empty the child chains. TODO: PERF: Object.keys is slow.

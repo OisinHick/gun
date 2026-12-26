@@ -60,6 +60,9 @@ Gun.chain.once = function (callback, options) {
 			}
 			// A link: wait for the linked node. TODO: BUG? Will that always load?
 			if (typeof current === 'string') {
+				// Its data normally follows. When there is none, nothing else would call back.
+				clearTimeout(timers[onceId]);
+				timers[onceId] = setTimeout(fireOnce, wait);
 				return;
 			}
 			clearTimeout((context.one || '')[onceId]); // "not found" timers are only set on this context
@@ -101,7 +104,7 @@ Gun.chain.once = function (callback, options) {
 				clearTimeout(timers[onceId]);
 			}
 		},
-		{ on: 1 }
+		{ on: 1, once: 1 }
 	);
 	return gun;
 };
@@ -118,6 +121,14 @@ function chainableOnce(gun, options, chain) {
 	return chain;
 }
 
+// Not those of once(): they end by themselves, and `once(callback).off()` still calls back.
+function stopListening(context) {
+	Object.keys(context.any || '').forEach((id) => {
+		if (context.any[id] && !context.any[id].once) {
+			context.any[id].off();
+		}
+	});
+}
 // Unsubscribe aggressively: remove this chain from its parent, clear listeners, asks and cached
 // data (including root.graph for a soul chain), off() linked and child chains, emit 'off'.
 Gun.chain.off = function () {
@@ -128,6 +139,13 @@ Gun.chain.off = function () {
 		return;
 	}
 	context.ack = 0; // so that it can subscribe again
+	stopListening(context);
+	if (context.link) {
+		delete (context.root.$.get(context.link)._.echo || '')[context.id];
+	}
+	context.link = undefined;
+	Object.keys(context.each || '').forEach((id) => stopListening(context.each[id]._));
+	context.each = undefined;
 	let field = parentContext.next;
 	if (field) {
 		delete field[context.get];

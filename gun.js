@@ -26,19 +26,16 @@
 	let moduleRef;
 
 	/* UNBUILD */
-	// Minimal module loader for this bundle. Three call shapes:
+	// Minimal module loader for this bundle. Two call shapes:
 	//   USE(function (module) {...})(USE, './name')  define a bundled module
 	//   USE('./name')                                get a bundled module's exports
-	//   USE('name', 1)                               require() a real Node module
-	function USE(pathOrFactory, isExternal) {
-		return isExternal
-			? require(pathOrFactory)
-			: pathOrFactory.slice
-				? USE[moduleName(pathOrFactory)]
-				: function (registeredModule, path) {
-						pathOrFactory((registeredModule = { exports: {} }));
-						USE[moduleName(path)] = registeredModule.exports;
-					};
+	function USE(pathOrFactory) {
+		return pathOrFactory.slice
+			? USE[moduleName(pathOrFactory)]
+			: function (registeredModule, path) {
+					pathOrFactory((registeredModule = { exports: {} }));
+					USE[moduleName(path)] = registeredModule.exports;
+				};
 		function moduleName(modulePath) {
 			return modulePath.split('/').slice(-1).toString().replace('.js', '');
 		}
@@ -922,6 +919,7 @@
 	// SECTION: dup — message-id deduplication with time-based expiry
 	// ============================================================
 	USE((module) => {
+		const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 		USE('./shim');
 		// check(id) returns the tracked entry (and refreshes it) if seen; track(id) records it.
 		// Entries older than opt.age (9s default) are swept by drop() on a timer.
@@ -956,7 +954,7 @@
 					console.STAT(dup.now, Date.now() - dup.now, 'dup drop keys');
 				}
 				// TODO: is Object.keys slow here?
-				setTimeout.each(
+				scheduler.each(
 					ids,
 					(id) => {
 						const entry = seen[id];
@@ -1059,6 +1057,7 @@
 	// SECTION: root — Gun constructor, root message pipeline, HAM/CRDT merge, GET handling, opt()
 	// ============================================================
 	USE((module) => {
+		const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 		let logger;
 		let eachKey;
 		let setState;
@@ -1380,6 +1379,9 @@
 					if (ctx.via && msg['@'] && ctx.via.url && root.opt.mesh && root.opt.mesh.fix) {
 						root.opt.mesh.fix(soul, key, currentState, currentValue, ctx.via, msg['@']);
 					}
+					if (!ctx.via && !msg['@']) {
+						removeField(ctx, soul, key); // SEA never signs a skipped field, so it must not be sent
+					}
 					return;
 				}
 				if (state === currentState && !(ctx.faith && objectHas(ctx, 'faith'))) {
@@ -1508,7 +1510,7 @@
 				if (ctx.hatch) {
 					ctx.hatch();
 				} // TODO: rework how this and put interact.
-				setTimeout.each(ctx.match, (callback) => {
+				scheduler.each(ctx.match, (callback) => {
 					if (callback) {
 						callback();
 					}
@@ -1765,7 +1767,7 @@
 						if (!keysLeft) {
 							return;
 						}
-						setTimeout.turn(sendChunk);
+						scheduler.turn(sendChunk);
 					})();
 				}
 				// TODO: "Not found" is a sensitive answer; storage adapters should handle it individually.
@@ -1842,7 +1844,7 @@
 		hasOwn = Object.prototype.hasOwnProperty;
 		objectHas = Object.has;
 		randomText = String.random;
-		runInTurn = setTimeout.turn;
+		runInTurn = scheduler.turn;
 		isValid = Gun.valid;
 		getState = Gun.state.is;
 		setState = Gun.state.ify;
@@ -1945,6 +1947,7 @@
 	// SECTION: chain — chain contexts and their core 'in'/'out' handlers (linking, caching, unlinking)
 	// ============================================================
 	USE((module) => {
+		const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 		let setState;
 		let isValid;
 		let EMPTY;
@@ -2054,6 +2057,11 @@
 				}
 				if (query['.']) {
 					if (context.get) {
+						if (Object.plain(query['.'])) {
+							// A LEX query: link() sends it once the soul of this node is known.
+							const queries = context.lexAsk || (context.lexAsk = Object.create(null));
+							queries[JSON.stringify(query)] = msg.$._;
+						}
 						msg = { get: { '.': context.get }, $: context.$ };
 						// TODO: PERF: more elegant way?
 						(parentContext.ask || (parentContext.ask = Object.create(null)))[context.get] = msg.$._;
@@ -2108,7 +2116,7 @@
 						return;
 					}
 					gun = context.root.$.get(soul);
-					return setTimeout.each(Object.keys(update).sort(), (key) => {
+					return scheduler.each(Object.keys(update).sort(), (key) => {
 						// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
 						if (key == '_' || (state = getState(update, key)) === undefined) {
 							return;
@@ -2181,7 +2189,7 @@
 			// TODO: Only do this for chain types we recognize? Other listeners could then filter for themselves.
 			// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
 			if (context.any) {
-				setTimeout.each(
+				scheduler.each(
 					Object.keys(context.any),
 					(listener) => {
 						listener = context.any[listener];
@@ -2195,7 +2203,7 @@
 			}
 			// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
 			if (context.echo) {
-				setTimeout.each(
+				scheduler.each(
 					Object.keys(context.echo),
 					(linkedContext) => {
 						linkedContext = context.echo[linkedContext];
@@ -2249,6 +2257,15 @@
 				if (this === Gun.on) {
 					(linkingContext.echo || (linkingContext.echo = {}))[context.id] = context;
 				}
+				if (msg['@'] && context.has && context.ask && !(root.pass || '')[context.id]) {
+					// a plain value has no children: answer the ones that wait
+					Object.keys(context.ask).forEach((key) => {
+						const child = context.ask[key];
+						if (child && child !== context && child.has && child.put === undefined) {
+							child.on('in', { get: key, put: undefined, $: child.$ });
+						}
+					});
+				}
 				return; // otherwise only links can be linked
 			}
 			if (
@@ -2279,7 +2296,10 @@
 				// They need the whole node. TODO: LEX probably has edge case bugs here; needs more tests.
 				linkedContext.on('out', { get: { '#': linkedSoul } });
 			}
-			setTimeout.each(
+			Object.keys(context.lexAsk || '').forEach((id) => {
+				context.lexAsk[id].on('out', { get: { '#': linkedSoul } }); // it adds its own filter
+			});
+			scheduler.each(
 				Object.keys(passes),
 				(key, childContext) => {
 					// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
@@ -2328,7 +2348,7 @@
 				// For example: Alice no longer has a car, so the color of Alice's car is gone too.
 				context.put = undefined;
 				// TODO: BUG! For maps, only the child concerned should be triggered, not all of them.
-				setTimeout.each(
+				scheduler.each(
 					Object.keys(context.next || ''),
 					(key, childContext) => {
 						// Empty the child chains. TODO: PERF: Object.keys is slow.
@@ -2422,6 +2442,13 @@
 		let isValid;
 		let EMPTY;
 		const Gun = USE('./root');
+		// off() removes a chain from its parent. Put it back when it is used again.
+		const reattach = (Gun.on.reattach = function (context) {
+			const siblings = context.get && (context.back || '').next;
+			if (siblings && !siblings[context.get]) {
+				siblings[context.get] = context;
+			}
+		});
 		// get(string): return the cached child chain for key (root children are soul chains, children
 		// of soul or key chains are key "has" chains). get(fn, opt): internal read subscription used
 		// by on/once (adds the callback to context.any and sends a GET 'out'). get(fn, true): resolve the soul.
@@ -2458,6 +2485,7 @@
 				}
 				gun = this;
 				context = gun._;
+				reattach(context);
 				readOptions = callback || {};
 				root = context.root;
 				readOptions.at = context;
@@ -2575,6 +2603,7 @@
 					readOptions.ok.call(readOptions.as, msg, listener || any);
 				}
 				any.at = context;
+				any.once = readOptions.once;
 				(context.any || (context.any = {}))[(listenerId = String.random(7))] = any;
 				any.off = function () {
 					any.stun = 1;
@@ -2710,6 +2739,7 @@
 	// SECTION: put — gun.put(): turn nested JS objects into graph nodes and send them
 	// ============================================================
 	USE((module) => {
+		const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 		let noop;
 		let setState;
 		let isValid;
@@ -2722,6 +2752,7 @@
 		Gun.chain.put = function (data, callback, job) {
 			const gun = this;
 			const context = gun._;
+			Gun.on.reattach(context);
 			const root = context.root;
 			if (!job || !job.run) {
 				job = Object.assign({}, job); // the caller may use its options again
@@ -2774,9 +2805,7 @@
 						todo.push(parent);
 					}
 				}
-				if (key) {
-					(todo.path || (todo.path = [])).push(key);
-				}
+				const path = key ? (parent.path || []).concat(key) : parent.path || [];
 				validity = isValid(value);
 				if (!validity && !(isChain = Gun.is(value))) {
 					if (!Object.plain(value)) {
@@ -2794,7 +2823,7 @@
 									(scratch = [])
 								) || scratch.join('.')) +
 								'.' +
-								(todo.path || []).join('.')
+								path.join('.')
 						);
 						return;
 					}
@@ -2820,7 +2849,7 @@
 							it: value,
 							link: {},
 							todo: isChain ? [] : Object.keys(value).sort().reverse(),
-							path: (todo.path || []).slice(),
+							path,
 							up: parent
 						})
 					);
@@ -2896,6 +2925,10 @@
 						if (!knownSoul) {
 							stun(job, msg.$);
 						}
+						if (isChain && !soul && isValid((value._ || '').put) === true && value._.put !== null) {
+							ran.err(job, 'Only a node can be linked! Not "' + value._.put + '"!');
+							return;
+						}
 						if (!soul && !parent.link['#']) {
 							// The parent's soul is not known yet: wait for it.
 							(parent.wait || (parent.wait = [])).push(() => {
@@ -2923,7 +2956,7 @@
 						}
 						delete job.wait[waitId];
 						if (child.wait) {
-							setTimeout.each(child.wait, (resume) => {
+							scheduler.each(child.wait, (resume) => {
 								if (resume) {
 									resume();
 								}
@@ -2980,16 +3013,13 @@
 			if (job.todo.length || job.end || !Object.empty(job.wait)) {
 				return;
 			}
-			// A new empty object has no fields to send, only the link to it.
-			const souls = Object.keys(job.graph);
-			if (souls.length > 1) {
-				souls.forEach((soul) => {
-					if (!job.graph[soul]._['>']) {
-						delete job.graph[soul];
-					}
-				});
-			}
 			job.end = 1;
+			// A new empty object has a link to it, but no fields of its own to send.
+			Object.keys(job.graph).forEach((soul) => {
+				if (!job.graph[soul]._['>']) {
+					delete job.graph[soul];
+				}
+			});
 			const rootContext = job.$.back(-1)._;
 			const root = rootContext.root;
 			const askId = rootContext.ask(function (ack) {
@@ -3006,6 +3036,9 @@
 				}
 				job.ack(ack, this);
 			}, job.opt);
+			if (Object.empty(job.graph)) {
+				rootContext.ask(askId, { '@': askId, ok: 1 }); // nothing to save
+			}
 			ackCount = 0;
 			let heldReads = job.stun;
 			const finish = function () {
@@ -3014,18 +3047,18 @@
 					return;
 				}
 				ran.end(heldReads, root);
-				setTimeout.each(Object.keys((heldReads = heldReads.add || '')), (resume) => {
-					resume = heldReads[resume];
-					if (resume) {
-						resume();
-					}
-				});
+				const reads = Object.values(heldReads.add || '');
+				heldReads = undefined;
+				resumeReads(root, reads);
 			};
 			finish.hatch = finish; // read by fire(). TODO: not an official API yet
 			// TODO: Only for old API support. Remove in future.
 			if (job.ack && !job.ok) {
 				job.ok = job.acks || 9;
 			}
+			// This may run inside a get() that found a soul. Its root.pass must not hide the write from other listeners.
+			const pass = root.pass;
+			root.pass = undefined;
 			job.via._.on('out', {
 				put: (job.out = job.graph),
 				ok: job.ok && { '@': job.ok + 1 },
@@ -3033,6 +3066,30 @@
 				'#': askId,
 				_: finish
 			});
+			root.pass = pass;
+		}
+		// Runs held reads one after another. A read can finish the next put, which then has reads of its own
+		// to resume. Those wait in the same queue: when nested, hundreds of puts overflow the stack.
+		function resumeReads(root, reads) {
+			if (root.resuming) {
+				root.resuming.push(...reads);
+				return;
+			}
+			const queue = (root.resuming = reads);
+			const started = Date.now();
+			try {
+				while (queue.length && Date.now() - started < 9) {
+					const resume = queue.shift();
+					if (resume) {
+						resume();
+					}
+				}
+			} finally {
+				root.resuming = undefined;
+				if (queue.length) {
+					scheduler.turn(() => resumeReads(root, queue)); // let other work go first
+				}
+			}
 		}
 		ran.end = function (stunHandle, root) {
 			// a function is truthy too, and can still be called like the listener it replaces
@@ -3073,7 +3130,7 @@
 		}
 
 		noop = function () {};
-		runInTurn = setTimeout.turn;
+		runInTurn = scheduler.turn;
 		isValid = Gun.valid;
 		setState = Gun.state.ify;
 	})(USE, './put');
@@ -3173,6 +3230,9 @@
 					}
 					// A link: wait for the linked node. TODO: BUG? Will that always load?
 					if (typeof current === 'string') {
+						// Its data normally follows. When there is none, nothing else would call back.
+						clearTimeout(timers[onceId]);
+						timers[onceId] = setTimeout(fireOnce, wait);
 						return;
 					}
 					clearTimeout((context.one || '')[onceId]); // "not found" timers are only set on this context
@@ -3214,7 +3274,7 @@
 						clearTimeout(timers[onceId]);
 					}
 				},
-				{ on: 1 }
+				{ on: 1, once: 1 }
 			);
 			return gun;
 		};
@@ -3231,6 +3291,14 @@
 			return chain;
 		}
 
+		// Not those of once(): they end by themselves, and `once(callback).off()` still calls back.
+		function stopListening(context) {
+			Object.keys(context.any || '').forEach((id) => {
+				if (context.any[id] && !context.any[id].once) {
+					context.any[id].off();
+				}
+			});
+		}
 		// Unsubscribe aggressively: remove this chain from its parent, clear listeners, asks and cached
 		// data (including root.graph for a soul chain), off() linked and child chains, emit 'off'.
 		Gun.chain.off = function () {
@@ -3241,6 +3309,13 @@
 				return;
 			}
 			context.ack = 0; // so that it can subscribe again
+			stopListening(context);
+			if (context.link) {
+				delete (context.root.$.get(context.link)._.echo || '')[context.id];
+			}
+			context.link = undefined;
+			Object.keys(context.each || '').forEach((id) => stopListening(context.each[id]._));
+			context.each = undefined;
 			let field = parentContext.next;
 			if (field) {
 				delete field[context.get];
@@ -3305,7 +3380,8 @@
 			target = gun.chain()._;
 			target.lex = lex;
 			gun.on('in', function (msg) {
-				if (String.match(msg.get || (msg.put || '')['.'], lex['.'] || lex['#'] || lex)) {
+				const key = fieldOf(msg, gun._);
+				if (key !== undefined && String.match(key, lex['.'] || lex['#'] || lex)) {
 					target.on('in', msg);
 				}
 				this.to.next(msg);
@@ -3334,6 +3410,7 @@
 				}
 				chains[filterId] = chain = gun.chain();
 				chain._.lex = lex || chain._.lex || context.lex;
+				chain._.mapped = true;
 				chain._.nix = gun.back('nix');
 				gun.on('in', linkMatchingChild, chain._);
 				return chain;
@@ -3360,6 +3437,29 @@
 			});
 			return chain;
 		};
+		// The field a message is about. A message from a linked node has the key of the link in `get`.
+		function fieldOf(msg, context) {
+			const field = (msg.put || '')['.'];
+			const source = msg.$._;
+			if (!source.has) {
+				return msg.get || field;
+			}
+			if (msg.$$ && context.mapped) {
+				return field; // a field of an item
+			}
+			// Several chains can stand for one link, so compare the key and what it links to.
+			while (
+				context &&
+				context !== source &&
+				!(context.get === source.has && (!context.link || context.link === source.link))
+			) {
+				context = context.back;
+			}
+			if (!context) {
+				return msg.get || field; // from a chain that is not above this one, such as an item of a map
+			}
+			return msg.$$ ? field : undefined; // without $$ it is the link itself, or a plain value
+		}
 		function linkMatchingChild(msg) {
 			this.to.next(msg);
 			const mapContext = this.as;
@@ -3372,7 +3472,7 @@
 				return;
 			}
 			const filter = mapContext.lex;
-			if (filter && !String.match(msg.get || (put || '')['.'], filter['.'] || filter['#'] || filter)) {
+			if (filter && !String.match(fieldOf(msg, mapContext.back), filter['.'] || filter['#'] || filter)) {
 				return;
 			}
 			Gun.on.link(msg, mapContext);
@@ -3434,6 +3534,7 @@
 	// SECTION: mesh (DAM) — peer networking: parse, dedup, route acks, batch, relay
 	// ============================================================
 	USE((module) => {
+		const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 		let hasOwn;
 		let noop;
 		USE('./shim');
@@ -3451,7 +3552,7 @@
 			opt.max = opt.max || (opt.memory ? opt.memory * 999 * 999 : 300000000) * 0.3;
 			opt.pack = opt.pack || opt.max * 0.01 * 0.01;
 			opt.puff = opt.puff || 9; // TODO: benchmark at start and choose this automatically.
-			const runInTurn = setTimeout.turn || setTimeout;
+			const runInTurn = scheduler.turn || setTimeout;
 			const parse =
 				opt.parseAsync ||
 				JSON.parseAsync ||
@@ -4030,7 +4131,7 @@
 				// Send what was queued while the peer was offline.
 				pending = peer.queue;
 				peer.queue = [];
-				setTimeout.each(
+				scheduler.each(
 					pending || [],
 					(msg) => {
 						send(msg, peer);
@@ -4142,13 +4243,13 @@
 							'Warning: You have more than 10K live GETs, which might use more bandwidth than your screen can show - consider `.off()`.')
 					);
 				}
-				setTimeout.each(souls, (soul) => {
+				scheduler.each(souls, (soul) => {
 					const node = root.next[soul];
 					if ((node.ask || '')['']) {
 						mesh.say({ get: { '#': soul } }, peer);
 						return;
 					}
-					setTimeout.each(Object.keys(node.ask || ''), (key) => {
+					scheduler.each(Object.keys(node.ask || ''), (key) => {
 						if (!key) {
 							return;
 						}
@@ -4371,6 +4472,7 @@
 	// SECTION: localStorage — default browser persistence adapter
 	// ============================================================
 	USE((module) => {
+		const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 		const Gun = USE('./root');
 
 		const EMPTY = Object.create(null);
@@ -4541,7 +4643,7 @@
 			});
 			function flush() {
 				// Still busy and nothing to ack: write later.
-				if (!acks.length && ((setTimeout.turn || '').s || '').length) {
+				if (!acks.length && ((scheduler.turn || '').s || '').length) {
 					setTimeout(flush, 99);
 					return;
 				}
@@ -4567,7 +4669,7 @@
 					}
 					size = (text || '').length;
 
-					setTimeout.each(
+					scheduler.each(
 						ackIds,
 						(id) => {
 							// A low ok value, because localStorage is not reliable.

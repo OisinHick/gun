@@ -94,6 +94,9 @@ describe('AXE Test: LOADBALANCE', function () {
 					function (test) {
 						let gun;
 						localStorage.clear();
+						// Without a list of its own, gun/axe.js gets one of public relays, and the test would talk to them.
+						localStorage.peers =
+							'http://' + test.props.config.IP + ':' + (test.props.config.port + 1) + '/gun';
 						window.uuid = function (length) {
 							return new Date(Gun.state()).toISOString() + '/' + String.random(length || 3);
 						};

@@ -197,8 +197,7 @@ describe('Mob test.', function () {
 		}, 3000);
 	});
 
-	// Skipped: the mob logic is not finished (see lib/axe.js). A browser keeps its old relay in opt.peers and connects to it again.
-	it.skip('Got Load Balanced to Different Peer', function () {
+	it('Got Load Balanced to Different Peer', function () {
 		const tests = [];
 		let i = 0;
 		browsers.each(function (browser) {

@@ -122,7 +122,7 @@ describe('Do not connect to self', function () {
 						gun.get('test').on(function () {});
 
 						setTimeout(function () {
-							if (peers[self_url] || peer.wire) {
+							if (peers[self_url] || (peer && peer.wire)) {
 								test.fail('Still connected to itself.');
 								return;
 							}

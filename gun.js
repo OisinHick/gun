@@ -4327,7 +4327,13 @@
 					mesh.say.d += raw.length || 0;
 					++mesh.say.c; // statistics
 				} catch (e) {
-					(peer.queue = peer.queue || []).push(raw);
+					// Not connected: keep it for mesh.hi(). A peer that never comes back must not fill the memory,
+					// so the oldest messages go first. lib/resync.js sends writes again that were lost this way.
+					const queue = peer.queue || (peer.queue = []);
+					queue.push(raw);
+					if (queue.length > (opt.queue || 9999)) {
+						queue.shift();
+					}
 				}
 			}
 
@@ -4381,7 +4387,7 @@
 				root.on('bye', peer);
 			};
 			// Built-in DAM control handlers: '!' logs a remote error, '?' exchanges peer ids (pid),
-			// 'mob' asks us to move to another peer (AXE overrides this).
+			// 'mob' asks us to move to another relay (a relay itself ignores it, see lib/axe.js).
 			mesh.hear['!'] = function (msg) {
 				opt.log('Error:', msg.err);
 			};
@@ -4397,17 +4403,52 @@
 				mesh.say({ dam: '?', pid: opt.pid, '@': msg['#'] }, peer);
 				delete dup.s[peer.last]; // see https://gun.eco/docs/DAM#self
 			};
+			// A relay that is full tells us which other relays to use, and closes our connection.
+			// Only a relay that we dialed can send us on. We leave it for good, or we would come back to it at
+			// once; when the new relay cannot be reached, we return to it.
+			const MOB_MEMORY = 1000 * 60;
+			const movedFrom = Object.create(null); // url -> time that it sent us on, or could not be reached
 			mesh.hear.mob = function (msg, peer) {
-				if (!msg.peers) {
+				if (!peer.url || !Object.plain(msg.peers) || opt.peers[peer.url] !== peer) {
 					return;
 				}
-				const peers = Object.keys(msg.peers);
-				const chosenPeer = peers[(Math.random() * peers.length) >> 0];
-				if (!chosenPeer) {
+				const now = Date.now();
+				movedFrom[peer.url] = now;
+				const choices = Object.keys(msg.peers)
+					.slice(0, 99)
+					.filter(
+						(url) =>
+							/^(https?|wss?):\/\/[^\s/]+/i.test(url) &&
+							url.length < 2048 &&
+							!hasOwn.call(opt.peers, url) &&
+							!(now - movedFrom[url] < MOB_MEMORY) &&
+							!(opt.fence && opt.fence({ url }))
+					);
+				const chosenUrl = choices[(Math.random() * choices.length) >> 0];
+				if (!chosenUrl) {
+					// Every relay that we know of is full. Ask this one again, less and less often.
+					peer.wait = Math.min((peer.wait || 999) * 2, MOB_MEMORY);
+					peer.waitSince = now;
 					return;
 				}
+				const backUrl = peer.url;
+				peer.moved = chosenUrl; // gun/axe.js: do not look for another relay
+				delete opt.peers[backUrl];
 				mesh.bye(peer);
-				mesh.hi(chosenPeer);
+				const chosen = { id: chosenUrl, url: chosenUrl };
+				mesh.hi(chosen);
+				setTimeout(() => {
+					if (chosen.met || opt.peers[chosenUrl] !== chosen) {
+						return;
+					}
+					// The new relay does not answer: return, and ask for another one.
+					movedFrom[chosenUrl] = Date.now();
+					delete opt.peers[chosenUrl];
+					mesh.bye(chosen);
+					if (!hasOwn.call(opt.peers, backUrl)) {
+						mesh.hi({ id: backUrl, url: backUrl });
+					}
+				}, opt.lack || 9000);
 			};
 
 			root.on('create', function (createdRoot) {
@@ -4653,15 +4694,22 @@
 				peer.retry =
 					(peer.retry || opt.retry + 1 || 60) -
 					(-peer.tried + (peer.tried = Date.now()) < RETRY_MS * 4 ? 1 : 0);
-				peer.defer = setTimeout(function retry() {
-					if (doc && peer.retry <= 0) {
-						return;
-					}
-					if (doc && doc.hidden) {
-						return (peer.defer = setTimeout(retry, RETRY_MS));
-					}
-					open(peer);
-				}, RETRY_MS);
+				// peer.wait: a full relay asked us to come back later (mesh.hear.mob). Forgotten once it has let us stay.
+				if (peer.wait && Date.now() - peer.waitSince > peer.wait + RETRY_MS * 4) {
+					delete peer.wait;
+				}
+				peer.defer = setTimeout(
+					function retry() {
+						if (doc && peer.retry <= 0) {
+							return;
+						}
+						if (doc && doc.hidden) {
+							return (peer.defer = setTimeout(retry, RETRY_MS));
+						}
+						open(peer);
+					},
+					Math.max(peer.wait || 0, RETRY_MS)
+				);
 			}
 			doc = 'undefined' !== typeof document && document;
 			function wake(event) {

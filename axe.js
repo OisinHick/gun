@@ -3,7 +3,9 @@
 // Load it after gun.js with a <script> tag, or require it. In Node it only loads lib/axe.js (the
 // relay logic). In browsers it connects to a peer on the page's own origin and on localhost, and
 // collects fallback peers: from localStorage and the page's ?peers= parameter, or else from a public
-// list (?axe=url overrides its address). When a peer disconnects, a random fallback is tried.
+// list (?axe=url overrides its address). When a peer disconnects, a random fallback is tried; without
+// one, the mesh keeps trying the peer. Writes go to every relay, but to a browser that is connected over
+// WebRTC (lib/webrtc.js) only when it has asked for that data.
 // Exports / sets window.AXE. opt.axe = false turns it off.
 (function () {
 	const scope = setTimeout || {};
@@ -47,6 +49,7 @@
 		const nav = win.navigator || opt.navigator || {};
 		const axe = (root.axe = {});
 		const mesh = (opt.mesh = opt.mesh || Gun.Mesh(root));
+		const hasOwn = Object.prototype.hasOwnProperty;
 
 		[pageLocation.origin + '/gun', 'http://localhost:8765/gun'].forEach((url) => {
 			const peer = (peers[url] = peers[url] || {});
@@ -66,8 +69,8 @@
 
 		root.on('bye', function (peer) {
 			this.to.next(peer);
-			// Ignore WebRTC disconnects for now.
-			if (!peer.url) {
+			// Ignore WebRTC disconnects for now. A relay that sent us on has named its replacement (mesh.hear.mob).
+			if (!peer.url || peer.moved) {
 				return;
 			}
 			// We are offline: keep trying this peer.
@@ -75,7 +78,6 @@
 				peer.retry = 1;
 				return;
 			}
-			peer.retry = 0;
 			if (axe.fall) {
 				delete axe.fall[peer.url];
 			}
@@ -85,18 +87,144 @@
 					setTimeout(next, 9);
 					return;
 				}
-				const fall = Object.keys(axe.fall);
-				// Out of peers.
-				if (!fall.length) {
-					storage.peers = ''; // so that the next page load asks for a new list
+				// It came back meanwhile, or was removed.
+				if (peer.wire || peers[peer.url] !== peer) {
 					return;
 				}
-				const unused = fall.filter((url) => !peers[url]);
-				if (unused.length) {
-					mesh.hi(unused[(Math.random() * unused.length) >> 0]);
+				const fall = Object.keys(axe.fall);
+				if (!fall.length) {
+					storage.peers = ''; // so that the next page load asks for a new list
 				}
+				const unused = fall.filter((url) => !peers[url]);
+				// Without another relay to go to, the mesh keeps trying this one: what was written meanwhile is
+				// sent when it is back.
+				if (!unused.length) {
+					return;
+				}
+				peer.retry = 0; // stop trying this one
+				mesh.hi(unused[(Math.random() * unused.length) >> 0]);
 			})();
 		});
+
+		// ROUTING: a relay gets every write, a browser that is connected over WebRTC only what it asked for.
+		// peer.sub is a Map of soul -> Map of key -> 1 ('' meaning every key), peer.lex the LEX queries for souls.
+		const MAX_SUBSCRIPTIONS = 9999; // per peer; one that asks for more gets every write
+		root.on('in', function (msg) {
+			const via = (msg._ || '').via;
+			const get = msg.get;
+			if (get && via && !via.url && !via.all) {
+				subscribe(via, get['#'], get['.']);
+			}
+			this.to.next(msg);
+		});
+		function subscribe(peer, soul, key) {
+			if (soul && typeof soul === 'object') {
+				const queries = peer.lex || (peer.lex = []);
+				if (queries.length >= 99) {
+					peer.all = true;
+					return;
+				}
+				queries.push(soul);
+				return;
+			}
+			if (typeof soul !== 'string') {
+				return;
+			}
+			const souls = peer.sub || (peer.sub = new Map());
+			if (!souls.has(soul)) {
+				if (souls.size >= MAX_SUBSCRIPTIONS) {
+					peer.all = true;
+					return;
+				}
+				souls.set(soul, new Map());
+			}
+			const keys = souls.get(soul);
+			if (typeof key !== 'string' || keys.size >= MAX_SUBSCRIPTIONS) {
+				key = '';
+			}
+			keys.set(key, 1);
+		}
+		// True when the text is in the range of the LEX: {'=': exact} or {'*': prefix, '>': from, '<': upto}.
+		function inLex(lex, text) {
+			if (typeof lex['='] === 'string') {
+				return text === lex['='];
+			}
+			return (
+				(typeof lex['*'] !== 'string' || text.indexOf(lex['*']) === 0) &&
+				(typeof lex['>'] !== 'string' || text >= lex['>']) &&
+				(typeof lex['<'] !== 'string' || text <= lex['<'])
+			);
+		}
+		// The part of a graph that a peer asked for: the graph itself when that is all of it, or undefined.
+		function wanted(peer, graph) {
+			if (peer.all) {
+				return graph;
+			}
+			const part = {};
+			let complete = true;
+			let any = false;
+			Object.keys(graph).forEach((soul) => {
+				const node = graph[soul];
+				const keys = peer.sub && peer.sub.get(soul);
+				if ((keys && keys.get('')) || (peer.lex || []).some((lex) => inLex(lex, soul))) {
+					part[soul] = node;
+					any = true;
+					return;
+				}
+				complete = false;
+				const states = ((node || '')._ || '')['>'];
+				if (!keys || !states) {
+					return;
+				}
+				let copy;
+				keys.forEach((one, key) => {
+					if (hasOwn.call(node, key) && hasOwn.call(states, key)) {
+						copy = Gun.state.ify(copy, key, states[key], node[key], soul);
+					}
+				});
+				if (copy) {
+					part[soul] = copy;
+					any = true;
+				}
+			});
+			return complete ? graph : any ? part : undefined;
+		}
+		// Called by the mesh for a message that is not for one peer.
+		mesh.way = function (msg) {
+			const graph = msg.put;
+			if (!graph || typeof graph !== 'object') {
+				return mesh.say(msg, opt.peers);
+			}
+			const meta = msg._ || '';
+			const whole = {};
+			Object.keys(opt.peers).forEach((id) => {
+				const peer = opt.peers[id];
+				if (!peer) {
+					return;
+				}
+				const part = peer.url ? graph : wanted(peer, graph);
+				if (part === graph) {
+					whole[id] = peer;
+					return;
+				}
+				if (!part) {
+					return;
+				}
+				// The same id, so that the answer of this peer still belongs to the write.
+				const partial = { '#': msg['#'], put: part };
+				if (msg.ok) {
+					partial.ok = msg.ok;
+				}
+				partial._ = function () {};
+				partial._.via = meta.via;
+				partial._.yo = meta.yo;
+				partial._.near = meta.near;
+				mesh.say(partial, peer);
+			});
+			if (!Object.empty(whole)) {
+				mesh.say(msg, whole);
+			}
+		};
 
 		// The value of a parameter in the address of the page, or ''.
 		function pageParameter(name) {

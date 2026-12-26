@@ -100,6 +100,8 @@ describe('The Holy Grail AXE Test!', function () {
 				client.run(
 					function (test) {
 						localStorage.clear();
+						// Without a list of its own, gun/axe.js gets one of public relays, and the test would talk to them.
+						localStorage.peers = 'http://' + test.props.config.IP + ':' + (test.props.config.port + 1) + '/gun';
 						const env = test.props;
 						const options = {
 							peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'],
@@ -225,12 +227,6 @@ describe('The Holy Grail AXE Test!', function () {
 	it('Alice not subscribed. Must NOT receive data from Bob', function () {
 		return alice.run(function (test) {
 			test.async();
-			// Browsers send every write to their WebRTC peers, so this only holds without such a connection.
-			const peers = Object.values(gun.back('opt.peers'));
-			if (peers.some((peer) => !peer.url && peer.wire)) {
-				console.log('Not checked: Alice has a WebRTC connection.');
-				return test.done();
-			}
 			// Must be empty, because Alice has no subscription to this node.
 			const bobData = (JSON.parse(localStorage.getItem(file)) || '').bob;
 			if (bobData) {
@@ -320,8 +316,7 @@ describe('The Holy Grail AXE Test!', function () {
 		);
 	});
 
-	// Skipped: not every pair of browsers gets a WebRTC connection when three join at once.
-	it.skip('Bob receive what Alice change via WebRTC.', function () {
+	it('Bob receive what Alice change via WebRTC.', function () {
 		return bob.run(function (test) {
 			test.async();
 			ref.once(function (data) {
@@ -356,8 +351,7 @@ describe('The Holy Grail AXE Test!', function () {
 		);
 	});
 
-	// Skipped: not every pair of browsers gets a WebRTC connection when three join at once.
-	it.skip("Alice MUST receive 'Alice, can you hear me?' via WebRTC.", function () {
+	it("Alice MUST receive 'Alice, can you hear me?' via WebRTC.", function () {
 		return alice.run(function (test) {
 			test.async();
 			ref.once(function (data) {
@@ -411,8 +405,7 @@ describe('The Holy Grail AXE Test!', function () {
 		);
 	});
 
-	// Skipped: Bob does not get new writes after the relay has been replaced.
-	it.skip("Bob MUST receive 'Yes Bob! Thanks for asking!'", function () {
+	it("Bob MUST receive 'Yes Bob! Thanks for asking!'", function () {
 		return bob.run(function (test) {
 			test.async();
 			ref.once(function (data) {
@@ -427,8 +420,7 @@ describe('The Holy Grail AXE Test!', function () {
 		});
 	});
 
-	// Skipped: browsers send every write to their WebRTC peers, subscribed or not.
-	it.skip('John dont want to know what Bob say in his node!', function () {
+	it('John dont want to know what Bob say in his node!', function () {
 		return john.run(function (test) {
 			test.async();
 			// Must be empty, because John has no subscription to this node.

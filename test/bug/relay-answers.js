@@ -49,12 +49,16 @@ describe('Relay', () => {
 
 		// Returns whether our own connection is the one that stays.
 		async function keepsOurs(ourPid, theirPid, order) {
-			const mesh = Gun({ ...off, pid: ourPid, axe: true }).back('opt.mesh');
+			const gun = Gun({ ...off, pid: ourPid, axe: true });
+			const mesh = gun.back('opt.mesh');
+			gun.back('axe').settle = 100;
 			const peers = { ours: connect(mesh, null, url), theirs: connect(mesh, 'theirs') };
 			for (const name of order) {
 				mesh.hear({ '#': String.random(9), dam: '?', pid: theirPid, '@': 'x' }, peers[name]);
 			}
-			await wait(20);
+			// Both stay open for a while, so that the relays can show each other who they are.
+			expect(!!peers.ours.wire && !!peers.theirs.wire).to.be(true);
+			await wait(300);
 			expect(!!peers.ours.wire).not.to.be(!!peers.theirs.wire);
 			return !!peers.ours.wire;
 		}
@@ -62,6 +66,7 @@ describe('Relay', () => {
 		it('moves subscriptions to the connection that stays, and dials again when that closes', async () => {
 			const gun = Gun({ ...off, pid: 'b', axe: true });
 			const mesh = gun.back('opt.mesh');
+			gun.back('axe').settle = 100;
 			const dialed = [];
 			mesh.wire = (peer) => dialed.push(peer.url);
 			const ours = connect(mesh, null, url);
@@ -70,6 +75,7 @@ describe('Relay', () => {
 			['ours', 'theirs'].forEach((name, i) =>
 				mesh.hear({ '#': 'pid' + i, dam: '?', pid: 'a', '@': 'x' }, i ? theirs : ours)
 			);
+			await wait(300);
 			expect(ours.wire).not.to.be.ok();
 			gun.get('subscribed').put({ news: 1 });
 			await wait(300);

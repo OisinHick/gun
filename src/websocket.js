@@ -153,15 +153,22 @@ Gun.on('opt', function (root) {
 		peer.retry =
 			(peer.retry || opt.retry + 1 || 60) -
 			(-peer.tried + (peer.tried = Date.now()) < RETRY_MS * 4 ? 1 : 0);
-		peer.defer = setTimeout(function retry() {
-			if (doc && peer.retry <= 0) {
-				return;
-			}
-			if (doc && doc.hidden) {
-				return (peer.defer = setTimeout(retry, RETRY_MS));
-			}
-			open(peer);
-		}, RETRY_MS);
+		// peer.wait: a full relay asked us to come back later (mesh.hear.mob). Forgotten once it has let us stay.
+		if (peer.wait && Date.now() - peer.waitSince > peer.wait + RETRY_MS * 4) {
+			delete peer.wait;
+		}
+		peer.defer = setTimeout(
+			function retry() {
+				if (doc && peer.retry <= 0) {
+					return;
+				}
+				if (doc && doc.hidden) {
+					return (peer.defer = setTimeout(retry, RETRY_MS));
+				}
+				open(peer);
+			},
+			Math.max(peer.wait || 0, RETRY_MS)
+		);
 	}
 	doc = 'undefined' !== typeof document && document;
 	function wake(event) {

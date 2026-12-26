@@ -110,16 +110,18 @@ describe('Relay that restarts', function () {
 		expect(Object.keys(again.gun.back('opt.peers')).length).to.be(1);
 	});
 
-	it('answers a request to subscribe again once per connection', async () => {
+	// A fake connection: `url` makes it a relay that we dialed.
+	function connect(mesh, id, url) {
+		const peer = { id, url, heard: [], wire: { close() {} } };
+		peer.wire.send = (raw) => peer.heard.push(...[].concat(JSON.parse(raw)));
+		mesh.hi(peer);
+		return peer;
+	}
+
+	it('answers a request of a relay to subscribe again, once per connection', async () => {
 		const mesh = Gun({ ...common(), radisk: false, axe: true }).back('opt.mesh');
-		const connect = (id) => {
-			const peer = { id, heard: [], wire: { close() {} } };
-			peer.wire.send = (raw) => peer.heard.push(...[].concat(JSON.parse(raw)));
-			mesh.hi(peer);
-			return peer;
-		};
-		const alice = connect('alice');
-		const other = connect('other');
+		const alice = connect(mesh, 'alice');
+		const other = connect(mesh, 'http://other.example/gun', 'http://other.example/gun');
 		mesh.hear({ '#': 'whole', get: { '#': 'a' } }, alice);
 		mesh.hear({ '#': 'key', get: { '#': 'b', '.': 'c' } }, alice);
 		await wait(200);
@@ -130,5 +132,55 @@ describe('Relay that restarts', function () {
 		mesh.hear({ '#': 'r2', dam: 'resub' }, other);
 		await wait(200);
 		expect(other.heard.length).to.be(2);
+	});
+
+	it('does not tell a client what the others are subscribed to', async () => {
+		const mesh = Gun({ ...common(), radisk: false, axe: true }).back('opt.mesh');
+		const alice = connect(mesh, 'alice');
+		const mallory = connect(mesh, 'mallory');
+		mesh.hear({ '#': 'whole', get: { '#': 'secret-soul' } }, alice);
+		await wait(200);
+		mallory.heard.length = 0;
+		mesh.hear({ '#': 'r1', dam: 'resub' }, mallory);
+		// Claiming the pid of a relay, or returning a key that was never sent, does not help either.
+		mesh.hear({ '#': 'r2', dam: '?', pid: 'relaypid' }, mallory);
+		mesh.hear({ '#': 'r3', dam: 'relay', proof: 'made up' }, mallory);
+		mesh.hear({ '#': 'r4', dam: 'resub' }, mallory);
+		await wait(300);
+		expect(mallory.heard.filter((msg) => msg.get)).to.eql([]);
+	});
+
+	it('knows a relay that dialed us by the key that only that relay was sent', async () => {
+		const a = await relay(0, []);
+		const b = await relay(0, [a.url]);
+		const inboundAtA = () => Object.values(a.gun.back('opt.peers')).find((peer) => !peer.url && peer.wire);
+		const isRelay = a.gun.back('axe').isRelay;
+		// B dialed A. A dials back to the port that B names, and B returns the key that A sends there.
+		expect(
+			await until(
+				() =>
+					isRelay(inboundAtA()) ||
+					Object.values(a.gun.back('opt.peers')).some((peer) => peer.url && peer.pid),
+				8000
+			)
+		).to.be(true);
+		// In the end one connection is left between them, and both know that it leads to a relay.
+		expect(
+			await until(() => {
+				const atA = Object.values(a.gun.back('opt.peers')).filter((peer) => peer.wire);
+				const atB = Object.values(b.gun.back('opt.peers')).filter((peer) => peer.wire);
+				return atA.length === 1 && atB.length === 1 && isRelay(atA[0]) && b.gun.back('axe').isRelay(atB[0]);
+			}, 8000)
+		).to.be(true);
+		// A plain client of A is not a relay.
+		const carl = client(a.url);
+		carl.get('x').put({ y: 1 });
+		expect(
+			await until(() => Object.values(a.gun.back('opt.peers')).filter((peer) => peer.wire).length === 2, 5000)
+		).to.be(true);
+		await wait(1000);
+		expect(Object.values(a.gun.back('opt.peers')).filter((peer) => peer.wire && isRelay(peer)).length).to.be(
+			1
+		);
 	});
 });

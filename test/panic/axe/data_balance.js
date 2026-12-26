@@ -101,6 +101,8 @@ describe('Data sync AXE Test!', function () {
 				client.run(
 					function (test) {
 						localStorage.clear();
+						// Without a list of its own, gun/axe.js gets one of public relays, and the test would talk to them.
+						localStorage.peers = 'http://' + test.props.config.IP + ':' + (test.props.config.port + 1) + '/gun';
 						const env = test.props;
 						const gun = (window.gun = Gun({
 							peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'],
@@ -324,8 +326,7 @@ describe('Data sync AXE Test!', function () {
 		setTimeout(done, 5000);
 	});
 
-	// Skipped: GUN does not send a write again that was made while the relay was down.
-	it.skip('Bob now receive what Alice change because Superpeer is on.', function () {
+	it('Bob now receive what Alice change because Superpeer is on.', function () {
 		return bob.run(function (test) {
 			test.async();
 			ref.once(function (data) {

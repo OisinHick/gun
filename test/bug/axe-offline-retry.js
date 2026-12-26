@@ -7,7 +7,7 @@ const vm = require('vm');
 // Loads axe.js against stubs, using the given fake `navigator`.
 // Returns the root it was attached to, the "bye" handler it registered, and the mesh stub, whose `hiCalls`
 // lists the peers it tried to reconnect to.
-function loadAxe(navigator) {
+function loadAxe(navigator, fallbacks) {
 	let mesh;
 	const events = {};
 	mesh = {
@@ -20,7 +20,7 @@ function loadAxe(navigator) {
 	function Gun() {}
 	Gun.window = {
 		GUN: Gun,
-		localStorage: { peers: 'https://relay.example/gun https://fallback.network/gun' },
+		localStorage: { peers: fallbacks || 'https://relay.example/gun https://fallback.network/gun' },
 		location: { origin: 'https://app.example', search: '' },
 		navigator
 	};
@@ -56,14 +56,19 @@ function loadAxe(navigator) {
 		url: 'https://relay.example/gun'
 	};
 	events.opt.call({ to: { next: function () {} } }, root);
-	return { root, bye: root.events.bye, mesh };
+	// A peer that was connected, and has just disconnected.
+	const bye = function (peer) {
+		root.opt.peers[peer.url] = peer;
+		root.events.bye.call({ to: { next: function () {} } }, peer);
+	};
+	return { root, bye, mesh };
 }
 
 describe('AXE offline retry guard', () => {
 	it('does not treat a missing navigator.onLine as offline', () => {
 		const loaded = loadAxe({});
 		const peer = { id: 'peer-a', url: 'https://peer-a.example/gun', retry: 0 };
-		loaded.bye.call({ to: { next: function () {} } }, peer);
+		loaded.bye(peer);
 		assert.strictEqual(peer.retry, 0);
 		assert.deepStrictEqual(loaded.mesh.hiCalls, ['https://fallback.network/gun']);
 	});
@@ -71,15 +76,30 @@ describe('AXE offline retry guard', () => {
 	it('keeps retry suppressed while explicitly offline', () => {
 		const loaded = loadAxe({ onLine: false });
 		const peer = { id: 'peer-b', url: 'https://peer-b.example/gun', retry: 0 };
-		loaded.bye.call({ to: { next: function () {} } }, peer);
+		loaded.bye(peer);
 		assert.strictEqual(peer.retry, 1);
+		assert.strictEqual(loaded.mesh.hiCalls.length, 0);
+	});
+
+	it('keeps trying the relay when there is no other one to go to', () => {
+		const loaded = loadAxe({ onLine: true }, 'https://relay.example/gun');
+		const peer = { id: 'peer-d', url: 'https://peer-d.example/gun', retry: 60 };
+		loaded.bye(peer);
+		assert.strictEqual(peer.retry, 60);
+		assert.strictEqual(loaded.mesh.hiCalls.length, 0);
+	});
+
+	it('does not look for another relay when a full relay sent us on', () => {
+		const loaded = loadAxe({ onLine: true });
+		const peer = { id: 'peer-e', url: 'https://peer-e.example/gun', moved: 'https://other.example/gun' };
+		loaded.bye(peer);
 		assert.strictEqual(loaded.mesh.hiCalls.length, 0);
 	});
 
 	it('clears a stale offline retry when online again', () => {
 		const loaded = loadAxe({ onLine: true });
 		const peer = { id: 'peer-c', url: 'https://peer-c.example/gun', retry: 1 };
-		loaded.bye.call({ to: { next: function () {} } }, peer);
+		loaded.bye(peer);
 		assert.strictEqual(peer.retry, 0);
 		assert.deepStrictEqual(loaded.mesh.hiCalls, ['https://fallback.network/gun']);
 	});

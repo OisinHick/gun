@@ -869,9 +869,8 @@ Tests: `test/bug/sea-account.js`.
   returns it over the connection that it dialed itself. Only a peer that has shown this way that it is a relay,
   or one that we dialed, gets an answer to `resub`. This was the known limit about relays.
 - **Dialing back.** When only one of two relays dials, the other one dials back to check. The peer names the
-  port, so this is only done to public addresses: behind a proxy, a client could otherwise make the relay call
-  services of its own machine. Relays on one private network that do not all list each other as peers need
-  `dialback: true` or `DIALBACK=1`.
+  port, so on private addresses this is limited: behind a proxy, a client could otherwise make the relay call
+  services of its own machine. See "Finished afterwards".
 - **Full relays (`opt.mob`).** A relay with too many peers sends the ones that came last to the other relays it is
   connected to. The browser leaves the old relay, and returns when the new one does not answer.
 - **Writes while the relay is down.** A browser keeps trying its only relay, and sends what was written meanwhile
@@ -886,26 +885,59 @@ the real `panic-*` packages; `test/panic/util/README.md` explains how.
 
 Tests: `test/bug/relay-mob.js`, `test/bug/relay-restart.js`, `test/bug/axe-webrtc-routing.js`.
 
+### Finished afterwards
+
+- **Writes that are overtaken.** The answer to a read, or a repair, can reach a peer before the write that it comes
+  from. The write then had nothing new, so it was not passed on or acknowledged: in `test/panic/3puts.js`, about 300 of
+  1,000. A peer now remembers for a while which fields came that way, and lets the first write of each through. The test
+  passes in every run (60 of 60, and 20 of 20 on the final code). Test: `test/bug/relay-answers.js`.
+- **Old account records on disk.** With `SEA.opt.legacy`, storage is asked as well before a record is accepted; when it
+  does not answer, the record is refused. Test: `test/bug/sea-account.js`.
+- **Nodes in several parts.** `on()` waits up to 50 ms for the other parts of an answer. A node of 60 fields gives one
+  call instead of one per part; one of 5,000 gives about four. Test: `test/bug/listeners.js`.
+- **Relays on a private network** dial back by default, but only to `/gun` (or their own path) on their own port or
+  8765. Other ports need `dialback: true` or `DIALBACK=1`; `false` turns it off. Test: `test/bug/relay-restart.js`.
+- **`import 'gun/sea'`** works in strict ES modules through an `exports` map. `gun/lib/x`, `gun/lib/x.js` and the
+  other script paths resolve as before. Not reachable any more by package name: files without an extension, and JSON
+  files without `.json` (except `gun/package`).
+- **The npm package** no longer contains local test data and tool settings that lie in the folder (`.npmignore`).
+- **webpack.** `test/common.js` (154) and `test/sea/sea.js` (43) pass on a bundle minified by webpack 5.114.
+- Not a problem after all: older relays and `resub`. No released version sends it; it was added on this branch.
+
+### Compared with upstream (amark/gun, e66754c)
+
+- **Together.** Old and new writers, relays and readers were combined, with the relay restarted as the other version on
+  the same disk: all 16 combinations give the same data, accounts, encryption and certificates. In the browser, what one
+  version saved in localStorage or IndexedDB the other can read (8 combinations).
+- **API.** The functions of `Gun`, the chain, `SEA` and `user()` are the same, without `SEA.opt.stringy`, which was
+  empty. The fork adds `Gun.on.gone` and `Gun.on.reattach`. In 29 scenarios with values, links, `map`, `set`, `off`,
+  LEX, plugins and users, the results are the same, but `on()` is not called again with the same data.
+- **Upstream's own tests** give the same results on this code, except:
+  `legacy` (expects the forgeable `[object Object]` signature to verify) and two of `axe-offline-retry` (expect the dead
+  `gunjs.herokuapp.com` fallback). Both are deliberate. `121` fails upstream and passes here.
+- **Restored**, because they work upstream: `lib/rmem.js`, `lib/nomem.js`, `lib/rls.js`, `lib/afore.js`, and the unused
+  setting `SEA.opt.recall`. `lib/monotype.js` can be required in Node again. The other removed modules do not load
+  upstream, do nothing there, or need functions or a transport that it no longer has.
+
+### Issues that are left on GitHub
+
+The new features and decisions for the maintainer of `amark/gun` are not faults of this code, and are dropped here. Of the
+12 that could not be decided, 681 (`once()` in a ServiceWorker) works: 300 of 300 reads in Chromium. The others need
+Safari or very large stores, and are dropped as well.
+
 ### Left open
 
-- With `SEA.opt.legacy`, a relay that has an old account record only on disk can still have it replaced.
-  That locks the owner out; it gives nobody the keys.
-- `import 'gun/sea'` in strict ES modules needs the extension (`gun/sea.js`); an `exports` map in
-  `package.json` would fix it, but could break existing deep imports.
-- A node that arrives from a peer in several parts calls `on()` once for each part.
-- A relay with an older version cannot show that it is a relay: a new relay that did not dial it does not answer
-  its `resub`.
 - `gun.min.js` is still the build of 2022.
-- `test/panic/3puts.js` fails in most runs: of 1,000 writes in one turn, about 300 are not acknowledged by the other
-  browser. This is older than Phase 7 (2 of 10 runs passed before it, 4 of 10 after), and the cause is not known.
+- `test/panic/chat.js` can stall when other GUN processes run on the same network, which share its multicast group (also
+  with the code before). On its own: 0 of 75 runs.
 - Not run: `test/panic/scale.js` and `speak.js` (the `panic-client` package did not connect over HTTPS here, so they stop
   before GUN starts), `livestream` (camera), `level` and `curl-server` (extra packages), `radisk_split_failure`, and
   `bug/1243` (Heroku).
 
 | Batch | Command | Result |
 |---|---|---|
-| Phase 7 | `npx mocha --exit` / sea / migrate | 238-0-0 / 43-0-0 / 31-0-0 |
+| Phase 7, final code | `npx mocha --exit` / sea / migrate | 238-0-0 / 43-0-0 / 31-0-0 |
 | Phase 7 | `test/rad/rad.js` / `test/rad/book.js` | 40-0-0 / 42-0-0 |
 | Phase 7 | Chromium: `test/mocha.html` / `test/rad/mocha.html` | 237-0-0 / 42-0-0 |
 | Phase 7 | the eight tests in `test/panic/axe` | all pass, 92 checks |
-| Phase 7 | 26 other PANIC tests | 25 pass; `3puts`, see Left open |
+| Phase 7 | 26 other PANIC tests | all pass |

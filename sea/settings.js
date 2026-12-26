@@ -35,6 +35,14 @@ settings.keyToJwk = function (keyBytes) {
 	return { kty: 'oct', k: keyB64Url, ext: false, alg: 'A256GCM' };
 };
 
+// Not used by this code or by upstream's; kept because programs may set its fields.
+settings.recall = {
+	validity: 12 * 60 * 60,
+	hook: function (props) {
+		return props;
+	}
+};
+
 // True if `text` is SEA's serialized form: 'SEA' followed by a JSON object.
 settings.check = function (text) {
 	return typeof text === 'string' && text.slice(0, 4) === 'SEA{';

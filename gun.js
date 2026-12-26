@@ -1514,32 +1514,36 @@
 			// has nothing new, but it still has to be saved, passed on and acknowledged, or the writer never hears
 			// of it. So remember for a while which fields came without a request for an acknowledgement. Only the
 			// first write of such a field counts: more of them would travel around between relays for ever.
+			// `unacked` holds the newest ones and `unackedOld` those before. Deleting single old ones would be slow.
 			const UNACKED_MAX = 9999;
 			function rememberUnacked(root, soul, key, state, value, raw) {
 				const now = Date.now();
-				const unacked = root.unacked || (root.unacked = new Map());
-				for (const [id, old] of unacked) {
-					if (unacked.size < UNACKED_MAX && now - old.at < (root.opt.lack || 9000)) {
-						break; // the oldest come first
-					}
-					unacked.delete(id);
+				if (
+					!root.unacked ||
+					root.unacked.size >= UNACKED_MAX ||
+					now - root.unackedSince > (root.opt.lack || 9000)
+				) {
+					root.unackedOld = root.unacked;
+					root.unacked = new Map();
+					root.unackedSince = now;
 				}
-				unacked.set(JSON.stringify([soul, key]), { state, value, raw, at: now });
+				root.unacked.set(JSON.stringify([soul, key]), { state, value, raw });
 			}
 			function isUnwritten(value, currentValue, key, soul, state, msg) {
 				const root = msg._.root;
-				if (!root.unacked || !root.unacked.size || msg['@'] || !msg.ok || !msg._.via) {
+				if (!root.unacked || msg['@'] || !msg.ok || !msg._.via) {
 					return false;
 				}
 				const id = JSON.stringify([soul, key]);
-				const answer = root.unacked.get(id);
+				const from = root.unacked.has(id) ? root.unacked : root.unackedOld;
+				const answer = from && from.get(id);
 				if (!answer || answer.state !== state || stringify(answer.value) !== stringify(currentValue)) {
 					return false;
 				}
 				if (stringify(value) !== stringify(answer.raw) && stringify(value) !== stringify(currentValue)) {
 					return false;
 				}
-				return root.unacked.delete(id);
+				return from.delete(id);
 			}
 			// Root 'put' listener: applies an accepted field to root.graph. If the graph changed since
 			// ham() checked it (gen counter), re-checks staleness first. Also updates the outgoing message

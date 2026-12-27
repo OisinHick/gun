@@ -38,6 +38,9 @@ User.prototype.create = function (...args) {
 		if ((pass || '').length < 8) {
 			err = 'Password too short!';
 		}
+		if (pair && !get(pair, 'priv')) {
+			err = 'No signing key.'; // the account could not be saved
+		}
 		if (err) {
 			callback({ err: Gun.log(err) });
 			return gun;
@@ -80,7 +83,8 @@ User.prototype.create = function (...args) {
 		}
 		act.salt = SEA.random(48).toString('base64'); // 64 characters
 		// PBKDF2 is slow on purpose, against brute force.
-		SEA.work(pass, act.salt, act.b);
+		// With SEA.throw set, SEA's functions reject and do not call back. That is an error here too.
+		SEA.work(pass, act.salt, act.b).catch((error) => act.err('' + error));
 	};
 	// b: use the given pair, or generate one.
 	act.b = function (proof) {
@@ -88,7 +92,7 @@ User.prototype.create = function (...args) {
 		if (pair) {
 			act.c(pair);
 		} else {
-			SEA.pair(act.c);
+			SEA.pair(act.c).catch((error) => act.err('' + error));
 		}
 	};
 	// c: log the user in, in memory, and encrypt the private keys.
@@ -114,7 +118,7 @@ User.prototype.create = function (...args) {
 			secretKeys.kpriv = kpriv;
 		}
 		// The private keys are only stored encrypted with the stretched password.
-		SEA.encrypt(secretKeys, act.proof, act.f, { raw: 1 });
+		SEA.encrypt(secretKeys, act.proof, act.f, { raw: 1 }).catch((error) => act.err('' + error));
 	};
 	// f: pack the encrypted keys and the salt into the `auth` property.
 	act.f = function (auth) {
@@ -192,7 +196,9 @@ User.prototype.leave = function (opt, callback) {
 			delete session.recall;
 			delete session.pair;
 			delete session.alias;
-		} catch (error) {}
+		} catch (error) {
+			// The browser denies access to sessionStorage, so nothing was stored either.
+		}
 	}
 	callback = typeof opt === 'function' ? opt : callback;
 	if (typeof callback === 'function') {

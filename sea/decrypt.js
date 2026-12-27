@@ -52,8 +52,8 @@ SEA.decrypt =
 					throw 'Could not decrypt';
 				}
 				if (SEA.opt.fallback) {
-					opt.encode = 'utf8';
-					return await SEA.decrypt(data, pair, callback, opt);
+					// A copy: the caller may use the same options for the next message.
+					return await SEA.decrypt(data, pair, callback, Object.assign({}, opt, { encode: 'utf8' }));
 				}
 				throw 'Could not decrypt';
 			}

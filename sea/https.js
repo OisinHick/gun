@@ -18,6 +18,8 @@ try {
 			location.protocol = 'https:';
 		}
 	}
-} catch (error) {}
+} catch (error) {
+	// No `location`, as in React Native: nothing to redirect.
+}
 	
 }());

@@ -19,7 +19,9 @@ User.prototype.pair = function () {
 				}
 			}
 		);
-	} catch (error) {}
+	} catch (error) {
+		// No Proxy on this platform: undefined, rather than the bare keys.
+	}
 	return proxy;
 };
 // Deprecated: logs in, writes null to every property of the account, then logs out. Calls back
@@ -124,6 +126,9 @@ User.prototype.grant = function (recipient, callback) {
 	const pair = user._.sea;
 	const path = pathInUser(gun);
 	(async function () {
+		if (!pair) {
+			throw 'No user logged in.';
+		}
 		const secret = await secretOfPath(user, pair, path);
 		const pub = await recipient.get('pub').then();
 		const epub = await recipient.get('epub').then();
@@ -139,9 +144,12 @@ User.prototype.secret = function (data, callback) {
 	console.log('`.secret` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
 	const gun = this;
 	const user = gun.back(-1).user();
-	const pair = user.pair();
+	const pair = user._.sea;
 	const path = pathInUser(gun);
 	(async function () {
+		if (!pair) {
+			throw 'No user logged in.';
+		}
 		gun.put(await SEA.encrypt(data, await secretOfPath(user, pair, path)), callback);
 	})().catch((error) => {
 		(callback || noop)({ err: Gun.log('' + error) });

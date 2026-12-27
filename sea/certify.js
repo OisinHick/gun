@@ -22,7 +22,7 @@ function normalizeCertificants(certificants) {
 //   Use {read, write} to give both kinds.
 // - authority: the key pair of the graph owner.
 // - opt.expiry: timestamp after which writes are refused.
-//   opt.block (or blacklist, ban): soul or path listing blocked certificants.
+//   opt.block (or blacklist, ban): soul or path listing blocked certificants, or {read, write}.
 //   opt.raw: return the {m, s} object instead of 'SEA{...}' text.
 // A certificate says nothing about who issued it until it is used in that graph.
 SEA.certify =
@@ -40,8 +40,14 @@ SEA.certify =
 			}
 
 			// Never ignore an expiry that cannot be used: the certificate would be valid forever.
-			const expiry = opt.expiry ? parseFloat(opt.expiry) : null;
-			if (expiry !== null && (!isFinite(expiry) || typeof opt.expiry === 'object')) {
+			// Not set, null, false and 0 mean that it does not expire. NaN is an error.
+			const hasExpiry = !(opt.expiry == null || opt.expiry === false || opt.expiry === 0);
+			const expiry = hasExpiry
+				? typeof opt.expiry === 'string'
+					? +opt.expiry
+					: parseFloat(opt.expiry)
+				: null;
+			if (hasExpiry && (!isFinite(expiry) || !expiry || typeof opt.expiry === 'object')) {
 				throw 'Invalid expiry, use a timestamp in milliseconds.';
 			}
 			const readPolicy = (policy || {}).read || null;
@@ -60,15 +66,23 @@ SEA.certify =
 					? policy
 					: null);
 			// `block` was formerly named `blacklist`; all three names are accepted.
-			const block = opt.block || opt.blacklist || opt.ban || {};
-			const readBlock =
-				block.read && (typeof block.read === 'string' || (block.read || {})['#']) ? block.read : null;
-			const writeBlock =
-				typeof block === 'string'
-					? block
-					: block.write && (typeof block.write === 'string' || block.write['#'])
-						? block.write
-						: null;
+			// Text applies to writing. A list that cannot be used is an error, because the certificate
+			// would block nobody.
+			let block = opt.block || opt.blacklist || opt.ban || {};
+			if (typeof block === 'string') {
+				block = { write: block };
+			}
+			const isUsable = (list) => !list || typeof list === 'string' || typeof list['#'] === 'string';
+			if (
+				typeof block !== 'object' ||
+				Object.keys(block).some((key) => key !== 'read' && key !== 'write') ||
+				!isUsable(block.read) ||
+				!isUsable(block.write)
+			) {
+				throw 'Invalid block list, use a path or soul, or {read, write} with those.';
+			}
+			const readBlock = block.read || null;
+			const writeBlock = block.write || null;
 
 			if (!readPolicy && !writePolicy) {
 				throw 'No policy found.';

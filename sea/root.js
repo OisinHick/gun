@@ -25,7 +25,9 @@ try {
 	if (undefined + '' !== typeof MODULE) {
 		MODULE.exports = SEA;
 	}
-} catch (error) {}
+} catch (error) {
+	// `exports` cannot be written here; window.SEA is set.
+}
 module.exports = SEA;
 	
 }());

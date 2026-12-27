@@ -69,7 +69,9 @@
 			if (undefined + '' !== typeof MODULE) {
 				MODULE.exports = SEA;
 			}
-		} catch (error) {}
+		} catch (error) {
+			// `exports` cannot be written here; window.SEA is set.
+		}
 		module.exports = SEA;
 	})(USE, './root');
 
@@ -92,7 +94,9 @@
 					location.protocol = 'https:';
 				}
 			}
-		} catch (error) {}
+		} catch (error) {
+			// No `location`, as in React Native: nothing to redirect.
+		}
 	})(USE, './https');
 
 	USE((module) => {
@@ -246,20 +250,27 @@
 		JSON.parseAsync =
 			JSON.parseAsync ||
 			function (text, callback, reviver) {
+				let parsed;
 				try {
-					callback(undefined, JSON.parse(text, reviver));
+					parsed = JSON.parse(text, reviver);
 				} catch (error) {
 					callback(error);
+					return;
 				}
+				// Outside the try, or an error thrown by the callback would run it a second time.
+				callback(undefined, parsed);
 			};
 		JSON.stringifyAsync =
 			JSON.stringifyAsync ||
 			function (value, callback, replacer, space) {
+				let text;
 				try {
-					callback(undefined, JSON.stringify(value, replacer, space));
+					text = JSON.stringify(value, replacer, space);
 				} catch (error) {
 					callback(error);
+					return;
 				}
+				callback(undefined, text);
 			};
 
 		// Promise versions of the two functions above.
@@ -405,8 +416,9 @@
 					return data;
 				}
 				return parsed;
-			} catch (error) {}
-			return data;
+			} catch (error) {
+				return data; // plain text
+			}
 		};
 
 		SEA.opt = settings;
@@ -660,7 +672,9 @@
 					pair.kpub = pqKeys.kpub;
 					pair.kpriv = pqKeys.kpriv;
 				}
-			} catch (error) {}
+			} catch (error) {
+				// Not supported here. The pair works without these keys.
+			}
 		};
 
 		module.exports = SEA.pair;
@@ -698,12 +712,13 @@
 					const json = await settings.parse(data);
 					let check = get(opt, 'check');
 					if (check === undefined) {
-						opt.check = check = json;
+						check = json;
 					}
 					if (
 						SEA.verify &&
 						(SEA.opt.check(check) || (get(check, 's') && get(check, 'm') !== undefined)) &&
-						(await SEA.verify(check, pair)) !== undefined
+						// With SEA.throw set it rejects if somebody else signed this: then sign it as well.
+						(await SEA.verify(check, pair).catch(() => undefined)) !== undefined
 					) {
 						// Already signed by this pair.
 						signed = await settings.parse(check);
@@ -914,13 +929,17 @@
 		};
 
 		const seaOpt = SEA.opt;
-		// Verifies data written by old SEA versions. The signature is tried as base64 (or opt.encode),
-		// then as utf8. Throws if nothing matches.
+		// Verifies data written by old SEA versions, 'SEA{"m": message, "s": signature}'. The signature
+		// is tried as base64 (or opt.encode), then as utf8. Throws if nothing matches.
 		// Also leaves soul, key, value and state of the last message in SEA.opt.fall_*, which
 		// SEA.opt.unpack reads when it is called without a node.
 		SEA.opt.fall_verify = async function (data, pair, callback, opt) {
 			const original = data || '';
 			data = SEA.opt.unpack(data) || data;
+			// Values in a user's graph need the prefix 'SEA' to be read as old data.
+			if (data !== original && !SEA.opt.check(data)) {
+				throw 'Signature did not match.';
+			}
 			const json = await settings.parse(data);
 			const pub = typeof pair === 'string' ? pair : get(pair, 'pub');
 			if (
@@ -942,6 +961,7 @@
 			// for every object, and old accounts published a signature of it with their `auth` record
 			// ({ek: encrypted keys, s: salt}). So it proves nothing, and is never accepted. The login
 			// checks such a record in another way: the keys in it must belong to the account.
+			// Early in 2019 the message was a list, [soul, key, value, state]. That is still read.
 			if (parsed + '' === '[object Object]') {
 				throw 'Signature did not match.';
 			}
@@ -972,12 +992,13 @@
 						new Uint8Array(hash)
 					);
 				} catch (error) {
-					if (!isValid) {
-						throw 'Signature did not match.';
-					}
+					isValid = false; // cannot be read as a signature
+				}
+				if (!isValid) {
+					throw 'Signature did not match.';
 				}
 			}
-			const message = isValid ? await settings.parse(json.m) : undefined;
+			const message = await settings.parse(json.m);
 			seaOpt.fall_soul = original['#'];
 			seaOpt.fall_key = original['.'];
 			seaOpt.fall_val = data;
@@ -1154,8 +1175,8 @@
 							throw 'Could not decrypt';
 						}
 						if (SEA.opt.fallback) {
-							opt.encode = 'utf8';
-							return await SEA.decrypt(data, pair, callback, opt);
+							// A copy: the caller may use the same options for the next message.
+							return await SEA.decrypt(data, pair, callback, Object.assign({}, opt, { encode: 'utf8' }));
 						}
 						throw 'Could not decrypt';
 					}
@@ -1298,7 +1319,7 @@
 		//   Use {read, write} to give both kinds.
 		// - authority: the key pair of the graph owner.
 		// - opt.expiry: timestamp after which writes are refused.
-		//   opt.block (or blacklist, ban): soul or path listing blocked certificants.
+		//   opt.block (or blacklist, ban): soul or path listing blocked certificants, or {read, write}.
 		//   opt.raw: return the {m, s} object instead of 'SEA{...}' text.
 		// A certificate says nothing about who issued it until it is used in that graph.
 		SEA.certify =
@@ -1316,8 +1337,14 @@
 					}
 
 					// Never ignore an expiry that cannot be used: the certificate would be valid forever.
-					const expiry = opt.expiry ? parseFloat(opt.expiry) : null;
-					if (expiry !== null && (!isFinite(expiry) || typeof opt.expiry === 'object')) {
+					// Not set, null, false and 0 mean that it does not expire. NaN is an error.
+					const hasExpiry = !(opt.expiry == null || opt.expiry === false || opt.expiry === 0);
+					const expiry = hasExpiry
+						? typeof opt.expiry === 'string'
+							? +opt.expiry
+							: parseFloat(opt.expiry)
+						: null;
+					if (hasExpiry && (!isFinite(expiry) || !expiry || typeof opt.expiry === 'object')) {
 						throw 'Invalid expiry, use a timestamp in milliseconds.';
 					}
 					const readPolicy = (policy || {}).read || null;
@@ -1336,15 +1363,23 @@
 							? policy
 							: null);
 					// `block` was formerly named `blacklist`; all three names are accepted.
-					const block = opt.block || opt.blacklist || opt.ban || {};
-					const readBlock =
-						block.read && (typeof block.read === 'string' || (block.read || {})['#']) ? block.read : null;
-					const writeBlock =
-						typeof block === 'string'
-							? block
-							: block.write && (typeof block.write === 'string' || block.write['#'])
-								? block.write
-								: null;
+					// Text applies to writing. A list that cannot be used is an error, because the certificate
+					// would block nobody.
+					let block = opt.block || opt.blacklist || opt.ban || {};
+					if (typeof block === 'string') {
+						block = { write: block };
+					}
+					const isUsable = (list) => !list || typeof list === 'string' || typeof list['#'] === 'string';
+					if (
+						typeof block !== 'object' ||
+						Object.keys(block).some((key) => key !== 'read' && key !== 'write') ||
+						!isUsable(block.read) ||
+						!isUsable(block.write)
+					) {
+						throw 'Invalid block list, use a path or soul, or {read, write} with those.';
+					}
+					const readBlock = block.read || null;
+					const writeBlock = block.write || null;
 
 					if (!readPolicy && !writePolicy) {
 						throw 'No policy found.';
@@ -1577,6 +1612,9 @@
 				if ((pass || '').length < 8) {
 					err = 'Password too short!';
 				}
+				if (pair && !get(pair, 'priv')) {
+					err = 'No signing key.'; // the account could not be saved
+				}
 				if (err) {
 					callback({ err: Gun.log(err) });
 					return gun;
@@ -1619,7 +1657,8 @@
 				}
 				act.salt = SEA.random(48).toString('base64'); // 64 characters
 				// PBKDF2 is slow on purpose, against brute force.
-				SEA.work(pass, act.salt, act.b);
+				// With SEA.throw set, SEA's functions reject and do not call back. That is an error here too.
+				SEA.work(pass, act.salt, act.b).catch((error) => act.err('' + error));
 			};
 			// b: use the given pair, or generate one.
 			act.b = function (proof) {
@@ -1627,7 +1666,7 @@
 				if (pair) {
 					act.c(pair);
 				} else {
-					SEA.pair(act.c);
+					SEA.pair(act.c).catch((error) => act.err('' + error));
 				}
 			};
 			// c: log the user in, in memory, and encrypt the private keys.
@@ -1653,7 +1692,7 @@
 					secretKeys.kpriv = kpriv;
 				}
 				// The private keys are only stored encrypted with the stretched password.
-				SEA.encrypt(secretKeys, act.proof, act.f, { raw: 1 });
+				SEA.encrypt(secretKeys, act.proof, act.f, { raw: 1 }).catch((error) => act.err('' + error));
 			};
 			// f: pack the encrypted keys and the salt into the `auth` property.
 			act.f = function (auth) {
@@ -1731,7 +1770,9 @@
 					delete session.recall;
 					delete session.pair;
 					delete session.alias;
-				} catch (error) {}
+				} catch (error) {
+					// The browser denies access to sessionStorage, so nothing was stored either.
+				}
 			}
 			callback = typeof opt === 'function' ? opt : callback;
 			if (typeof callback === 'function') {
@@ -1835,7 +1876,8 @@
 					return act.c(parseObject(auth));
 				}
 				const actSalt = get((act.auth = auth), 's');
-				SEA.work(pass, actSalt, act.d, act.enc);
+				// With SEA.throw set, SEA's functions reject and do not call back: go on without a value.
+				SEA.work(pass, actSalt, act.d, act.enc).catch(() => act.d());
 			};
 			act.d = function (proof) {
 				const decrypted = SEA.decrypt(get(act.auth, 'ek'), proof, undefined, act.enc);
@@ -1907,7 +1949,9 @@
 					if (pass && get(parseObject(get(context.root.graph['~' + pair.pub], 'auth')), ':') == undefined) {
 						opt.shuffle = opt.change = pass;
 					}
-				} catch (error) {}
+				} catch (error) {
+					// The record cannot be read: leave it as it is.
+				}
 				if (get(opt, 'change')) {
 					act.z();
 				} else {
@@ -1919,7 +1963,9 @@
 						session.recall = true;
 						session.alias = user.is.alias;
 						session.pair = JSON.stringify(pair); // auth using pair is more reliable than alias/pass
-					} catch (error) {}
+					} catch (error) {
+						// The browser denies access to sessionStorage: logged in, but not remembered.
+					}
 				}
 				try {
 					if (root._.tag.auth) {
@@ -1948,14 +1994,14 @@
 			// z, y, x, w: encrypt the private keys with the new password and save them.
 			act.z = function () {
 				act.salt = SEA.random(48).toString('base64'); // 64 characters
-				SEA.work(get(opt, 'change'), act.salt, act.y);
+				SEA.work(get(opt, 'change'), act.salt, act.y).catch(() => act.y());
 			};
 			act.y = function (proof) {
 				const secretKeys = { priv: act.pair.priv, epriv: act.pair.epriv };
 				if (get(act.pair, 'kpriv')) {
 					secretKeys.kpriv = get(act.pair, 'kpriv');
 				}
-				SEA.encrypt(secretKeys, proof, act.x, { raw: 1 });
+				SEA.encrypt(secretKeys, proof, act.x, { raw: 1 }).catch(() => act.x());
 			};
 			act.x = function (auth) {
 				// Without this check the keys on the account would be overwritten with nothing.
@@ -2041,10 +2087,12 @@
 	USE((module) => {
 		const User = USE('./user');
 		const SEA = User.SEA;
+		const Gun = User.GUN;
+		const noop = function () {};
 		// user.recall({sessionStorage: true}, callback): browser only. Keeps the login in
 		// sessionStorage from now on and, if one is stored there, logs in with it.
-		// The key pair is stored unencrypted, and does not expire. The callback is the one of
-		// user.auth(): it does not run when no login is stored.
+		// The key pair is stored unencrypted, until user.leave() or until the tab is closed. The callback
+		// is the one of user.auth(): it does not run when no login is stored.
 		User.prototype.recall = function (opt, callback) {
 			const gun = this;
 			const root = gun.back(-1);
@@ -2052,16 +2100,28 @@
 			if (!opt.sessionStorage || !SEA.window) {
 				return gun;
 			}
+			let session;
 			try {
-				const session = SEA.window.sessionStorage;
-				if (session) {
-					root._.opt.remember = true;
-					(gun.back('user')._.opt || opt).remember = true;
-					if (session.pair) {
-						root.user().auth(JSON.parse(session.pair), callback, { alias: session.alias });
-					}
-				}
-			} catch (error) {}
+				session = SEA.window.sessionStorage;
+			} catch (error) {
+				// The browser denies access: there is no login to recall.
+			}
+			if (!session) {
+				return gun;
+			}
+			root._.opt.remember = true;
+			(gun.back('user')._.opt || opt).remember = true;
+			if (!session.pair) {
+				return gun;
+			}
+			let pair;
+			try {
+				pair = JSON.parse(session.pair);
+			} catch (error) {
+				(callback || noop)({ err: Gun.log('The stored login cannot be read.') });
+				return gun;
+			}
+			root.user().auth(pair, callback, { alias: session.alias });
 			return gun;
 		};
 	})(USE, './recall');
@@ -2086,7 +2146,9 @@
 						}
 					}
 				);
-			} catch (error) {}
+			} catch (error) {
+				// No Proxy on this platform: undefined, rather than the bare keys.
+			}
 			return proxy;
 		};
 		// Deprecated: logs in, writes null to every property of the account, then logs out. Calls back
@@ -2191,6 +2253,9 @@
 			const pair = user._.sea;
 			const path = pathInUser(gun);
 			(async function () {
+				if (!pair) {
+					throw 'No user logged in.';
+				}
 				const secret = await secretOfPath(user, pair, path);
 				const pub = await recipient.get('pub').then();
 				const epub = await recipient.get('epub').then();
@@ -2206,9 +2271,12 @@
 			console.log('`.secret` API MAY BE DELETED OR CHANGED OR RENAMED, DO NOT USE!');
 			const gun = this;
 			const user = gun.back(-1).user();
-			const pair = user.pair();
+			const pair = user._.sea;
 			const path = pathInUser(gun);
 			(async function () {
+				if (!pair) {
+					throw 'No user logged in.';
+				}
 				gun.put(await SEA.encrypt(data, await secretOfPath(user, pair, path)), callback);
 			})().catch((error) => {
 				(callback || noop)({ err: Gun.log('' + error) });
@@ -2321,9 +2389,10 @@
 				SEA.opt.pack(put, (raw) => {
 					SEA.verify(raw, false, (data) => {
 						put['='] = SEA.opt.unpack(data, key, put, true);
-						if (put['='] === undefined && state < SEA.opt.shuffle_attack) {
-							// Stored by a version from before 2019, as 'SEA{"m": value, "s": signature}'.
-							put['='] = oldMessage(value);
+						if (put['='] === undefined) {
+							// Stored by an old version as 'SEA{"m": message, "s": signature}'. The message is the
+							// value, or since early 2019 the list [soul, key, value, state].
+							put['='] = SEA.opt.unpack(oldMessage(value), key, put, true);
 						}
 						eve.to.next(msg);
 					});
@@ -2454,11 +2523,6 @@
 					(soul === '~' + pub || soul.slice(0, pub.length + 2) === '~' + pub + '/')
 				) {
 					return SEA.verify({ m: certMessage, s: certSignature }, pub, (data) => {
-						let timer;
-						let settled;
-						let graph;
-						let writeBlockSoul;
-						let writeBlock;
 						// No data: the graph's owner did not issue this certificate.
 						if (!data || typeof data !== 'object') {
 							return reject('Certificate verification fail.');
@@ -2528,86 +2592,21 @@
 										return reject('Certificate invalid.');
 									}
 									// The path is allowed; now check the write block list, if there is one.
-									// Deprecated: refuses when the list cannot be loaded, and allows at most
-									// 64 lookups at a time.
-									writeBlock = get(data, 'wb');
-									writeBlockSoul = get(writeBlock, '#');
-									if (writeBlock && (typeof writeBlock === 'string' || typeof writeBlockSoul === 'string')) {
-										if (SEA.opt.wb === false) {
-											return reject('Write blocklist (wb) deprecated.');
-										}
-										graph = eve.as.root.graph;
-										const blockStatus = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
-										if (blockStatus === -1) {
-											return reject(`Certificant ${certificant} blocked.`);
-										}
-										if (blockStatus === 1) {
-											return callback(data);
-										}
-										if (pendingBlockLookups >= 64) {
-											return reject('Write blocklist (wb) busy or deprecated.');
-										}
-										pendingBlockLookups++;
-										const rootChain = eve.as.root.$.back(-1);
-										const blockTarget = typeof writeBlock === 'string' ? writeBlock : writeBlockSoul;
-										const writeBlockChain =
-											typeof writeBlock === 'string' && writeBlock.slice(0, 1) !== '~'
-												? rootChain.get('~' + pub).get(blockTarget)
-												: rootChain.get(blockTarget);
-										// Load the list from the network; whichever of the timeout and once() comes
-										// first decides.
-										settled = false;
-										timer = setTimeout(() => {
-											if (settled) {
-												return;
+									const writeBlock = get(data, 'wb');
+									if (writeBlock) {
+										return checkBlockList(eve.as.root, pub, writeBlock, certificant, (reason) => {
+											if (reason) {
+												return reject(reason);
 											}
-											settled = true;
-											pendingBlockLookups--;
-											const status = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
-											if (status === -1) {
-												return reject(`Certificant ${certificant} blocked.`);
-											}
-											if (status === 1) {
-												return callback(data);
-											}
-											reject('Write blocklist (wb) unavailable or deprecated.');
-										}, 99);
-										if (timer && timer.unref) {
-											timer.unref();
-										}
-										return writeBlockChain.once(
-											(node) => {
-												if (settled) {
-													return;
-												}
-												settled = true;
-												clearTimeout(timer);
-												pendingBlockLookups--;
-												const status = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
-												if (status === -1) {
-													return reject(`Certificant ${certificant} blocked.`);
-												}
-												if (status === 1) {
-													return callback(data);
-												}
-												if (!node || typeof node !== 'object' || !get(get(node, '_'), '#')) {
-													return reject('Write blocklist (wb) unavailable or deprecated.');
-												}
-												const entry = unpackGraphVal(get(node, certificant));
-												if (entry === 1 || entry === true) {
-													return reject(`Certificant ${certificant} blocked.`);
-												}
-												return callback(data);
-											},
-											{ wait: 40 }
-										);
+											callback(data);
+										});
 									}
 									return callback(data);
 								}
 							}
 						}
 						return reject('Certificate verification fail.');
-					});
+					}).catch(() => reject('Certificate verification fail.')); // only rejects if SEA.throw is set
 				}
 				return reject('Certificate invalid.');
 			};
@@ -2638,8 +2637,10 @@
 				(pub === myPub || (pub !== myPub && certOption))
 			) {
 				SEA.opt.pack(msg.put, (packed) => {
+					// Signs the message itself, unless the value has a valid signature for this place already
+					// (`check`). A text that only looks like a signed value is signed like any other.
 					SEA.sign(
-						packed,
+						msg.put,
 						myPair,
 						async (data) => {
 							if (data === undefined) {
@@ -2685,8 +2686,8 @@
 								}
 							}
 						},
-						{ raw: 1 }
-					);
+						{ raw: 1, check: packed }
+					).catch((error) => reject(error || 'Signature fail.')); // only rejects if SEA.throw is set
 				});
 				return;
 			}
@@ -2736,7 +2737,7 @@
 						msg.put['='] = data;
 						msg.put[':'] = onlyChecked(raw, value);
 						return eve.to.next(msg);
-					});
+					}).catch(() => reject('Unverified data.')); // only rejects if SEA.throw is set
 				});
 			};
 
@@ -2798,7 +2799,9 @@
 				let builtIn;
 				try {
 					builtIn = localStorage;
-				} catch (e) {}
+				} catch (error) {
+					// Not in Node, or denied by the browser.
+				}
 				waiting += builtIn || (opt.localStorage || '').setItem || Gun.window ? 1 : 0;
 			}
 			if (!waiting) {
@@ -2834,7 +2837,9 @@
 				} catch (error) {
 					return signed.m;
 				}
-			} catch (error) {}
+			} catch (error) {
+				// Not JSON, so not a signed message: undefined.
+			}
 		}
 
 		// The text to store for a verified value: only the fields that were checked, in the order they
@@ -3090,7 +3095,84 @@
 			}
 			return true;
 		}
+		// Checks the write block list of a certificate: `writeBlock` is a path in the graph of `pub`, a soul,
+		// or {'#': soul}. Calls done() if `certificant` is not on it, otherwise done(reason).
+		// Deprecated: refuses when the list cannot be loaded in time, and does at most 64 lookups at once.
+		function checkBlockList(root, pub, writeBlock, certificant, done) {
+			const isPath = typeof writeBlock === 'string' && writeBlock.slice(0, 1) !== '~';
+			const target = typeof writeBlock === 'string' ? writeBlock : get(writeBlock, '#');
+			if (typeof target !== 'string') {
+				return done('Certificate invalid.');
+			}
+			if (SEA.opt.wb === false) {
+				return done('Write blocklist (wb) deprecated.');
+			}
+			const blocked = `Certificant ${certificant} blocked.`;
+			const list = blockListInGraph(root.graph, pub, target, isPath);
+			const entry = list && get(list, certificant);
+			if (isBlocked(entry)) {
+				return done(blocked);
+			}
+			if (
+				entry !== undefined ||
+				(list && absentEntries.has(list) && absentEntries.get(list).has(certificant))
+			) {
+				return done();
+			}
+			if (pendingBlockLookups >= 64) {
+				return done('Write blocklist (wb) busy or deprecated.');
+			}
+			pendingBlockLookups++;
+			let settled = false;
+			// Whichever of the timeout and once() comes first decides. For an entry that does not exist that is
+			// usually the timeout, so an entry that did not arrive counts as absent when the list is there.
+			const finish = function () {
+				if (settled) {
+					return;
+				}
+				settled = true;
+				clearTimeout(timer);
+				pendingBlockLookups--;
+				const list = blockListInGraph(root.graph, pub, target, isPath);
+				const entry = list && get(list, certificant);
+				if (isBlocked(entry)) {
+					return done(blocked);
+				}
+				if (!list) {
+					return done('Write blocklist (wb) unavailable or deprecated.');
+				}
+				if (entry === undefined) {
+					// Do not ask again: from now on, a change of the list arrives in memory.
+					absentEntries.set(list, (absentEntries.get(list) || new Set()).add(certificant));
+				}
+				done();
+			};
+			const timer = setTimeout(finish, 99);
+			if (timer.unref) {
+				timer.unref();
+			}
+			const root$ = root.$.back(-1);
+			const listChain = isPath ? root$.get('~' + pub).get(target) : root$.get(target);
+			// A list in memory can be incomplete, when only some of its entries were asked for. Then ask for
+			// this entry; otherwise load the whole list.
+			(list ? listChain.get(certificant) : listChain).once(finish, { wait: 40 });
+		}
 		let pendingBlockLookups = 0;
+		// Block list node -> Set of the public keys that were looked up and are not on it.
+		const absentEntries = new WeakMap();
+		function isBlocked(entry) {
+			entry = unpackGraphVal(entry);
+			return entry === 1 || entry === true;
+		}
+		// The node of a block list, if it is in memory. A path can be a link to a node elsewhere.
+		function blockListInGraph(graph, pub, target, isPath) {
+			let soul = target;
+			if (isPath) {
+				soul = linkOf(unpackGraphVal(get(get(graph, '~' + pub), target))) || '~' + pub + '/' + target;
+			}
+			const node = get(graph, soul);
+			return node && typeof node === 'object' && get(get(node, '_'), '#') ? node : undefined;
+		}
 		// The plain value of a signed value ('{":":value,"~":signature}') from the graph.
 		function unpackGraphVal(value) {
 			if (typeof value === 'string' && value[0] === '{') {
@@ -3099,39 +3181,11 @@
 					if (parsed && typeof parsed === 'object' && hasOwn.call(parsed, ':')) {
 						return parsed[':'];
 					}
-				} catch (error) {}
+				} catch (error) {
+					// Plain text that starts with '{'.
+				}
 			}
 			return value;
-		}
-		// Looks for the certificant in the write block list, in memory only.
-		// Returns -1 if blocked, 1 if the list is there and does not block, 0 if it is not loaded.
-		function checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant) {
-			if (!graph || typeof graph !== 'object') {
-				return 0;
-			}
-			let targetSoul;
-			if (typeof writeBlock === 'string' && writeBlock.slice(0, 1) !== '~') {
-				const pubNode = get(graph, '~' + pub);
-				const rawLink = pubNode && get(pubNode, writeBlock);
-				if (rawLink !== undefined) {
-					targetSoul = linkOf(unpackGraphVal(rawLink));
-				}
-				if (!targetSoul) {
-					targetSoul = '~' + pub + '/' + writeBlock;
-				}
-			} else {
-				targetSoul = typeof writeBlock === 'string' ? writeBlock : writeBlockSoul;
-			}
-			const blockNode = targetSoul && get(graph, targetSoul);
-			if (!blockNode || typeof blockNode !== 'object' || !get(get(blockNode, '_'), '#')) {
-				return 0;
-			}
-			const rawEntry = get(blockNode, certificant);
-			if (rawEntry === undefined) {
-				return 1;
-			}
-			const entry = unpackGraphVal(rawEntry);
-			return entry === 1 || entry === true ? -1 : 1;
 		}
 	})(USE, './index');
 })();

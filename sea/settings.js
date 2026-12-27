@@ -62,8 +62,9 @@ settings.parse = async function parse(data) {
 			return data;
 		}
 		return parsed;
-	} catch (error) {}
-	return data;
+	} catch (error) {
+		return data; // plain text
+	}
 };
 
 SEA.opt = settings;

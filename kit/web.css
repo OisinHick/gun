@@ -1,3 +1,4 @@
+/* kit/web.css: the style sheet that goes with kit/web.js. Elements first, then the <kit> toolbar, then classes. */
 :root {
   --cs: 16pt;
   --mood: white;

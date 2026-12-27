@@ -4,9 +4,8 @@
   <title>Gun plugin for Vue</title>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- This example works only with vue 1 -->
   <script src="../../../gun/gun.js"></script>
-  <script src="https://unpkg.com/vue@1.0.0/dist/vue.min.js"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
 </head>
 <body>
   <div id="app">
@@ -16,7 +15,7 @@
       <tr>
         <td>
           Vue instance data:
-          <pre v-html="prettyJSON($data)"></pre>
+          <pre>{{ $data }}</pre>
         </td>
         <td valign="top" style="text-align:right;">
           test<br>
@@ -39,110 +38,73 @@
     </table>
   </div>
   <script>
-  	// Two-way binding between Vue data and GUN, as a Vue plugin.
-  	localStorage.clear();
-  	var GunData = {
-  		install: function (Vue, options) {
+  	// Two-way binding between Vue 3 data and GUN, as a Vue plugin: everything in `gunData` is shared.
+  	const GunData = {
+  		install(app, options) {
   			const gun = Gun(options);
-  			Vue.$gunData = { gun };
 
-  			// The chain of a dotted path below the root key.
-  			function chainOf(path, vm) {
-  				return path.split('.').reduce((chain, key) => chain.get(key), gun.get(vm.$options.$gunRootKey));
+  			// Bind every value in `data`, which is found at `path` in the component.
+  			function bind(vm, data, path) {
+  				Object.keys(data).forEach((key) => {
+  					const keyPath = path.concat(key);
+  					if (data[key] && typeof data[key] === 'object') {
+  						bind(vm, data[key], keyPath);
+  					} else if (!vm.$options.gunBound.has(keyPath.join('.'))) {
+  						vm.$options.gunBound.add(keyPath.join('.'));
+  						bindValue(vm, data[key], keyPath);
+  					}
+  				});
   			}
 
-  			// Update the page when GUN changes.
-  			function watchGun(path, value, vm) {
-  				const node = chainOf(path, vm);
-  				const keys = path.split('.');
-  				const last = keys.pop();
+  			function bindValue(vm, value, path) {
+  				const node = path.reduce((chain, key) => chain.get(key), gun.get(vm.$options.gunRootKey));
+  				const last = path[path.length - 1];
+  				const parent = () => path.slice(0, -1).reduce((object, key) => object[key], vm);
+
   				// Save the default value if GUN has none yet.
   				node.once((saved) => {
   					if (saved === undefined) {
   						node.put(value);
   					}
   				});
+  				// Update the page when GUN changes.
   				node.on((saved) => {
-  					const parent = keys.reduce((object, key) => object[key], vm);
-  					if (typeof saved !== 'object' && parent[last] !== saved) {
-  						vm.$set(path.replace(/\.(\d+)(?=\.|$)/g, '[$1]'), saved);
+  					if (typeof saved !== 'object' && parent()[last] !== saved) {
+  						parent()[last] = saved;
   					}
   				});
-  			}
-
-  			// Update GUN when the page changes, after a short pause in the typing.
-  			function watchPage(path, vm) {
-  				const expression = path.replace(/\.(\d+)(?=\.|$)/g, '[$1]'); // Vue wants arr[0], not arr.0
+  				// Update GUN when the page changes, after a short pause in the typing.
   				let waiting;
-  				vm.$watch(expression, (value) => {
-  					clearTimeout(waiting);
-  					waiting = setTimeout(() => chainOf(path, vm).put(value), 500);
-  				});
-  			}
-
-  			// Bind every value in `data`, which is found at `path` in the Vue instance.
-  			Vue.prototype.$bindGun = function (data, path) {
-  				this.$gunBound = this.$gunBound || {};
-  				Object.keys(data).forEach((key) => {
-  					const keyPath = path ? path + '.' + key : key;
-  					if (data[key] && typeof data[key] === 'object') {
-  						this.$bindGun(data[key], keyPath);
-  					} else if (!this.$gunBound[keyPath]) {
-  						this.$gunBound[keyPath] = true;
-  						watchPage(keyPath, this);
-  						watchGun(keyPath, data[key], this);
-  					}
-  				});
-  			};
-
-  			Vue.mixin({
-  				data: function () {
-  					const data = Object.assign({}, this.$options.gunData);
-  					this.$options.$gunRootKey = (data._rootKey || location.hostname || 'localhost').replace(/\./g, '-');
-  					delete data._rootKey;
-  					return data;
-  				},
-  				created: function () {
-  					const data = Object.assign({}, this.$options.gunData);
-  					delete data._rootKey;
-  					this.$bindGun(data, '');
-  				}
-  			});
-  		}
-  	};
-
-  	// To use another server: Vue.use(GunData, 'http://REPLACE.WITH.YOUR.GUN.SERVER:SERVERPORT/gun');
-  	Vue.use(GunData, location.origin + '/gun');
-
-  	new Vue({
-  		el: '#app',
-  		methods: {
-  			addProp() {
-  				Vue.set(this.obj, 'newProp_' + Object.keys(this.obj).length, 'qwerty');
-  				this.$bindGun(this.obj, 'obj');
-  			},
-  			// the prettyJSON code is from icebob https://jsfiddle.net/icebob/0mg1v81e/
-  			prettyJSON: function (json) {
-  				json = JSON.stringify(json, undefined, 4) || '';
-  				json = json.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  				return json.replace(
-  					/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g,
-  					(match) => {
-  						let type = 'number';
-  						if (/^"/.test(match)) {
-  							type = /:$/.test(match) ? 'key' : 'string';
-  						} else if (/true|false/.test(match)) {
-  							type = 'boolean';
-  						} else if (/null/.test(match)) {
-  							type = 'null';
-  						}
-  						return '<span class="' + type + '">' + match + '</span>';
+  				vm.$watch(
+  					() => parent()[last],
+  					(changed) => {
+  						clearTimeout(waiting);
+  						waiting = setTimeout(() => node.put(changed), 500);
   					}
   				);
   			}
-  		},
+
+  			app.mixin({
+  				data() {
+  					return Object.assign({}, this.$options.gunData);
+  				},
+  				created() {
+  					if (this.$options.gunData) {
+  						this.$options.gunBound = new Set();
+  						bind(this, this.$options.gunData, []);
+  					}
+  				}
+  			});
+  			// Bind the values that were added to `data` later on.
+  			app.config.globalProperties.$bindGun = function (data, path) {
+  				bind(this, data, path);
+  			};
+  		}
+  	};
+
+  	Vue.createApp({
+  		gunRootKey: 'vue-gun-data',
   		gunData: {
-  			// _rootKey: 'put-your-gunDB-root-key-here', // the default is the host name
   			test: 'abc',
   			arr: [1, 2],
   			obj: { a: 1 },
@@ -152,33 +114,22 @@
   					prop: 2
   				}
   			}
+  		},
+  		methods: {
+  			addProp() {
+  				this.obj['newProp_' + Object.keys(this.obj).length] = 'qwerty';
+  				this.$bindGun(this.obj, ['obj']);
+  			}
   		}
-  	});
+  	})
+  		// To use another server: 'https://your.relay/gun'
+  		.use(GunData, location.origin + '/gun')
+  		.mount('#app');
   </script>
   <style>
     pre {
       overflow: auto;
     }
-
-      pre .string {
-        color: #885800;
-      }
-
-      pre .number {
-        color: blue;
-      }
-
-      pre .boolean {
-        color: magenta;
-      }
-
-      pre .null {
-        color: red;
-      }
-
-      pre .key {
-        color: green;
-      }
   </style>
 </body>
 </html>

@@ -1321,7 +1321,7 @@
 					return;
 				}
 				// Peers send graphs. An update of a single field is only used inside, between ham() and storage.
-				// Return before the batch below begins, or it would never end, and once() would wait for it.
+				// Return before the batch below begins.
 				if (graphUpdate['#'] && graphUpdate['.']) {
 					return;
 				}
@@ -1369,7 +1369,7 @@
 							ctx.cut = 1;
 							delete graphUpdate[soul];
 							++soulIndex;
-							// Not all in one go: thousands of them would overflow the stack.
+							// Take turns when there are many of them.
 							if (++invalidCount % 99) {
 								processNext(fieldsThisTurn);
 							} else {
@@ -3652,6 +3652,7 @@
 				delete (context.root.$.get(context.link)._.echo || '')[context.id];
 			}
 			context.link = undefined;
+			delete (context.echo || '')[context.id]; // or link() takes it for linked already when it is used again
 			Object.keys(context.each || '').forEach((id) => stopListening(context.each[id]._));
 			context.each = undefined;
 			let field = parentContext.next;

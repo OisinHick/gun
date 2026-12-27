@@ -19,7 +19,7 @@ describe('Core engine', function () {
 	};
 
 	describe('a message from a peer', () => {
-		it('with thousands of damaged nodes does not stop once()', async () => {
+		it('with many damaged nodes is handled', async () => {
 			const gun = create();
 			gun.get('a').put({ b: 1 });
 			await wait(50);
@@ -35,7 +35,7 @@ describe('Core engine', function () {
 			await wait(300);
 			expect(found).to.be(1);
 		});
-		it('with an update of a single field, which peers do not send, does not stop once()', async () => {
+		it('with an update of a single field is ignored', async () => {
 			const gun = create();
 			gun.get('a').put({ b: 1 });
 			await wait(50);
@@ -46,7 +46,7 @@ describe('Core engine', function () {
 			await wait(300);
 			expect(found).to.be(1);
 		});
-		it('with an empty soul or key is still checked and saved up to its end', async () => {
+		it('with an empty soul or key keeps its other parts', async () => {
 			const gun = create();
 			const state = Date.now();
 			const node = (soul, key, value) => ({ _: { '#': soul, '>': { [key]: state } }, [key]: value });

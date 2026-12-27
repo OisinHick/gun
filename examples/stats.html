@@ -1,6 +1,8 @@
 <!DOCTYPE HTML>
 <html>
 <head>
+<meta charset="utf-8">
+<title>Relay statistics</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -52,20 +54,23 @@
 <script src="./smoothie.js" charset="utf-8"></script>
 <script>
 	// Live charts of a relay's statistics (gun/stats.radata), fetched every 5 seconds.
-	if (window.location.search) {
-		url.value = window.location.search.split('?')[1];
+	// The address after ? names another source than this relay.
+	if (location.search) {
+		$('#url').val(decodeURIComponent(location.search.slice(1)));
 	}
-	var totalSeconds = 0;
-	var fetchCount = 0;
+	let totalSeconds = 0;
+	let fetchCount = 0;
 	async function fetchData() {
 		const startedAt = Date.now();
 		let data;
 		try {
-			data = await (await fetch(url.value || location.origin + '/gun/stats.radata')).json();
+			data = await (await fetch($('#url').val() || location.origin + '/gun/stats.radata')).json();
 		} catch (err) {
 			return console.log('No statistics (yet):', err.message);
 		}
-		$('#block').text(((totalSeconds += (Date.now() - startedAt) / 1000) / ++fetchCount).toFixed(1));
+		totalSeconds += (Date.now() - startedAt) / 1000;
+		fetchCount++;
+		$('#block').text((totalSeconds / fetchCount).toFixed(1)); // how long an answer takes, on average
 		// Any part can be missing: the relay adds each one when it first has something to report.
 		const { peers = {}, node = {}, up = {}, cpu = {}, memory = {}, dam = {}, all = {} } = data;
 		const seconds = data.over / 1000 || 15; // covered by these numbers
@@ -102,7 +107,7 @@
 	}
 
 	// Get the chart with this name, creating it if necessary.
-	var charts = new Map();
+	const charts = new Map();
 	function Stats(key) {
 		if (charts.has(key)) {
 			return charts.get(key);

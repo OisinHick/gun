@@ -1,7 +1,8 @@
 // Infinite scroll demo: shows a long list of posts from GUN with a fixed number of DOM elements.
 // ScrollWindow keeps the posts around the current position. When the first or last element is reached
 // that window moves on, while paddings keep the scroll position stable.
-// Browser-only, loaded by index.html after jQuery, gun.js and ScrollWindow.js.
+// Browser-only, loaded by index.html after jQuery, gun.js and ScrollWindow.js. It has no peers: the posts
+// that you generate stay in this browser.
 // window.onRender(elements), if set, is called after each render (used by the PANIC test).
 
 const gun = new Gun();
@@ -79,7 +80,7 @@ const adjustPaddings = (isScrollDown) => {
 	const container = document.getElementById('container');
 	const currentPaddingTop = getNumFromStyle(container.style.paddingTop);
 	const currentPaddingBottom = getNumFromStyle(container.style.paddingBottom);
-	const remPaddingsVal = 198 * (size / 2); // TODO: calculate actual element heights
+	const remPaddingsVal = 198 * (size / 2); // a post is about 198 pixels high with the fonts of style.css
 	if (isScrollDown) {
 		container.style.paddingTop = currentPaddingTop + remPaddingsVal + 'px';
 		container.style.paddingBottom =

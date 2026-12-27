@@ -1,6 +1,7 @@
 <!DOCTYPE HTML>
 <html>
   <head>
+    <meta charset="utf-8">
     <title>Wave example</title>
   </head>
   <body>
@@ -11,6 +12,7 @@
 
     <script src="../../gun/lib/wave.js"></script>
     <script>
+    	// Plays notes with lib/wave.js, which loads the sounds and Tone.js from public CDNs. It does not use GUN data.
     	function piano() {
     		wave(':piano:zxcvbn').balance(-1).play();
     	}

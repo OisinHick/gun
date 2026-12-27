@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html>
 	<head>
+		<meta charset="utf-8">
 		<title>Party by Neon ERA</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1">
 		<link rel="stylesheet" type="text/css" href="./style.css">
@@ -32,12 +33,10 @@
 		<script src="../../gun/sea.js"></script>
 		<script src="../../gun/lib/upload.js"></script>
 		<script>
-			// A small social app. `S` holds what the page scripts below share: gun, user and tell().
+			// A small social app: accounts, a profile photo, posts, and a reminder for a forgotten password.
+			// `S` holds what the page scripts below share: gun, user and tell().
 			(() => {
 				const S = (window.S = {});
-				try {
-					localStorage.clear();
-				} catch (e) {}
 				S.gun = Gun(location.host ? location.origin + '/gun' : 'http://localhost:8765/gun');
 				S.user = S.gun.user();
 				window.gun = S.gun; // as.js uses this instead of making its own
@@ -94,8 +93,8 @@
 					<a href="https://gun.eco/docs/Cartoon-Cryptography"><button class="ton">How It Works</button></a>
 					<script>
 						$.as.route.page('hi', () => {
-							setTimeout(() => {
-								window.faces('#faces', 100);
+							setTimeout(async () => {
+								await window.faces('#faces', 100);
 								window.faces('#faces2', 40);
 							}, 1);
 						});
@@ -106,63 +105,27 @@
 				</div>
 			</div>
 			<script>
-				// Decoration: fill an element with random faces, one element at a time.
-				window.faces = function faces(id, limit, count) {
-					if (!$('#hi').is(':visible')) {
-						return;
+				// Decoration: fill an element with random faces, that appear one after another.
+				window.faces = async function (id, count) {
+					let people;
+					try {
+						const response = await fetch('https://randomuser.me/api/?inc=picture&results=' + count);
+						people = (await response.json()).results;
+					} catch (err) {
+						return console.log('No faces today:', err.message);
 					}
-					if (!id) {
-						return;
-					}
-					if (!faces.on) {
-						faces.on = id;
-					}
-					if (faces.on != id) {
-						faces.was = faces.was || {};
-						if (faces.was[id]) {
-							return;
-						}
-						(faces.next = faces.next || []).push([(faces.was[id] = id), limit]);
-						return;
-					}
-					if (count >= (limit || 100)) {
-						faces.on = null;
-						const next = faces.next && faces.next.shift();
-						if (next) {
-							faces(next[0], next[1]);
-						}
-						return;
-					}
-					$.ajax({
-						url: 'https://randomuser.me/api/',
-						dataType: 'json',
-						success: (data) => {
-							faces(id, limit || 100, (count || 0) + 1);
-							if (!data || !data.results) {
+					(people || []).forEach((person, i) => {
+						setTimeout(() => {
+							if (!$('#hi').is(':visible')) {
 								return;
 							}
-							let found = data.results[0];
-							if (!found || !(found = found.picture)) {
-								return;
-							}
-							found = found.thumbnail;
-							if (!found || faces[found]) {
-								return;
-							}
-							faces[found] = true;
-							found = $('<img>')
-								.attr('src', found)
-								.fadeIn()
-								.appendTo(id || '#faces');
-
-							found = found.offset();
-							const offset = Math.random() * 30;
+							const position = $('<img>').attr('src', person.picture.thumbnail).fadeIn().appendTo(id).offset();
+							const spread = Math.random() * 30;
 							if (window.fun) {
-								window.fun({ x: found.left - offset, y: found.top - $(window).scrollTop() - offset });
+								window.fun({ x: position.left - spread, y: position.top - $(window).scrollTop() - spread });
 							}
-						}
+						}, i * 150);
 					});
-					return faces;
 				};
 			</script>
 			<div class="pad ditch">
@@ -489,14 +452,13 @@
 				$('#recovery').on('submit', async () => {
 					const pet = $('#pet').val();
 					const kiss = $('#kiss').val();
-					const reminder = $('#pw-reminder').val(); // NOTE: THIS IS TEMPORARY!
+					const reminder = $('#pw-reminder').val();
 					if (!pet) {
 						return S.tell('Please fill out the pet question!');
 					}
 					if (!kiss) {
 						return S.tell('Please fill out the first kiss question!');
 					}
-					// NOTE: THIS IS TEMPORARY!
 					if (!reminder) {
 						return S.tell('You need a password reminder.');
 					}
@@ -505,12 +467,12 @@
 					}
 					$('#recovery .act').addClass('pulse');
 					const recover = await SEA.encrypt(reminder, await SEA.work(pet, kiss));
-					// NOTE: Done by hand for now. In future the security questions should log the user
-					// back in directly, instead of only showing a reminder of the old password.
+					// The answers only unlock this reminder of the password; they cannot log the user in. Anyone who
+					// guesses both answers can read it, and the lengths of the answers are public.
 					S.user.get('settings').put({ recover, pet: pet.length, kiss: kiss.length }, (ack) => {
 						$('#recovery .act').removeClass('pulse');
 						S.tell(ack.err || 'Saved!');
-						$('#pw-reminder').val(''); // NOTE: THIS IS TEMPORARY!
+						$('#pw-reminder').val('');
 					});
 				});
 				$('#reset').on('submit', async () => {
@@ -620,7 +582,7 @@
 					const $li = $('#draft .model .spoke').clone().attr('id', id);
 					const time = new Date(said.when);
 					$li.find('.sort').text(said.when);
-					$li.find('.what').text(said.what); // TODO: normalize
+					$li.find('.what').text(said.what);
 					$li.attr('title', time.toDateString() + ', ' + time.toLocaleTimeString());
 					const $older = $('#draft ul')
 						.children('li')

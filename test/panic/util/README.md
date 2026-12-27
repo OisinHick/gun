@@ -18,6 +18,8 @@ NODE_PATH=~/panic/node_modules PANIC_BROWSER=/path/to/chrome npx mocha --exit te
   needs `express`.
 - The tests use the ports 8765 and up, so two tests cannot run at the same time.
 - Everything listens on 127.0.0.1. Relays keep their data in a temporary folder, which is removed at the end.
+- `axe/data_balance.js` and `axe/data_balance_webrtc.js` need a machine with a network connection: without one,
+  `navigator.onLine` is false and WebRTC finds no address, so the browsers do not reconnect.
 - Relays stop with the test, also when it is interrupted.
 
 ## Environment

@@ -19,7 +19,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 
 ## Tests
 
-Run on 27 December 2026 on commit `3204934`, the last one that changes code. (`22abaf2` to `4058594` are broken: a change of
+Run on 27 December 2026 on commit `023d3e2`, the last one that changes code. (`22abaf2` to `4058594` are broken: a change of
 `put()` that was taken back.) How to run them: [docs/development.md](./docs/development.md).
 
 | Suite | Result |

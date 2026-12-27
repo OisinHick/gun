@@ -1,4 +1,5 @@
-// Damaged messages, options, and small rules of gun.js itself. All of these fail on the code before.
+// Damaged messages, options, and small rules of gun.js itself. These fail on the code before, except for one that
+// is there for completeness: off() with map().on().
 // Run with `npx mocha --exit test/bug/core-engine.js`.
 const expect = require('../expect');
 const Gun = require('../../gun');

@@ -35,7 +35,7 @@ export type GunOptions =
             create?: boolean;
           };
 
-      /** the URLs are properties, and the value is an empty object. */
+      /** URLs, or an object with the URLs as properties and an empty object for each value. */
       peers: string[] | Record<string, {}>;
 
       /** default: true, creates and persists local (nodejs) data using Radisk. */

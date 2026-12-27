@@ -29,6 +29,15 @@ Code cleanup, and many functions that did not work now do. The API and the forma
  - Changed: AXE no longer falls back to `gunjs.herokuapp.com`, which is gone.
  - `gun.min.js` is built from the current code. The last build was from 2022.
  - Removed from `lib/`, because they were broken, empty or abandoned: `erase`, `evict`, `hot`, `http`, `ipfs`, `jsonp`, `match`, `not`, `radisk2`, `role`, `super`, `untitled`, `uws`, `wsp`, `wsproto`. If you import one of these, stay on your current version or copy the file into your project.
+- Fixed, data on disk (`lib/radisk.js`): keys could be lost when a file was split, and old values could return after a split that failed halfway. Moving data from the oldest format dropped keys that were in the wrong file. One callback that threw an error stopped all later writes. `lib/file.js` now replaces its file at once, so a crash cannot damage the only copy.
+- Fixed: the storage adapters `lib/rfs.js`, `rfsmix.js`, `rs3.js`, `ras.js`, `rls.js`, `ropfs.js` and `level.js` report errors that they used to hide, and list all files.
+- Changed: `lib/store.js` refuses a soul that contains the character ESC (`\x1b`), and limits queries without any condition. An answer that was cut off by the byte limit carries `'%': 1`. `Lex.match` in `lib/lex.js` follows the same rules as GUN itself.
+- Changed: errors of the storage reach other peers as a short text without local paths. The full error is in the log of the relay (issue 1133).
+- Fixed: `Gun()` threw in Node with a global `window`, such as jsdom or Jest (issue 692). It now runs in memory there; `rfs: true` stores files.
+- Security, relays: a file that a client stopped loading was never closed; a client could make a relay hold any number of outgoing connections, or cut its link to another relay; a malformed query could stop a relay; `lib/ws.js` could crash on one message.
+- Changed: the address for crash reports is saved in `.email`, not in `email`, which was public. Rename an existing file.
+- New: the mails of the `tag` command say how to stop them.
+- Changed: the examples use React 19, Angular 22 and Vue 3. The React Native example has no native projects any more. `examples/install.sh` no longer throws away changes in another repository.
 
 ## 0.2020.x
 

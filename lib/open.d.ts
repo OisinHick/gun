@@ -15,9 +15,13 @@ declare module '../types/gun/IGunChain' {
      *  happens anywhere in the full depth of the data. Unlike most of the API, open does not
      *  give you a node. It gives you a copy of your data with all metadata removed. Updates to
      *  the callback will return the same data, with changes modified onto it
+     * @param options `wait`: milliseconds without changes before the callback, default 9; `depth`:
+     *  how many levels of links to load; `meta`: keep the `_` metadata; `off`: stop after the
+     *  first callback
      */
     open(
-      callback: (data: TNode) => void
+      callback: (data: TNode) => void,
+      options?: { wait?: number; depth?: number; meta?: boolean; off?: boolean }
     ): IGunChain<TNode, TChainParent, TGunInstance, TKey>;
   }
 }

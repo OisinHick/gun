@@ -233,6 +233,40 @@ describe('Plugins', function () {
 			}
 			expect(seen).to.eql([0, 1, 2, 3]);
 		});
+		it('goes on after the minute, hour, day, month and year change (953)', async () => {
+			const real = Gun.state;
+			let clock;
+			Gun.state = Object.assign(() => +new Date(clock), real);
+			try {
+				for (const old of [undefined, '2020-10-30T09:00:00Z']) {
+					const line = gun.get('time ' + old);
+					if (old) {
+						clock = old;
+						line.time('old');
+						await wait(50);
+					}
+					clock = '2020-10-30T10:10:10Z';
+					const seen = [];
+					line.time((data) => seen.push(data));
+					await wait(50);
+					const times = [
+						'2020-10-30T10:10:11Z',
+						'2020-10-30T10:11:12Z',
+						'2020-10-30T11:00:01Z',
+						'2020-10-31T00:00:01Z',
+						'2020-11-01T00:00:01Z',
+						'2021-01-01T00:00:01Z'
+					];
+					for (clock of times) {
+						line.time(clock);
+						await wait(50);
+					}
+					expect(seen).to.eql(times);
+				}
+			} finally {
+				Gun.state = real;
+			}
+		});
 		it('can start in the past, and leave out new items', async () => {
 			const line = gun.get('time');
 			await newSecond();

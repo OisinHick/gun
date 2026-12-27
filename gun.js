@@ -4835,7 +4835,8 @@
 
 			const mesh = (opt.mesh = opt.mesh || Gun.Mesh(root));
 			// mesh.fix(soul, key, state, value, peer): called from ham() when a peer replies with an older
-			// state. It pushes our newer value back to that peer (once per peer/field/state).
+			// state. It pushes our newer value back to that peer, once per connection (it can come back without its
+			// data), field and state.
 			// fix.say remembers outgoing GETs; fix.hear pushes our in-memory node when a peer replies
 			// not-found to one.
 			mesh.fix =
@@ -4850,7 +4851,7 @@
 					) {
 						return;
 					}
-					const fixId = 'h|' + (peer.id || peer.url) + '|' + soul + '|' + key + '|' + state;
+					const fixId = ['h', peer.id || peer.url, peer.met, soul, key, state].join('|');
 					if (root.dup.check(fixId)) {
 						return;
 					}

@@ -277,4 +277,23 @@ describe('Relay that restarts', function () {
 			1
 		);
 	});
+
+	// Issue 371. With lib/resync.js, and with the shorter version in gun.js.
+	[undefined, false].forEach((resync) => {
+		it('gets the data again when it comes back without it, resync: ' + resync, async () => {
+			const first = await relay(0, []);
+			const alice = Gun({ ...common(), radisk: false, axe: false, resync, peers: [first.url] });
+			alice
+				.get('list371')
+				.map()
+				.on(() => {});
+			alice.get('list371').get('item').put({ text: 'one' });
+			expect(await until(() => first.gun._.graph.list371, 5000)).to.be.ok();
+			await wait(800);
+			await first.stop();
+			await wait(300);
+			const second = await relay(first.port, []); // with a new folder
+			expect(await until(() => second.gun._.graph.list371, 8000)).to.be.ok();
+		});
+	});
 });

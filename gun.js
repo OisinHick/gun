@@ -2845,49 +2845,55 @@
 						}
 						batchPerContext = {};
 					}
-					// Within one pass, call this listener only once per chain.
-					if (root.pass) {
-						if (root.pass[listenerId + dataContext.id]) {
-							return;
-						}
-						root.pass[listenerId + dataContext.id] = 1;
-					}
+					// Counts the changes of the node that this is about; only on() needs it.
+					let version = 0;
+					let changedNode;
 					if (readOptions.not && !isNonCoreChain) {
-						// on() is called when the data changed, not for every message about it. Messages without
-						// news are common: a read is answered from the cache and then by every peer, each in
-						// several parts, and a write that began before on() ends after it. The node counts its
-						// changes in `tick` (see map() in root).
 						// A node can come from the cache of a key chain that links to it.
 						scratch = ((data || '')._ || '')['#'];
 						if (scratch && (root.next || '')[scratch]) {
 							source = root.next[scratch];
 						}
-						const changedNode = source.soul ? source : (root.next || '')[(msg.put || '')['#']];
-						if (changedNode) {
-							const version = source.id + ':' + (changedNode.tick || 0);
-							// One listener below a map() has many items. Any other has one value, which can reach
-							// it through several chains (the key, and the node that it links to).
-							const position = belowMap ? source.id : '';
-							const told = any.told || (any.told = Object.create(null));
-							if (told[position] === version) {
-								return;
-							}
-							// The answer to a read can have many parts, marked with '%' until the last one. Wait a moment for
-							// the rest of them, or a large node would call back once for every few fields. But not for
-							// all: a very large node still shows up while it loads.
-							const answer = ((msg._ || '').msg || '')['%'];
-							if (answer && data && typeof data === 'object' && !isLate) {
-								const late = any.late || (any.late = Object.create(null));
-								if (!late[position]) {
-									late[position] = setTimeout(() => {
-										delete late[position];
-										any(msg, listener, 1, 1);
-									}, PARTS_WAIT);
-								}
-								return;
-							}
-							told[position] = version;
+						changedNode = source.soul ? source : (root.next || '')[(msg.put || '')['#']];
+						version = (changedNode || '').tick || 0;
+					}
+					// Within one pass, call this listener only once per chain. But localStorage answers in the same
+					// pass, after the call for what is in memory, and can have more fields.
+					if (root.pass) {
+						const passId = listenerId + dataContext.id;
+						if (root.pass[passId] === version + 1) {
+							return;
 						}
+						root.pass[passId] = version + 1;
+					}
+					if (changedNode) {
+						// on() is called when the data changed, not for every message about it. Messages without
+						// news are common: a read is answered from the cache and then by every peer, each in
+						// several parts, and a write that began before on() ends after it. The node counts its
+						// changes in `tick` (see map() in root).
+						version = source.id + ':' + version;
+						// One listener below a map() has many items. Any other has one value, which can reach
+						// it through several chains (the key, and the node that it links to).
+						const position = belowMap ? source.id : '';
+						const told = any.told || (any.told = Object.create(null));
+						if (told[position] === version) {
+							return;
+						}
+						// The answer to a read can have many parts, marked with '%' until the last one. Wait a moment for
+						// the rest of them, or a large node would call back once for every few fields. But not for
+						// all: a very large node still shows up while it loads.
+						const answer = ((msg._ || '').msg || '')['%'];
+						if (answer && data && typeof data === 'object' && !isLate) {
+							const late = any.late || (any.late = Object.create(null));
+							if (!late[position]) {
+								late[position] = setTimeout(() => {
+									delete late[position];
+									any(msg, listener, 1, 1);
+								}, PARTS_WAIT);
+							}
+							return;
+						}
+						told[position] = version;
 					}
 					if (readOptions.on) {
 						readOptions.ok.call(dataContext.$, data, dataContext.get, msg, listener || any);

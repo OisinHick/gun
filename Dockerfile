@@ -30,7 +30,8 @@ RUN npm rebuild -q
 ADD . .
 RUN echo "{ \"sha\": \"$SHA\" }" > version.json
 RUN cat version.json
-EXPOSE 8080
+# examples/http.js uses port 80 by default.
+ENV PORT=8765
 EXPOSE 8765
 # node (not npm) as PID 1 so SIGTERM reaches lib/restart.js's cluster master.
 # Docker's restart policy brings the container back if that master exits.

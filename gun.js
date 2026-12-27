@@ -477,53 +477,43 @@
 
 		// Binary search: index of the last entry that is <= word (0 if there is none).
 		// Pages and entries give their first word with substring(); their toString() is the encoded text.
-		function spot(word, sorted, decodeEntry) {
-			decodeEntry =
-				decodeEntry ||
-				spot.no ||
-				(spot.no = function (entry) {
-					return entry;
-				});
-			const entries = sorted;
+		function spot(word, entries, decodeEntry) {
 			let low = 0;
-			let currentWord;
-			word = '' + word;
 			let high = entries.length;
-			let index = high / 2;
-			while (
-				(word < (currentWord = (decodeEntry(entries[(index = index >> 0)]) || '').substring()) ||
-					(decodeEntry(entries[index + 1]) || '').substring() <= word) &&
-				index != low
-			) {
-				// entries[index] <= word < entries[index + 1]
-				index += currentWord <= word ? (high - (low = index)) / 2 : -((high = index) - low) / 2;
+			let index = high >> 1;
+			word = '' + word;
+			while (index !== low) {
+				if (word < wordAt(entries, index, decodeEntry)) {
+					high = index;
+				} else if (wordAt(entries, index + 1, decodeEntry) <= word) {
+					low = index;
+				} else {
+					break; // entries[index] <= word < entries[index + 1]
+				}
+				index = (low + high) >> 1;
 			}
 			return index;
 		}
+		function wordAt(entries, index, decodeEntry) {
+			const entry = entries[index];
+			return ((decodeEntry ? decodeEntry(entry) : entry) || '').substring();
+		}
 
 		// Parse a page's raw text into its list of entries (once).
-		function from(itsPage, text, entries) {
+		function from(itsPage) {
 			if (typeof itsPage.from !== 'string') {
 				return itsPage.from;
 			}
-			entries = itsPage.from = slot((text = text || itsPage.from || ''));
-			return entries;
+			itsPage.from = slot(itsPage.from);
+			return itsPage.from;
 		}
 		// Read every entry of a page in order; returns what visit(value, word, page) returned.
 		function list(visit) {
-			visit =
-				visit ||
-				function (value) {
-					return value;
-				};
-			let i = 0;
-			const entries = sort(this);
-			let entry;
-			const results = [];
-			while ((entry = entries[i++])) {
-				results.push(visit(this.get((entry = entryWord(entry))), entry, this));
-			}
-			return results;
+			return sort(this).map((entry) => {
+				const word = entryWord(entry);
+				const value = this.get(word);
+				return visit ? visit(value, word, this) : value;
+			});
 		}
 
 		// Insert or update a word. New words wait unsorted in page.limbo until the page is read or split.
@@ -535,7 +525,8 @@
 			if (entry) {
 				return currentBook(word, value);
 			}
-			const page = currentBook.page((word = '' + word));
+			word = '' + word;
+			const page = currentBook.page(word);
 			if (page && page.from) {
 				// The word may exist in text that has not been parsed yet.
 				currentBook.get(word);
@@ -957,11 +948,11 @@
 		}
 		State.is = function (node, key, fallbackStates) {
 			const states = (key && node && node._ && node._['>']) || fallbackStates;
-			let state;
 			if (!states) {
 				return;
 			}
-			return isFiniteNumber((state = states[key])) && hasOwn.call(states, key) ? state : NEVER;
+			const state = states[key];
+			return isFiniteNumber(state) && hasOwn.call(states, key) ? state : NEVER;
 		};
 		State.ify = function (node, key, state, value, soul) {
 			node = node || {};
@@ -1305,7 +1296,8 @@
 					return;
 				}
 				const ctx = msg._ || '';
-				const root = (ctx.root = ((ctx.$ = msg.$ || '')._ || '').root);
+				ctx.$ = msg.$ || '';
+				const root = (ctx.root = (ctx.$._ || '').root);
 				if (
 					msg['@'] &&
 					ctx.faith &&
@@ -1727,7 +1719,8 @@
 					return;
 				}
 				ctx.acks = (ctx.acks || 0) + 1;
-				if ((ctx.err = msg.err)) {
+				ctx.err = msg.err;
+				if (ctx.err) {
 					msg['@'] = ctx['#'];
 					// One refused field ends the whole batch, as if all of it was malicious: when it is still
 					// being checked, it is not passed on. Fields that were accepted before stay in the graph.
@@ -1775,14 +1768,8 @@
 
 			// The node with this soul in the message being processed, if any.
 			function nodeInMessage(ctx, soul) {
-				let source = ctx.msg;
-				return (
-					source &&
-					hasOwn.call(ctx, 'msg') &&
-					(source = source.put) &&
-					hasOwn.call(source, soul) &&
-					source[soul]
-				);
+				const graph = ctx.msg && hasOwn.call(ctx, 'msg') && ctx.msg.put;
+				return graph && hasOwn.call(graph, soul) && graph[soul];
 			}
 			// Drop a rejected field from the message, so that it is not relayed.
 			function removeField(ctx, soul, key) {
@@ -1831,7 +1818,7 @@
 			MAX_TIMEOUT = 2147483647; // setTimeout only supports 32-bit delays
 			State = Gun.state;
 			recordsMerged = 0;
-			// Warn once when records come in faster than 1000 a second in a browser, then only reset the counter.
+			// Warn once when records come in faster than 1000 a second in a browser.
 			warnIfFlooded = function () {
 				if (recordsMerged <= 999) {
 					return;
@@ -1935,7 +1922,8 @@
 						while (chunk < 9 && (key = keys[chunk++])) {
 							setState(fields, key, getState(node, key), node[key], soul);
 						}
-						const keysLeft = chunk < keys.length ? (keys = keys.slice(chunk)).length : 0;
+						keys = keys.slice(chunk);
+						const keysLeft = keys.length;
 						chunk = Object.create(null);
 						chunk[soul] = fields;
 						fields = chunk;
@@ -2294,7 +2282,6 @@
 			const change = update['='] !== undefined ? update['='] : update[':'];
 			let state = update['>'] || -Infinity;
 			let childContext;
-			let currentState;
 			if (
 				msg.put !== undefined &&
 				(update['#'] === undefined ||
@@ -2314,7 +2301,8 @@
 					// (root.pass, see get), or every listener of this chain would run again for each key.
 					const pass = root.pass;
 					return scheduler.each(Object.keys(update).sort(), (key) => {
-						if (key == '_' || (state = getState(update, key)) === undefined) {
+						state = getState(update, key);
+						if (key == '_' || state === undefined) {
 							return;
 						}
 						const outerPass = root.pass;
@@ -2328,11 +2316,12 @@
 					});
 				}
 				// The message has no state, so take the one in the cache, which may be of a newer value.
+				key = dataContext.has || dataContext.get;
 				context.on('in', {
 					$: dataContext.back.$,
 					put: {
-						'#': (soul = dataContext.back.soul),
-						'.': (key = dataContext.has || dataContext.get),
+						'#': dataContext.back.soul,
+						'.': key,
 						'=': update,
 						'>': getState(dataContext.back.put, key)
 					},
@@ -2363,16 +2352,17 @@
 			}
 			unlink(msg, context);
 
-			if ((context.soul || msg.$$) && state >= (currentState = getState(root.graph[soul], key))) {
+			// Not older than what the graph has. (False for a soul or key that is not in the graph yet.)
+			const isCurrent = state >= getState(root.graph[soul], key);
+			if ((context.soul || msg.$$) && isCurrent) {
 				// Cache for this peer's own chains. It may hold local edits that the root graph does not have.
 				update = root.$.get(soul)._;
 				update.put = setState(update.put, key, state, change, soul);
 			}
-			if (
-				!dataContext.soul &&
-				state >= (currentState === undefined ? getState(root.graph[soul], key) : currentState) &&
-				(childContext = (root.$.get(soul)._.next || EMPTY)[key])
-			) {
+			if (!dataContext.soul && isCurrent) {
+				childContext = (root.$.get(soul)._.next || EMPTY)[key];
+			}
+			if (childContext) {
 				// The same for the key chain of this field.
 				childContext.put = change;
 				update = isValid(change);
@@ -2415,10 +2405,11 @@
 
 			if (((msg.$$ || '')._ || dataContext).soul) {
 				// Data of a node: also pass it to the child chain of the changed key.
-				childContext = context.next;
-				if (childContext && (childContext = childContext[key])) {
+				childContext = (context.next || EMPTY)[key];
+				if (childContext) {
 					update = Object.assign(Object.create(null), msg);
-					update.$ = (msg.$$ || msg.$).get((update.get = key));
+					update.get = key;
+					update.$ = (msg.$$ || msg.$).get(key);
 					delete update.$$;
 					delete update.$$$;
 					childContext.on('in', update);
@@ -2495,11 +2486,11 @@
 			});
 			scheduler.each(
 				Object.keys(passes),
-				(key, childContext) => {
-					if (!key || !(childContext = passes[key])) {
-						return;
+				(key) => {
+					const childContext = passes[key];
+					if (key && childContext) {
+						childContext.on('out', { get: { '#': linkedSoul, '.': key } });
 					}
-					childContext.on('out', { get: { '#': linkedSoul, '.': key } });
 				},
 				0,
 				99
@@ -2895,10 +2886,15 @@
 				return gun;
 			} else if (typeof key === 'number') {
 				return this.get('' + key, callback, options);
-			} else if (typeof (scratch = isValid(key)) === 'string') {
-				return this.get(scratch, callback, options);
-			} else if ((scratch = this.get.next)) {
-				gun = scratch(this, key);
+			} else {
+				const linkedSoul = isValid(key);
+				if (typeof linkedSoul === 'string') {
+					return this.get(linkedSoul, callback, options);
+				}
+				const { next } = this.get;
+				if (next) {
+					gun = next(this, key);
+				}
 			}
 			if (!gun) {
 				// Nothing above handled the key.
@@ -2937,9 +2933,9 @@
 		function soul(gun, callback, options, context) {
 			const chainContext = gun._;
 			let notFoundCount = 0;
-			let scratch = chainContext.soul || chainContext.link;
-			if (scratch) {
-				return callback(scratch, context, chainContext);
+			const knownSoul = chainContext.soul || chainContext.link;
+			if (knownSoul) {
+				return callback(knownSoul, context, chainContext);
 			}
 			if (chainContext.jam) {
 				return chainContext.jam.push([callback, context]);
@@ -2947,29 +2943,21 @@
 			chainContext.jam = [[callback, context]];
 			gun.get(
 				(msg, listener) => {
-					if (
-						msg.put === undefined &&
-						!chainContext.root.opt.super &&
-						(scratch = Object.keys(chainContext.root.opt.peers).length) &&
-						++notFoundCount <= scratch
-					) {
+					const { opt } = chainContext.root;
+					if (msg.put === undefined && !opt.super && ++notFoundCount <= Object.keys(opt.peers).length) {
 						// Another peer may still have it. (A relay, `super`, does not wait for its peers.)
 						return;
 					}
 					listener.rid(msg);
 					let source = msg.$;
 					source = (source && source._) || {};
-					let index = 0;
-					let waiting;
-					scratch = chainContext.jam;
+					const waiting = chainContext.jam;
 					delete chainContext.jam;
-					while ((waiting = scratch[index++])) {
-						const waitingCallback = waiting[0];
-						waiting = waiting[1];
+					for (const [waitingCallback, waitingContext] of waiting) {
 						if (waitingCallback) {
 							waitingCallback(
 								source.link || source.soul || Gun.valid(msg.put) || ((msg.put || {})._ || {})['#'],
-								waiting,
+								waitingContext,
 								msg,
 								listener
 							);
@@ -3118,7 +3106,12 @@
 					// Find out which soul this object gets; got() is called as soon as it is known.
 					waitId = job.seen.length;
 					(job.wait || (job.wait = {}))[waitId] = '';
-					scratch = (child.ref = isChain ? value : key ? parent.ref.get(key) : parent.ref)._;
+					if (isChain) {
+						child.ref = value;
+					} else {
+						child.ref = key ? parent.ref.get(key) : parent.ref;
+					}
+					scratch = child.ref._;
 					if (
 						!isChain &&
 						key &&
@@ -3486,7 +3479,8 @@
 		const Gun = USE('./root');
 		// on("event", fn): raw listener on this chain's event emitter. on(fn, opt): persistent
 		// subscription, which is gun.get(fn, {on:1, not:1}), so it is called with (data, key, msg, listener)
-		// and undefined (not found) data is skipped. on(fn, true) is shorthand for {change: true}.
+		// and undefined (not found) data is skipped. The option
+		// `change` (or true) of older versions has no effect.
 		Gun.chain.on = function (tag, callbackOrOptions, listenerContext, options) {
 			const gun = this;
 			const context = gun._;
@@ -3500,8 +3494,7 @@
 				}
 				return gun;
 			}
-			let readOptions = callbackOrOptions;
-			readOptions = readOptions === true ? { change: true } : readOptions || {};
+			const readOptions = callbackOrOptions === true ? { change: true } : callbackOrOptions || {};
 			readOptions.not = 1;
 			readOptions.on = 1;
 			gun.get(tag, readOptions);

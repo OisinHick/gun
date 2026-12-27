@@ -142,7 +142,7 @@ describe('Relay security', () => {
 	describe('certificate', () => {
 		// lib/service.js saves the address in the folder of the app, which is this repository here.
 		after(() => {
-			const file = path.join(env.app, 'email');
+			const file = path.join(env.app, '.email');
 			try {
 				if (fs.readFileSync(file, 'utf8') === 'me@example.com') {
 					fs.unlinkSync(file);

@@ -16,6 +16,7 @@ isolate*.log
 .sessionStorage
 .localStorage
 .relay.pid
+/.email
 .relay.lock
 .crash
 /types/**/*.ts

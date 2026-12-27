@@ -2,6 +2,7 @@
 // other must keep the same connection. Both made test/panic/axe/4get_subs.js slow or fail now and then.
 // Run with `npx mocha --exit test/bug/relay-answers.js`.
 const expect = require('../expect');
+const http = require('http');
 const Gun = require('../..');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -225,9 +226,18 @@ describe('Relay', () => {
 	describe('that dialed another relay, which dialed back', () => {
 		const url = 'http://other.invalid/gun';
 
+		// A web server makes it a relay, which sends a key over the connections that it dials.
+		const relay = (pid) => Gun({ ...off, pid, axe: true, web: http.createServer() });
+		// The other relay shows that `theirs` comes from it: it returns the key that it got over `ours`.
+		async function prove(mesh, ours, theirs) {
+			await wait(20);
+			const { key } = ours.heard.find((msg) => msg.dam === 'relay');
+			mesh.hear({ '#': String.random(9), dam: 'relay', proof: key }, theirs);
+		}
+
 		// Returns whether our own connection is the one that stays.
 		async function keepsOurs(ourPid, theirPid, order) {
-			const gun = Gun({ ...off, pid: ourPid, axe: true });
+			const gun = relay(ourPid);
 			const mesh = gun.back('opt.mesh');
 			gun.back('axe').settle = 100;
 			const peers = { ours: connect(mesh, null, url), theirs: connect(mesh, 'theirs') };
@@ -236,13 +246,14 @@ describe('Relay', () => {
 			}
 			// Both stay open for a while, so that the relays can show each other who they are.
 			expect(!!peers.ours.wire && !!peers.theirs.wire).to.be(true);
+			await prove(mesh, peers.ours, peers.theirs);
 			await wait(300);
 			expect(!!peers.ours.wire).not.to.be(!!peers.theirs.wire);
 			return !!peers.ours.wire;
 		}
 
 		it('moves subscriptions to the connection that stays, and dials again when that closes', async () => {
-			const gun = Gun({ ...off, pid: 'b', axe: true });
+			const gun = relay('b');
 			const mesh = gun.back('opt.mesh');
 			gun.back('axe').settle = 100;
 			const dialed = [];
@@ -253,6 +264,7 @@ describe('Relay', () => {
 			['ours', 'theirs'].forEach((name, i) =>
 				mesh.hear({ '#': 'pid' + i, dam: '?', pid: 'a', '@': 'x' }, i ? theirs : ours)
 			);
+			await prove(mesh, ours, theirs);
 			await wait(300);
 			expect(ours.wire).not.to.be.ok();
 			gun.get('subscribed').put({ news: 1 });
@@ -275,6 +287,30 @@ describe('Relay', () => {
 				expect(await keepsOurs('a', 'b', order)).to.be(true);
 				expect(await keepsOurs('b', 'a', order)).to.be(false);
 			});
+		});
+
+		it('is not cut off from it by a client that claims its pid', async () => {
+			const gun = relay('b');
+			const mesh = gun.back('opt.mesh');
+			gun.back('axe').settle = 100;
+			const ours = connect(mesh, null, url);
+			const theirs = connect(mesh, 'theirs');
+			const client = connect(mesh, 'client');
+			mesh.hear({ '#': 'pid1', dam: '?', pid: 'a', '@': 'x' }, ours);
+			mesh.hear({ '#': 'pid2', dam: '?', pid: 'a', '@': 'x' }, client);
+			await wait(300);
+			expect(ours.wire).to.be.ok();
+
+			// The relay itself dials us, and ours goes. When it leaves, we dial it again.
+			mesh.hear({ '#': 'pid3', dam: '?', pid: 'a', '@': 'x' }, theirs);
+			await prove(mesh, ours, theirs);
+			await wait(300);
+			expect(ours.wire).not.to.be.ok();
+			const dialed = [];
+			mesh.wire = (peer) => dialed.push(peer.url);
+			mesh.bye(theirs);
+			expect(client.wire).to.be.ok();
+			expect(dialed).to.eql([url]);
 		});
 	});
 });

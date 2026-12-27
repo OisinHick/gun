@@ -516,6 +516,64 @@ describe('Storage', function () {
 		});
 	});
 
+	describe('errors of a store, as other peers see them', () => {
+		require('../../lib/store');
+		const errors = {
+			'disk full': () => new Error('disk full'),
+			'ENOSPC: no space left on device, write': () =>
+				Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC', errno: -28 }),
+			'EACCES: permission denied, open': () =>
+				Object.assign(new Error("EACCES: permission denied, open '/home/me/my data/!'"), { code: 'EACCES' }),
+			'IO error:': () => new Error('IO error: C:\\\\Users\\\\me\\\\db LOCK'),
+			'Storage error: EIO': () => Object.assign(new Error('/home/me/x failed'), { code: 'EIO' }),
+			'Storage error': () => Object.freeze(new Error('')),
+			'only text': () => 'only text'
+		};
+		Object.keys(errors).forEach((expected) => {
+			['put', 'get'].forEach((action) => {
+				it(action + ' sends "' + expected + '"', async () => {
+					const error = errors[expected]();
+					const logged = [];
+					const store = {
+						put: (name, text, callback) => setImmediate(callback, error),
+						get: (name, callback) => setImmediate(callback, action === 'get' ? error : undefined)
+					};
+					const TESTING = Gun.TESTING;
+					Gun.TESTING = false;
+					const file = 'errors' + ++instances;
+					const root = Gun({
+						file,
+						store,
+						localStorage: false,
+						until: 1,
+						log: (...args) => logged.push(args)
+					})._;
+					Gun.TESTING = TESTING;
+					const id = String.random(9);
+					const answer = new Promise((resolve) => {
+						const on = root.on;
+						root.on = function (tag, msg) {
+							if (tag === 'in' && msg && msg['@'] === id && msg.err) {
+								resolve(msg.err);
+							}
+							return on.apply(this, arguments);
+						};
+					});
+					const node = { _: { '#': 'a', '>': { b: 1 } }, b: 1 };
+					root.on('in', action === 'put' ? { '#': id, put: { a: node } } : { '#': id, get: { '#': 'a' } });
+					const err = await answer;
+					expect(JSON.parse(JSON.stringify({ err })).err).to.be(expected);
+					if (error instanceof Error && !Object.isFrozen(error)) {
+						expect(err).to.be(error); // here it is still the Error itself
+					}
+					if (error instanceof Error) {
+						expect(logged.some((args) => args.indexOf(error) >= 0)).to.be(true);
+					}
+				});
+			});
+		});
+	});
+
 	it('Lex.match has the same rules as String.match', () => {
 		require('../../lib/lex');
 		const match = Gun.Lex.match;

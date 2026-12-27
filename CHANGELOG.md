@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Code cleanup, and many functions that did not work now do. The API and the format of the default storage are unchanged, and old and new peers work together. Details are in [changes.md](./changes.md).
+Code cleanup, and many functions that did not work now do. The API and the format of the default storage are unchanged, and old and new peers work together. Details are in [the cleanup log](./docs/history/cleanup-log-2026-12.md).
 
  - Fixed: `lib/reboot.js` could replace an existing crontab; `lib/shunt.js` mixed up folders that start with the same name; `lib/rs3.js` now reports a missing AWS SDK clearly.
  - Fixed, these only threw or did nothing: `user.alive()`, `user.trust()`, the callback of `user.leave()`, and `lib/fork.js`, `lib/level.js`, `lib/list.js`, `lib/mix.js`, `lib/forget.js`, `lib/radix2.js`, `lib/time.js`, `lib/space.js`.

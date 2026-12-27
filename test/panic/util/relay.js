@@ -30,8 +30,13 @@ global.startRelay = function (test, options) {
 	const Gun = require(repo);
 	const server = http.createServer(serveRepository());
 	global.server = server;
+	// stats: they would be written to a file in this repository.
 	global.gun = Gun(
-		Object.assign({ file: i + 'data', web: server, multicast: false, service: false }, options, { peers })
+		Object.assign(
+			{ file: i + 'data', web: server, multicast: false, service: false, stats: false },
+			options,
+			{ peers }
+		)
 	);
 	server.on('error', test.fail);
 	server.listen(port, config.host, () => test.done());

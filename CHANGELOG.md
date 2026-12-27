@@ -48,6 +48,9 @@ Code cleanup, and many functions that did not work now do. The API and the forma
 - Security: `kit/web.js` could run a script from the `#` part of a link.
 - Fixed: many writes in a loop used memory that grew with the square of their number (part of issue 592). Reads that waited for a write that failed are answered.
 - Fixed: SEA gives back text such as `'4e2'`, `'1.0'` or a long id as text, not as a number (issue 804). What is stored does not change.
+- Fixed, SEA: `await user.create()` and `await user.auth()` work (issue 912). Content-addressed data (`#`) in a user graph reaches other peers (1267). The log says why a write to the graph of someone else is refused (976). The types match what the functions accept.
+- Security: `lib/verify.js` let every origin in when `allowOrigins` was an async function; it now refuses a promise. An async `check` is awaited, and a pattern with the flag `g` works for every client.
+- Fixed: `as.js` starts with any text in the hash of the URL, and fields update again after editing.
 - Removed: tests that nothing used or that repeated others. `test/README.md` describes the rest.
 
 ## 0.2020.x

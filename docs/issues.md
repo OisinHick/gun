@@ -22,12 +22,12 @@ Real bugs that were fixed because of this check.
 | [1330](https://github.com/amark/gun/issues/1330) | If you put data in a key with one gun instance, then change that data on another gun instance, the first instance will be unable to read the change | Two tabs no longer overwrite each other in localStorage. |
 | [1315](https://github.com/amark/gun/issues/1315) | Bugs with "map([cb])" and following once / on | `map(callback)` gives items that are already loaded. |
 | [1314](https://github.com/amark/gun/issues/1314) | Unable to remove listener created by .map() function | `off()` stops `map().once()`. |
-| [1267](https://github.com/amark/gun/issues/1267) | LEX with Content-Addressing in user's graph | Fixed in the SEA review, which is not merged here yet. |
+| [1267](https://github.com/amark/gun/issues/1267) | LEX with Content-Addressing in user's graph | Content-addressed data in a user graph reaches other peers: the hash is compared with the signed value. |
 | [1133](https://github.com/amark/gun/issues/1133) | ack.err is sometimes an empty object on a put() | Peers get a short text, and the relay logs the whole error. |
 | [1011](https://github.com/amark/gun/issues/1011) | Reverse ordering doesn't work | `-` also works for data in memory. |
-| [976](https://github.com/amark/gun/issues/976) | Confusing error when writing to other user's graph | The reason is logged. Fixed in the SEA review, which is not merged here yet. |
+| [976](https://github.com/amark/gun/issues/976) | Confusing error when writing to other user's graph | When an own write to the graph of someone else is refused, the log says why. |
 | [953](https://github.com/amark/gun/issues/953) | Gun in browser is losing events when watching a timeGraph node | `gun.time()` goes on when the minute or hour changes. Was a fault of this fork. |
-| [912](https://github.com/amark/gun/issues/912) | user.create should be async, and it return { err: undefined } when user exist now | Fixed in the SEA review, which is not merged here yet. |
+| [912](https://github.com/amark/gun/issues/912) | user.create should be async, and it return { err: undefined } when user exist now | `await user.create()` and `await user.auth()` give the account, or undefined if that failed. |
 | [804](https://github.com/amark/gun/issues/804) | SEA decrypts string as number | Text such as '4e2', '1.0' or a long id stays text, also when it was stored before. Text that looks exactly like JSON, such as '400' or 'true', still becomes a number or boolean; `skipParse` gives the text. |
 | [780](https://github.com/amark/gun/issues/780) | With large(ish) dataset, map() only returns object stubs | Long lists are written without reading all items again, and `once().map()` no longer gives the list itself. |
 | [692](https://github.com/amark/gun/issues/692) | Testing outside of browser | `Gun()` works with a global `window` in Node. |
@@ -71,7 +71,7 @@ Real, and left as it is.
 | Issue | Title | Result |
 |---|---|---|
 | [1346](https://github.com/amark/gun/issues/1346) | load() issue | `load()` answers after the default wait, which can be too early for a lot of data. Pass a longer `wait`. The wiki says so. |
-| [997](https://github.com/amark/gun/issues/997) | Slow callbacks with no peers on a temporary Gun instance | GUN waits for a peer that may still connect. The option `lack` makes the wait shorter. |
+| [997](https://github.com/amark/gun/issues/997) | Slow callbacks with no peers on a temporary Gun instance | GUN waits for a peer that may still connect. It cannot answer sooner by itself: it does not know which storage and network plugins there are, and would report writes as failed that they save. The option `lack` makes the wait shorter: with `lack: 200` the answer comes after 0.2 s. |
 | [592](https://github.com/amark/gun/issues/592) | gun unable to handle writes in FOR / WHILE loops | Improved. The loop of the report (100,000 reads and writes at once) finishes with the default settings of Node, with about 3 GB of memory; with a limit of 3 GB or less it runs out. Plain writes in a loop kept far too much in memory, which is fixed. Write very large amounts in parts. |
 
 ## Not reproduced

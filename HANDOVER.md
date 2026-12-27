@@ -5,21 +5,21 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 ## State
 
 - **Phase 9 is finished**, apart from the review of SEA: every file was reviewed, all 273 open issues of amark/gun were checked, and the branches were cleaned up.
-- **SEA waits for you.** The result of its review is finished and tested, on the local branch `local/sea-ready`, and is not merged here. See
+- **Part of the SEA review waits for you.** Its fixes of issues are merged. The rest is finished and tested, on the local branch `local/sea-ready`. See
   `~/Documents/gun-private/README.md` on this machine.
 - All test suites pass, see "Tests" below.
 
 | What | Result |
 |---|---|
-| Code | seven reviews: core, network and server, storage, plugins, examples, tests: merged. SEA: see above |
-| Issues | [docs/issues.md](./docs/issues.md) has a result for each. 21 bugs were fixed, 3 of them on the SEA branch |
+| Code | seven reviews: core, network and server, storage, plugins, examples, tests: merged. SEA: partly, see above |
+| Issues | [docs/issues.md](./docs/issues.md) has a result for each. 21 bugs were fixed |
 | Branches | 16 removed from the fork, see [docs/branches.md](./docs/branches.md) |
 | Documentation | new README, `docs/`, `lib/README.md`, `examples/README.md`, `test/README.md`; the wiki is sorted by subject |
 | Changes for users | [CHANGELOG.md](./CHANGELOG.md) |
 
 ## Tests
 
-Run on 27 December 2026 on commit `9d48b2c`, the last one that changes code. (`22abaf2` to `4058594` are broken: a change of
+Run on 27 December 2026 on commit `3204934`, the last one that changes code. (`22abaf2` to `4058594` are broken: a change of
 `put()` that was taken back.) How to run them: [docs/development.md](./docs/development.md).
 
 | Suite | Result |
@@ -27,10 +27,10 @@ Run on 27 December 2026 on commit `9d48b2c`, the last one that changes code. (`2
 | `test/common.js`, the engine | 237 pass |
 | `test/sea/sea.js` | 43 pass |
 | `test/rad/`: `rad.js`, `book.js`, `migrate.js` | 42, 42 and 31 pass |
-| 30 regression files in `test/bug/` | all pass (`1243.js` was not run) |
+| 32 regression files in `test/bug/` | all pass (`1243.js` was not run) |
 | `test/mocha.html` and `test/rad/mocha.html` in Chromium and Firefox | 237 and 42 pass in each |
 | 26 tests with several relays and browsers in `test/panic/` | all pass |
-| `local/sea-ready` on top of this | all suites pass, with 2 more files of its own |
+| `local/sea-ready` on top of this | all suites pass, with 1 more file of its own |
 
 - Not run on the final code: seven of the multi-process tests, among them `livestream`, `scale`, and two that need a real network
   (`axe/data_balance`, `axe/data_balance_webrtc`). `livestream` was not run at all.

@@ -260,11 +260,7 @@ describe('Gun', function () {
 
 			it('yson.parseAsync handles malformed inputs and commas inside strings without crashing', (done) => {
 				let i;
-				let samples;
-				if (!JSON.parseAsync) {
-					return done();
-				}
-				samples = [
+				const samples = [
 					{ input: '{"a":"hello, world","b":1}', ok: true, expectVal: { a: 'hello, world', b: 1 } },
 					{ input: '["a,b","c"]', ok: true, expectVal: ['a,b', 'c'] },
 					{ input: '[{"a":0},"with, comma"]', ok: true, expectVal: [{ a: 0 }, 'with, comma'] },
@@ -315,12 +311,8 @@ describe('Gun', function () {
 			});
 
 			it('yson.parseAsync fuzz matches JSON.parse across nested objects, arrays, escapes, and small slice yields', function (done) {
-				let seed;
-				if (!JSON.parseAsync) {
-					return done();
-				}
 				this.timeout(9000);
-				seed = 1;
+				let seed = 1;
 				// Seeded random generator (Lehmer), so that a failure can be reproduced.
 				function random() {
 					seed = (seed * 16807) % 2147483647;

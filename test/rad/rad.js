@@ -332,6 +332,7 @@ var Gun;
 				Radix.map(
 					radix,
 					(value, key) => {
+						expect(all[key]).to.be(key); // nothing outside the range
 						delete all[key];
 					},
 					{ start, end }
@@ -358,6 +359,7 @@ var Gun;
 				Radix.map(
 					radix,
 					(value, key) => {
+						expect(all[key]).to.be(key); // nothing outside the range
 						delete all[key];
 					},
 					{ start, end }
@@ -367,16 +369,19 @@ var Gun;
 			});
 
 			it('radix reverse item', (done) => {
+				let found;
 				const opt = { reverse: 1, end: 'iesogon' };
 				Radix.map(
 					radix,
 					(value, key) => {
 						expect(key).to.be('ieso');
 						expect(value).to.be(96);
+						found = true;
 						return true;
 					},
 					opt
 				);
+				expect(found).to.be(true);
 				done();
 			});
 

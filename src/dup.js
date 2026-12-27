@@ -34,7 +34,6 @@ function Dup(opt) {
 		if (console.STAT) {
 			console.STAT(dup.now, Date.now() - dup.now, 'dup drop keys');
 		}
-		// TODO: is Object.keys slow here?
 		scheduler.each(
 			ids,
 			(id) => {

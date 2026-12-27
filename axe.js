@@ -73,9 +73,10 @@
 			if (!peer.url || peer.moved) {
 				return;
 			}
-			// We are offline: keep trying this peer.
+			// We are offline: keep trying this peer, as it can be on this computer. A failed attempt takes two
+			// retries (error and close), so with less than that gun.js would stop.
 			if (nav.onLine === false) {
-				peer.retry = 1;
+				peer.retry = 2;
 				return;
 			}
 			if (axe.fall) {

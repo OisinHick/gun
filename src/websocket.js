@@ -150,11 +150,12 @@ Gun.on('opt', function (root) {
 		if (doc && peer.retry <= 0) {
 			return;
 		}
-		peer.retry =
-			(peer.retry || opt.retry + 1 || 60) -
-			(-peer.tried + (peer.tried = Date.now()) < RETRY_MS * 4 ? 1 : 0);
+		const now = Date.now();
+		const isRepeated = now - peer.tried < RETRY_MS * 4;
+		peer.tried = now;
+		peer.retry = (peer.retry || opt.retry + 1 || 60) - (isRepeated ? 1 : 0);
 		// peer.wait: a full relay asked us to come back later (mesh.hear.mob). Forgotten once it has let us stay.
-		if (peer.wait && Date.now() - peer.waitSince > peer.wait + RETRY_MS * 4) {
+		if (peer.wait && now - peer.waitSince > peer.wait + RETRY_MS * 4) {
 			delete peer.wait;
 		}
 		peer.defer = setTimeout(

@@ -2,21 +2,23 @@
 
 let STATES_PER_MS;
 let statesThisMs;
-let last;
+let last; // without the drift
 require('./shim');
-// State() returns a monotonic state number: the current ms time (+ State.drift), plus a small
-// fractional counter (N/999) when called repeatedly within the same ms, so it never repeats.
+// State() returns a rising state number: the current ms time (+ State.drift), plus a small
+// fractional counter (N/999) when called repeatedly within the same ms, so it does not repeat
+// (unless the clock of the machine is set back).
 // State.is(node, key) reads a field's state from node._['>'] (-Infinity if missing).
 // State.ify(node, key, state, val, soul) writes the value and its state (and soul) onto a node.
 function State() {
 	const now = Date.now();
 	if (last < now) {
 		statesThisMs = 0;
-		last = now + State.drift;
-		return last;
+		last = now;
+	} else {
+		statesThisMs += 1;
+		last = now + statesThisMs / STATES_PER_MS;
 	}
-	last = now + (statesThisMs += 1) / STATES_PER_MS + State.drift;
-	return last;
+	return last + State.drift;
 }
 State.drift = 0;
 // WARNING! On machines much faster than those of 2016, raise STATES_PER_MS by orders of magnitude so
@@ -42,11 +44,11 @@ function setSafely(object, key, value) {
 }
 State.is = function (node, key, fallbackStates) {
 	const states = (key && node && node._ && node._['>']) || fallbackStates;
-	let state;
 	if (!states) {
 		return;
 	}
-	return isFiniteNumber((state = states[key])) && hasOwn.call(states, key) ? state : NEVER;
+	const state = states[key];
+	return isFiniteNumber(state) && hasOwn.call(states, key) ? state : NEVER;
 };
 State.ify = function (node, key, state, value, soul) {
 	node = node || {};

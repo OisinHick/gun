@@ -73,11 +73,11 @@ describe('AXE offline retry guard', () => {
 		assert.deepStrictEqual(loaded.mesh.hiCalls, ['https://fallback.network/gun']);
 	});
 
-	it('keeps retry suppressed while explicitly offline', () => {
+	it('keeps trying the same peer while offline, and no other one', () => {
 		const loaded = loadAxe({ onLine: false });
 		const peer = { id: 'peer-b', url: 'https://peer-b.example/gun', retry: 0 };
 		loaded.bye(peer);
-		assert.strictEqual(peer.retry, 1);
+		assert.strictEqual(peer.retry, 2); // gun.js takes off two for a failed attempt
 		assert.strictEqual(loaded.mesh.hiCalls.length, 0);
 	});
 

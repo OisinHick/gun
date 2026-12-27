@@ -50,7 +50,6 @@ function output(msg) {
 	}
 	query = msg.get;
 	if (query) {
-		// TODO: could this cause bugs elsewhere?
 		if (root.pass) {
 			root.pass[context.id] = context;
 		}
@@ -68,29 +67,23 @@ function output(msg) {
 			if (!query) {
 				// the whole node
 				// Was the full node already asked for? Either way, mark it as asked.
-				let alreadyAsked = soulContext.ask;
-				alreadyAsked =
-					alreadyAsked &&
-					(alreadyAsked = alreadyAsked['']) &&
-					objectHas(soulContext.ask, '') &&
-					alreadyAsked;
+				const alreadyAsked = objectHas(soulContext.ask, '') && soulContext.ask[''];
 				(soulContext.ask || (soulContext.ask = Object.create(null)))[''] = soulContext;
 				if (soulContext.put !== undefined) {
 					// Send cached data down the chain, and do not ask for it twice.
-					soulContext.on('in', soulContext);
+					const { $, put } = soulContext;
+					soulContext.on('in', msg.reversed ? { $, put, reversed: true } : soulContext);
 					if (alreadyAsked) {
 						return;
 					}
 				}
+				if (msg.reversed) {
+					delete msg.reversed; // not for the peers
+				}
 				msg.$ = soulContext.$;
 			} else if (objectHas(soulContext.put, query)) {
-				// One field that is cached. TODO: support LEX here
-				let alreadyAsked = soulContext.ask;
-				alreadyAsked =
-					alreadyAsked &&
-					(alreadyAsked = alreadyAsked[query]) &&
-					objectHas(soulContext.ask, query) &&
-					alreadyAsked;
+				// One field that is cached. (A LEX query is an object, and never found here.)
+				const alreadyAsked = objectHas(soulContext.ask, query) && soulContext.ask[query];
 				(soulContext.ask || (soulContext.ask = Object.create(null)))[query] = soulContext.$.get(query)._;
 				soulContext.on('in', {
 					get: query,
@@ -116,7 +109,6 @@ function output(msg) {
 					queries[JSON.stringify(query)] = msg.$._;
 				}
 				msg = { get: { '.': context.get }, $: context.$ };
-				// TODO: PERF: more elegant way?
 				(parentContext.ask || (parentContext.ask = Object.create(null)))[context.get] = msg.$._;
 				return parentContext.on('out', msg);
 			}
@@ -126,7 +118,6 @@ function output(msg) {
 		(context.ask || (context.ask = Object.create(null)))[''] = context;
 		if (context.get) {
 			query['.'] = context.get;
-			// TODO: PERF: more elegant way?
 			(parentContext.ask || (parentContext.ask = Object.create(null)))[context.get] = msg.$._;
 			return parentContext.on('out', msg);
 		}
@@ -153,7 +144,6 @@ function input(msg, context) {
 	const change = update['='] !== undefined ? update['='] : update[':'];
 	let state = update['>'] || -Infinity;
 	let childContext;
-	let currentState;
 	if (
 		msg.put !== undefined &&
 		(update['#'] === undefined ||
@@ -172,9 +162,13 @@ function input(msg, context) {
 			// Only the first keys are sent in this turn. The later ones are for the same listener
 			// (root.pass, see get), or every listener of this chain would run again for each key.
 			const pass = root.pass;
-			return scheduler.each(Object.keys(update).sort(), (key) => {
-				// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
-				if (key == '_' || (state = getState(update, key)) === undefined) {
+			const keys = Object.keys(update).sort();
+			if (msg.reversed) {
+				keys.reverse(); // see link()
+			}
+			return scheduler.each(keys, (key) => {
+				state = getState(update, key);
+				if (key == '_' || state === undefined) {
 					return;
 				}
 				const outerPass = root.pass;
@@ -187,12 +181,13 @@ function input(msg, context) {
 				root.pass = outerPass;
 			});
 		}
-		// TODO: This could be buggy: it approximates the update from cached data that may have changed.
+		// The message has no state, so take the one in the cache, which may be of a newer value.
+		key = dataContext.has || dataContext.get;
 		context.on('in', {
 			$: dataContext.back.$,
 			put: {
-				'#': (soul = dataContext.back.soul),
-				'.': (key = dataContext.has || dataContext.get),
+				'#': dataContext.back.soul,
+				'.': key,
 				'=': update,
 				'>': getState(dataContext.back.put, key)
 			},
@@ -223,17 +218,18 @@ function input(msg, context) {
 	}
 	unlink(msg, context);
 
-	if ((context.soul || msg.$$) && state >= (currentState = getState(root.graph[soul], key))) {
+	// Not older than what the graph has. (False for a soul or key that is not in the graph yet.)
+	const isCurrent = state >= getState(root.graph[soul], key);
+	if ((context.soul || msg.$$) && isCurrent) {
 		// Cache for this peer's own chains. It may hold local edits that the root graph does not have.
 		update = root.$.get(soul)._;
 		update.put = setState(update.put, key, state, change, soul);
 	}
-	if (
-		!dataContext.soul &&
-		state >= (currentState === undefined ? getState(root.graph[soul], key) : currentState) &&
-		(childContext = (root.$.get(soul)._.next || EMPTY)[key])
-	) {
-		// The same for the key chain of this field. TODO: PERF: avoid re-caching on echoes.
+	if (!dataContext.soul && isCurrent) {
+		childContext = (root.$.get(soul)._.next || EMPTY)[key];
+	}
+	if (childContext) {
+		// The same for the key chain of this field.
 		childContext.put = change;
 		update = isValid(change);
 		if (typeof update === 'string') {
@@ -245,8 +241,7 @@ function input(msg, context) {
 	if (this.to) {
 		this.to.next(msg);
 	}
-	// TODO: Only do this for chain types we recognize? Other listeners could then filter for themselves.
-	// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
+	// each() calls the first 99 now, and the others in later turns.
 	if (context.any) {
 		scheduler.each(
 			Object.keys(context.any),
@@ -260,7 +255,6 @@ function input(msg, context) {
 			99
 		);
 	}
-	// TODO: PERF: Object.keys is slow. BUG: re-entrant logic may depend on this being synchronous.
 	if (context.echo) {
 		scheduler.each(
 			Object.keys(context.echo),
@@ -277,12 +271,11 @@ function input(msg, context) {
 
 	if (((msg.$$ || '')._ || dataContext).soul) {
 		// Data of a node: also pass it to the child chain of the changed key.
-		// TODO: Should this match the check in link()? Are there cases with `$$` that should be skipped?
-		childContext = context.next;
-		if (childContext && (childContext = childContext[key])) {
-			// TODO: use context.ask instead?
+		childContext = (context.next || EMPTY)[key];
+		if (childContext) {
 			update = Object.assign(Object.create(null), msg);
-			update.$ = (msg.$$ || msg.$).get((update.get = key));
+			update.get = key;
+			update.$ = (msg.$$ || msg.$).get(key);
 			delete update.$$;
 			delete update.$$$;
 			childContext.on('in', update);
@@ -327,10 +320,8 @@ function link(msg, context) {
 		}
 		return; // otherwise only links can be linked
 	}
-	if (
-		(linkingContext.echo || (linkingContext.echo = {}))[context.id] && // already linked
-		!(root.pass || '')[context.id]
-	) {
+	const isLinked = !!(linkingContext.echo || (linkingContext.echo = {}))[context.id];
+	if (isLinked && !(root.pass || '')[context.id]) {
 		return;
 	} // ...unless a new listener was added, which needs one pass through the existing links.
 	// A circular graph would make that pass endless, so allow each link only once per pass.
@@ -342,7 +333,6 @@ function link(msg, context) {
 		passes[linkedSoul + context.id] = 1;
 	}
 
-	// TODO: BUG? Confirm that echoing to itself no longer causes problems.
 	(linkingContext.echo || (linkingContext.echo = {}))[context.id] = context;
 
 	if (context.has) {
@@ -350,28 +340,48 @@ function link(msg, context) {
 	}
 	const linkedContext = root.$.get((linkingContext.link = linkedSoul))._;
 	(linkedContext.echo || (linkedContext.echo = {}))[linkingContext.id] = linkingContext;
+	const pass = root.pass || '';
 	passes = context.ask || ''; // which data the child chains are waiting for
 	if (passes[''] || context.lex) {
-		// They need the whole node. TODO: LEX probably has edge case bugs here; needs more tests.
-		linkedContext.on('out', { get: { '#': linkedSoul } });
+		// They need the whole node.
+		const request = { get: { '#': linkedSoul } };
+		if (wantsReversed(context, root.pass)) {
+			request.reversed = true; // for the data that is in memory, see output()
+		}
+		linkedContext.on('out', request);
 	}
 	Object.keys(context.lexAsk || '').forEach((id) => {
 		context.lexAsk[id].on('out', { get: { '#': linkedSoul } }); // it adds its own filter
 	});
 	scheduler.each(
 		Object.keys(passes),
-		(key, childContext) => {
-			// TODO: PERF: Object.keys is slow. BUG? Re-entrant logic may depend on this being synchronous.
-			if (!key || !(childContext = passes[key])) {
+		(key) => {
+			const childContext = passes[key];
+			// When it was linked before, the other children have asked already.
+			if (isLinked && childContext && !pass[childContext.id]) {
 				return;
 			}
-			childContext.on('out', { get: { '#': linkedSoul, '.': key } });
+			if (key && childContext) {
+				childContext.on('out', { get: { '#': linkedSoul, '.': key } });
+			}
 		},
 		0,
 		99
 	);
 }
 Gun.on.link = link;
+// Does the listener that this pass is for want the highest key first? It can be on the chain itself, or
+// below it, waiting for its soul (`lexAsk`).
+function wantsReversed(context, pass) {
+	if (context.lex) {
+		return String.match.reversed(context.lex);
+	}
+	const waiting = pass && context.lexAsk;
+	return (
+		!!waiting &&
+		Object.keys(waiting).some((id) => pass[waiting[id].id] && String.match.reversed(waiting[id].lex))
+	);
+}
 
 // When a value becomes undefined (not found) or changes to a different link, clear this
 // chain's cache and echo subscription and tell child chains their data is gone (put: undefined).
@@ -383,10 +393,9 @@ function unlink(msg, context) {
 	let source;
 	if (change === undefined) {
 		// Not found, for example in a brand new database.
-		// TODO: BUG! Clearing could happen late and empty a newer cache. Pass an id to check against?
-		// TODO: BUG! What if this is a map? Clearing must be robust against synchronous and asynchronous
-		// replies: map links while the parent is streamed, before the child value is set (see the
-		// `map val get put` test). "No reply" and "force clear" need to be told apart.
+		// Such an answer can come late, after the data itself, and nothing in it says so. The two checks
+		// below keep it from clearing data that is there. For a map, links arrive while the parent is
+		// still being streamed, before the values of the items (see the `map val get put` test).
 		// A field may be missing, but nothing can clear a soul that has data.
 		if (context.soul && context.put !== undefined) {
 			return;
@@ -401,17 +410,15 @@ function unlink(msg, context) {
 			delete (root.$.get(linkedSoul)._.echo || '')[context.id];
 		}
 		if (context.has) {
-			// TODO: Also empty links, maps, echoes, acks and asks?
 			context.link = null;
 		}
 		// For example: Alice no longer has a car, so the color of Alice's car is gone too.
 		context.put = undefined;
-		// TODO: BUG! For maps, only the child concerned should be triggered, not all of them.
+		// This tells every child chain. Below a map() that is more than the one concerned.
 		scheduler.each(
 			Object.keys(context.next || ''),
 			(key, childContext) => {
-				// Empty the child chains. TODO: PERF: Object.keys is slow.
-				// TODO: BUG? This triggers deeper chains first; does put depend on that order?
+				// Each empties its own child chains first, so the deepest listeners are called first.
 				childContext = context.next[key];
 				if (!childContext) {
 					return;
@@ -419,7 +426,7 @@ function unlink(msg, context) {
 				if (linkedSoul) {
 					delete (root.$.get(linkedSoul).get(key)._.echo || '')[childContext.id];
 				}
-				// TODO: BUG? Add a check against endless recursion?
+				// Child chains form a tree, also in a circular graph.
 				childContext.on(
 					'in',
 					msg['@']
@@ -436,7 +443,7 @@ function unlink(msg, context) {
 	if (context.soul) {
 		return;
 	}
-	// The child chain unlinks, not the linked chain. TODO: BUG? Does this cancel maps?
+	// The child chain unlinks, not the linked chain.
 	if (msg.$$) {
 		return;
 	}
@@ -468,7 +475,7 @@ function ack(msg) {
 		if (context.put !== undefined) {
 			return;
 		}
-		// TODO: Only core chains handle "not found" for now, because other chain types caused bugs.
+		// Only core chains handle "not found": passing it on to other chain types caused bugs.
 		if (!context.soul && !context.has) {
 			return;
 		}

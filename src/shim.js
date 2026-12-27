@@ -64,6 +64,11 @@ String.match.open = function (pattern) {
 		!hasOwn.call(pattern, '<')
 	);
 };
+// Does this LEX query, {'.': pattern} or a pattern, ask for the highest key first ('-')?
+String.match.reversed = function (lex) {
+	const pattern = (lex && (lex['.'] || lex['#'])) || lex;
+	return !!pattern && typeof pattern === 'object' && !!(pattern['-'] || lex['-']);
+};
 // 32-bit string hash (same algorithm as Java's hashCode). Pass a previous result as `hash` to
 // continue hashing a long text in chunks.
 String.hash = function (text, hash) {

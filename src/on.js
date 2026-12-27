@@ -3,7 +3,8 @@
 const Gun = require('./root');
 // on("event", fn): raw listener on this chain's event emitter. on(fn, opt): persistent
 // subscription, which is gun.get(fn, {on:1, not:1}), so it is called with (data, key, msg, listener)
-// and undefined (not found) data is skipped. on(fn, true) is shorthand for {change: true}.
+// and undefined (not found) data is skipped. The option
+// `change` (or true) of older versions has no effect.
 Gun.chain.on = function (tag, callbackOrOptions, listenerContext, options) {
 	const gun = this;
 	const context = gun._;
@@ -17,8 +18,7 @@ Gun.chain.on = function (tag, callbackOrOptions, listenerContext, options) {
 		}
 		return gun;
 	}
-	let readOptions = callbackOrOptions;
-	readOptions = readOptions === true ? { change: true } : readOptions || {};
+	const readOptions = callbackOrOptions === true ? { change: true } : callbackOrOptions || {};
 	readOptions.not = 1;
 	readOptions.on = 1;
 	gun.get(tag, readOptions);
@@ -41,12 +41,14 @@ Gun.chain.once = function (callback, options) {
 	const gun = this;
 	const context = gun._;
 	const root = context.root;
-	const onceId = String.random(7);
+	const listenerId = String.random(7);
 	gun.get(
 		function (data, key, msg, listener) {
 			const dataChain = this;
 			let dataContext = dataChain._;
 			const timers = dataContext.one || (dataContext.one = {});
+			// The items of map(fn) that are plain values all come from one chain.
+			const onceId = dataContext.has || dataContext.soul ? listenerId : listenerId + msg.get;
 			if (listener.stun) {
 				return;
 			}
@@ -58,15 +60,14 @@ Gun.chain.once = function (callback, options) {
 				fireOnce();
 				return;
 			}
-			// A link: wait for the linked node. TODO: BUG? Will that always load?
+			// A link: wait for the linked node.
 			if (typeof current === 'string') {
 				// Its data normally follows. When there is none, nothing else would call back.
 				clearTimeout(timers[onceId]);
 				timers[onceId] = setTimeout(fireOnce, wait);
 				return;
 			}
-			clearTimeout((context.one || '')[onceId]); // "not found" timers are only set on this context
-			// TODO: BUG? This does not handle chains with several items.
+			clearTimeout((context.one || '')[listenerId]); // "not found" timers are only set on this context
 			clearTimeout(timers[onceId]);
 			timers[onceId] = setTimeout(fireOnce, wait);
 			function fireOnce(isRetry) {
@@ -84,7 +85,7 @@ Gun.chain.once = function (callback, options) {
 				if (typeof Gun.valid(current) === 'string') {
 					current = root.$.get(current)._.put;
 					if (current === undefined && !isRetry) {
-						// TODO: Quick fix. Counting acks might be more predictable.
+						// The linked node has not arrived. Give it one more chance.
 						timers[onceId] = setTimeout(() => {
 							fireOnce(1);
 						}, wait);
@@ -98,13 +99,12 @@ Gun.chain.once = function (callback, options) {
 					return;
 				}
 				timers[onceId] = '';
-				// TODO: What about chains with several items (maps)?
+				// Below a map() it stays, for the other items; `timers` keeps it to one call for each.
 				if (context.soul || context.has) {
 					listener.off();
+					Gun.on.finishOff(context);
 				}
 				callback.call(dataChain, current, dataContext.get);
-				// TODO: Added as a safety net for the retry above. Probably not needed; try to remove it.
-				clearTimeout(timers[onceId]);
 			}
 		},
 		{ on: 1, once: 1 }
@@ -118,18 +118,61 @@ function chainableOnce(gun, options, chain) {
 	);
 	chain = gun.chain();
 	chain._.nix = gun.once(function () {
-		chain._.on('in', this._);
+		// When it was loaded just now, a key has only the link. Pass on the node that it leads to, or
+		// map() would take the key itself for an item.
+		const soul = Gun.valid(this._.put);
+		const linked = typeof soul === 'string' && gun._.root.$.get(soul)._;
+		chain._.on('in', linked && linked.put !== undefined ? linked : this._);
 	});
-	chain._.lex = gun._.lex; // TODO: find a better approach
+	chain._.lex = gun._.lex;
 	return chain;
 }
 
-// Not those of once(): they end by themselves, and `once(callback).off()` still calls back.
+// Not the lookups of a put, or it would be lost.
+// Not those of once() on one value: they end by themselves, and `once(callback).off()` still calls
+// back. Below a map() they go on, for new items.
 function stopListening(context) {
+	const endsItself = context.soul || context.has;
 	Object.keys(context.any || '').forEach((id) => {
-		if (context.any[id] && !context.any[id].once) {
+		if (context.any[id] && !context.any[id].lookup && !(endsItself && context.any[id].once)) {
 			context.any[id].off();
 		}
+	});
+}
+// Is a once() or a put here or below still waiting for data that has to come from a disk or a peer?
+function isLoading(context) {
+	const listeners = Object.keys(context.any || '').map((id) => context.any[id] || '');
+	if (listeners.some((any) => any.lookup)) {
+		return true;
+	}
+	const waits = listeners.some((any) => any.once);
+	if (waits && (context.soul || context.has)) {
+		const soul = Gun.valid(context.put);
+		const data = typeof soul === 'string' ? context.root.$.get(soul)._.put : context.put;
+		if (data === undefined) {
+			return true;
+		}
+	}
+	return Object.keys(context.next || '').some((key) => isLoading(context.next[key]));
+}
+// once() or a put has its data: do what off() left for later on this chain or one above it.
+Gun.on.finishOff = function (context) {
+	let topmost;
+	for (; context; context = context.back) {
+		if (context.leaving) {
+			topmost = context;
+		}
+	}
+	if (topmost) {
+		topmost.leaving = false;
+		topmost.$.off();
+	}
+};
+// The listeners of a map() chain and of all chains below it.
+function stopBelow(context) {
+	stopListening(context);
+	[context.each, context.next].forEach((chains) => {
+		Object.keys(chains || '').forEach((id) => stopBelow(chains[id]._ || chains[id]));
 	});
 }
 // Unsubscribe aggressively: remove this chain from its parent, clear listeners, asks and cached
@@ -143,22 +186,23 @@ Gun.chain.off = function () {
 	}
 	context.ack = 0; // so that it can subscribe again
 	stopListening(context);
+	if (isLoading(context)) {
+		// Without its place in the chain, the answer would not find it. finishOff() comes back here.
+		context.leaving = true;
+		stopBelow(context);
+		return gun;
+	}
 	if (context.link) {
 		delete (context.root.$.get(context.link)._.echo || '')[context.id];
 	}
 	context.link = undefined;
-	Object.keys(context.each || '').forEach((id) => stopListening(context.each[id]._));
+	delete (context.echo || '')[context.id]; // or link() takes it for linked already when it is used again
+	Object.keys(context.each || '').forEach((id) => stopBelow(context.each[id]._));
 	context.each = undefined;
 	let field = parentContext.next;
 	if (field && field[context.get] === context) {
 		delete field[context.get];
 		Gun.on.gone(parentContext, context);
-	}
-	// TODO: also delete the once() timers of this chain?
-	field = parentContext.any;
-	if (field) {
-		delete parentContext.any;
-		parentContext.any = {};
 	}
 	field = parentContext.ask;
 	if (field && typeof field !== 'function') {
@@ -176,15 +220,6 @@ Gun.chain.off = function () {
 	field = context.soul;
 	if (field) {
 		delete parentContext.root.graph[field];
-	}
-	field = context.map;
-	if (field) {
-		Object.keys(field).forEach((id, mapped) => {
-			mapped = field[id];
-			if (mapped.link) {
-				parentContext.root.$.get(mapped.link).off();
-			}
-		});
 	}
 	field = context.next;
 	if (field) {

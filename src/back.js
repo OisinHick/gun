@@ -2,13 +2,13 @@
 
 let EMPTY;
 const Gun = require('./root');
-// back() / back(1): parent chain. back(-1) or back(Infinity): root. back(n): n levels up.
+// back() / back(1): parent chain. back(-1), any other negative number, or back(Infinity): root. back(n): n levels up.
 // back('a.b') or back([...]): walk up and return the first context with that property path.
 // back(fn): walk up calling fn(ctx) until it returns something other than undefined.
 Gun.chain.back = function (target, option) {
 	let current;
 	target = target || 1;
-	if (target === -1 || Infinity === target) {
+	if (target < 0 || target === Infinity) {
 		return this._.root.$;
 	} else if (target === 1) {
 		return (this._.back || this._).$;
@@ -27,16 +27,17 @@ Gun.chain.back = function (target, option) {
 		}
 		if (current !== undefined) {
 			return option ? gun : current;
-		} else if ((current = context.back)) {
-			return current.$.back(target, option);
 		}
-		return;
+		return context.back ? context.back.$.back(target, option) : undefined;
 	}
 	if (typeof target === 'function') {
-		let result;
-		current = { back: context };
-		while ((current = current.back) && (result = target(current, option)) === undefined) {}
-		return result;
+		for (current = context; current; current = current.back) {
+			const result = target(current, option);
+			if (result !== undefined) {
+				return result;
+			}
+		}
+		return;
 	}
 	if (typeof target === 'number') {
 		return (context.back || context).$.back(target - 1);

@@ -15,14 +15,12 @@ module.exports = function Ask() {
 			if (!callbackOrId) {
 				return;
 			}
-			id =
-				typeof callbackOrId === 'string'
-					? callbackOrId
-					: typeof callbackOrId === 'object' &&
-						typeof callbackOrId['#'] === 'string' &&
-						hasOwn.call(callbackOrId, '#') &&
-						callbackOrId['#'];
-			if (!id) {
+			if (typeof callbackOrId === 'string') {
+				id = callbackOrId;
+			} else if (typeof callbackOrId === 'object' && hasOwn.call(callbackOrId, '#')) {
+				id = callbackOrId['#'];
+			}
+			if (!id || typeof id !== 'string') {
 				return;
 			}
 			listener = pending.tag[id];
@@ -50,9 +48,6 @@ module.exports = function Ask() {
 				hasOwn.call(contextOrReply, '#') &&
 				contextOrReply['#']) ||
 			random(9);
-		if (!callbackOrId) {
-			return id;
-		}
 		const waiting = pending.on(id, callbackOrId, contextOrReply);
 		waiting.err =
 			waiting.err ||

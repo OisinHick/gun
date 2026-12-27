@@ -1,10 +1,9 @@
 // Main GUN test suite: YSON, utilities, internal graph functions and the chain API.
-// Run with `mocha test/abc.js` on Node (which also runs rad.js and sea.js) or open test/mocha.html in a browser.
+// Run with `mocha test/common.js` on Node (which also runs rad.js and sea.js) or open test/mocha.html in a browser.
 //
 // Tests share one storage folder, so each uses its own keys. State shared by the callbacks of a test is stored as
 // properties on its `done` function (done.c usually means "already finished").
 describe('Gun', function () {
-	let globalLeaks;
 	let root;
 
 	// Wipe storage left by earlier runs, then load Gun (an already loaded browser build is reused).
@@ -44,29 +43,6 @@ describe('Gun', function () {
 			require('./sea/sea.js');
 		}
 	})(this);
-	// Detects leaked globals: check() returns the names added since the snapshot below, or undefined if there are none.
-	globalLeaks = {
-		globals: {},
-		check: function () {
-			// technique by tobyho
-			const leaked = [];
-			for (const key in globalLeaks.globe) {
-				if (!(key in globalLeaks.globals)) {
-					leaked.push(key);
-				}
-			}
-			if (leaked.length > 0) {
-				console.log('GLOBAL LEAK!', leaked);
-				return leaked;
-			}
-		}
-	};
-	(function (env) {
-		for (const key in (globalLeaks.globe = env)) {
-			globalLeaks.globals[key] = true;
-		}
-	})(this);
-
 	const texts = {};
 
 	describe('Utility', () => {
@@ -284,11 +260,7 @@ describe('Gun', function () {
 
 			it('yson.parseAsync handles malformed inputs and commas inside strings without crashing', (done) => {
 				let i;
-				let samples;
-				if (!JSON.parseAsync) {
-					return done();
-				}
-				samples = [
+				const samples = [
 					{ input: '{"a":"hello, world","b":1}', ok: true, expectVal: { a: 'hello, world', b: 1 } },
 					{ input: '["a,b","c"]', ok: true, expectVal: ['a,b', 'c'] },
 					{ input: '[{"a":0},"with, comma"]', ok: true, expectVal: [{ a: 0 }, 'with, comma'] },
@@ -339,12 +311,8 @@ describe('Gun', function () {
 			});
 
 			it('yson.parseAsync fuzz matches JSON.parse across nested objects, arrays, escapes, and small slice yields', function (done) {
-				let seed;
-				if (!JSON.parseAsync) {
-					return done();
-				}
 				this.timeout(9000);
-				seed = 1;
+				let seed = 1;
 				// Seeded random generator (Lehmer), so that a failure can be reproduced.
 				function random() {
 					seed = (seed * 16807) % 2147483647;
@@ -735,107 +703,6 @@ describe('Gun', function () {
 					.on.on('foo', { b: 5, again: true });
 			});
 		});
-		describe('flow', () => {
-			// Prototype of a step queue in which every step can hold up the following ones and call the next with a value.
-			function createFlow() {
-				let lastStep;
-				let step;
-				step = function (arg) {
-					const nextStep = step.cb ? step.cb.fn : step.fn;
-					if (nextStep) {
-						step.cb = nextStep;
-						const childStep = createFlow();
-						childStep.f = step;
-						nextStep(childStep);
-						return;
-					}
-					if (step.f) {
-						step.f(arg);
-						step.cb = 0;
-					}
-				};
-				step.flow = function (handler) {
-					lastStep = (lastStep || step).fn = handler;
-					return step;
-				};
-				return step;
-			}
-			it('intermittent interruption', (done) => {
-				const step = createFlow();
-				step.flow((step) => {
-					step.flow((step) => {
-						step({ yes: 'please' });
-					});
-					setTimeout(() => {
-						step.flow((step) => {
-							step({ forever: 'there' });
-						});
-						step({ strange: 'places' });
-						step({ earlier: 'location' });
-					}, 100);
-				});
-				step.flow((step) => {
-					step({ ok: 'now' });
-				});
-				step.flow(() => {
-					done();
-				});
-				setTimeout(() => {
-					step({ hello: 'world' });
-				}, 100);
-			});
-			(function (exports) {
-				// Same idea as createFlow, written as one shared method: next(function) adds a step, next(value) runs the chain.
-				function next(arg) {
-					const current = this;
-					if (arg instanceof Function) {
-						if (!current.fn) {
-							current.fn = arg;
-							return current;
-						}
-						const nextStep = { next, fn: arg, first: current.first || current };
-						current.last = (current.last || current).to = nextStep;
-						return current;
-					}
-					if (current.fn) {
-						const branch = { next, from: current.to || (current.first || {}).from };
-						current.fn(branch);
-						return;
-					}
-					if (current.from) {
-						current.from.next(arg);
-					}
-				}
-				exports.next = next;
-			})(Gun);
-			it('intermittent interruptions', (done) => {
-				const step = { next: Gun.next };
-				step.next((step) => {
-					step.next((step) => {
-						step.next({ yes: 'please' });
-					});
-					setTimeout(() => {
-						step.next((step) => {
-							step.next({ forever: 'there' });
-						});
-						step.next({ strange: 'places' });
-						step.next({ earlier: 'location' });
-					}, 100);
-				});
-				step.next((step) => {
-					step.next({ ok: 'now' });
-				});
-				step.next(() => {
-					if (!done.a) {
-						return (done.a = true);
-					}
-					done();
-				});
-				setTimeout(() => {
-					step.next({ hello: 'world' });
-				}, 100);
-			});
-		});
 		describe('Gun Safety', () => {
 			/* WARNING NOTE: Internal API has significant breaking changes! */
 
@@ -970,9 +837,7 @@ describe('Gun', function () {
 					.get('nnfoiw')
 					.get('y')
 					.put({ a: 1 }, (ack) => {
-						if (ack.err) {
-							return;
-						}
+						expect(ack.err).to.not.be.ok();
 						doneIfIdle(done, gun);
 					});
 			});
@@ -2737,7 +2602,13 @@ describe('Gun', function () {
 					return;
 				}
 				done.c = 1;
-				doneIfIdle(done, gun); // TODO: Add more meaningful checks!
+				setTimeout(() => {
+					expect(done.child.way).to.be('down');
+					expect(done.sub.way).to.be('down');
+					expect(done.sub._['#']).to.be('child');
+					expect(done.parent.sub).to.eql({ '#': 'child' });
+					doneIfIdle(done, gun);
+				}, 50);
 			});
 		});
 

@@ -2,7 +2,6 @@
 
 const scheduler = setTimeout; // error monitors may replace the global one later, without our .each and .turn
 let logger;
-let eachKey;
 let setState;
 let getState;
 let EMPTY;
@@ -78,7 +77,6 @@ Gun.ask = require('./ask');
 	// listener and are then relayed on 'out' (to the mesh), tagged msg.out = universe so
 	// the root does not process them twice.
 	function universe(msg) {
-		// TODO: BUG! msg.out is sometimes set to null.
 		if (!msg) {
 			return;
 		}
@@ -131,8 +129,7 @@ Gun.ask = require('./ask');
 		if (debug) {
 			debug.ua = Date.now();
 		}
-		// TODO: Not a core concern, but a quick way to stop old NTS messages from spreading.
-		// Delete this once all peers run newer versions.
+		// Old versions still send time sync messages. Do not spread them.
 		if (msg.nts || msg.NTS) {
 			return;
 		}
@@ -142,14 +139,32 @@ Gun.ask = require('./ask');
 			debug.ue = Date.now();
 		}
 	}
+	// Why a node of an incoming graph is refused, or undefined when it has the right form.
+	function invalidNode(soul, node) {
+		if (!soul) {
+			return INVALID_GRAPH + ' 0 length soul.';
+		}
+		if (!node || !Object.plain(node)) {
+			return INVALID_GRAPH + excerpt(soul) + 'no node.';
+		}
+		const meta = node._;
+		if (!meta || !objectHas(node, '_') || !Object.plain(meta)) {
+			return INVALID_GRAPH + excerpt(soul) + 'no meta.';
+		}
+		if (soul !== meta['#'] || !objectHas(meta, '#')) {
+			return INVALID_GRAPH + excerpt(soul) + 'soul not same.';
+		}
+		if (!meta['>'] || !objectHas(meta, '>') || !Object.plain(meta['>'])) {
+			return INVALID_GRAPH + excerpt(soul) + 'no state.';
+		}
+	}
 	// Incoming graph write. Validates each node (meta, soul, state map) and each field
 	// (numeric state, valid value), dropping bad parts and reporting an error ack. Valid fields
 	// go to ham() one at a time, 9 per turn. ctx.stun counts outstanding work; fire(ctx)
 	// completes the batch once it reaches 0. Large graphs continue in later turns.
 	function put(msg) {
-		let meta;
 		let firstError;
-		let error;
+		let invalidCount = 0;
 		let states;
 		let node;
 		let soul;
@@ -159,7 +174,8 @@ Gun.ask = require('./ask');
 			return;
 		}
 		const ctx = msg._ || '';
-		const root = (ctx.root = ((ctx.$ = msg.$ || '')._ || '').root);
+		ctx.$ = msg.$ || '';
+		const root = (ctx.root = (ctx.$._ || '').root);
 		if (
 			msg['@'] &&
 			ctx.faith &&
@@ -168,7 +184,7 @@ Gun.ask = require('./ask');
 			objectHas(msg, '@') &&
 			objectHas(ctx, 'faith')
 		) {
-			// A trusted local reply was already validated: only relay it. TODO: AXE may route on 'put' instead.
+			// A trusted local reply was already validated: only relay it.
 			msg.out = universe;
 			root.on('out', msg);
 			return;
@@ -177,15 +193,16 @@ Gun.ask = require('./ask');
 		if (!Object.plain(graphUpdate)) {
 			return;
 		}
+		// Peers send graphs. An update of a single field is only used inside, between ham() and storage.
+		// Return before the batch below begins.
+		if (graphUpdate['#'] && graphUpdate['.']) {
+			return;
+		}
 		ctx.latch = root.hatch;
 		ctx.match = root.hatch = [];
 		const debug = (ctx.DBG = msg.DBG);
 		const startedAt = Date.now();
 		countStartedAt = countStartedAt || startedAt;
-		// TODO: BUG! A single-field update should go through ham() instead.
-		if (graphUpdate['#'] && graphUpdate['.']) {
-			return;
-		}
 		if (debug) {
 			debug.p = startedAt;
 		}
@@ -194,7 +211,7 @@ Gun.ask = require('./ask');
 		ctx.all = 0;
 		ctx.lag = 0;
 		ctx.stun = 1;
-		// TODO: PERF: Object.keys is unbounded work for very large graphs.
+		// PERF: Object.keys is unbounded work for very large graphs.
 		const souls = Object.keys(graphUpdate);
 		if (console.STAT) {
 			console.STAT(startedAt, ((debug || ctx).pk = Date.now()) - startedAt, 'put sort');
@@ -203,8 +220,7 @@ Gun.ask = require('./ask');
 		(function processNext(fieldsThisTurn) {
 			if (startedIndex != soulIndex) {
 				startedIndex = soulIndex;
-				soul = souls[soulIndex];
-				if (!soul) {
+				if (soulIndex >= souls.length) {
 					if (console.STAT) {
 						console.STAT(startedAt, ((debug || ctx).pd = Date.now()) - startedAt, 'put');
 					}
@@ -218,34 +234,36 @@ Gun.ask = require('./ask');
 					fire(ctx);
 					return;
 				}
+				soul = souls[soulIndex];
 				node = graphUpdate[soul];
-				if (!node || !Object.plain(node)) {
-					error = INVALID_GRAPH + excerpt(soul) + 'no node.';
-				} else if (!(meta = node._) || !objectHas(node, '_') || !Object.plain(meta)) {
-					error = INVALID_GRAPH + excerpt(soul) + 'no meta.';
-				} else if (soul !== meta['#'] || !objectHas(meta, '#')) {
-					error = INVALID_GRAPH + excerpt(soul) + 'soul not same.';
-				} else if (!(states = meta['>']) || !objectHas(meta, '>') || !Object.plain(states)) {
-					error = INVALID_GRAPH + excerpt(soul) + 'no state.';
+				const error = invalidNode(soul, node);
+				if (error) {
+					firstError = firstError || error;
+					ctx.cut = 1;
+					delete graphUpdate[soul];
+					++soulIndex;
+					// Take turns when there are many of them.
+					if (++invalidCount % 99) {
+						processNext(fieldsThisTurn);
+					} else {
+						runInTurn(processNext);
+					}
+					return;
 				}
-				// TODO: PERF: Object.keys is slow
-				keys = Object.keys(node || {});
-			}
-			if (error) {
-				firstError = firstError || error;
-				error = undefined;
-				ctx.cut = 1;
-				delete graphUpdate[soul];
-				++soulIndex;
-				keys = null;
-				processNext(fieldsThisTurn);
-				return;
+				states = node._['>'];
+				keys = Object.keys(node); // PERF: slow for a very large node
 			}
 			let keyIndex = 0;
-			let key;
 			fieldsThisTurn = fieldsThisTurn || 0;
-			while (fieldsThisTurn++ < 9 && (key = keys[keyIndex++])) {
+			while (fieldsThisTurn++ < 9 && keyIndex < keys.length) {
+				const key = keys[keyIndex++];
 				if (key === '_') {
+					continue;
+				}
+				if (!key) {
+					firstError = firstError || INVALID_GRAPH + ' 0 length key on' + excerpt(soul) + '.';
+					delete node[key];
+					delete states[key];
 					continue;
 				}
 				const value = node[key];
@@ -304,20 +322,21 @@ Gun.ask = require('./ask');
 
 		const now = State();
 		if (state > now) {
-			// TODO: verify SEA before HAM deferral so invalid future writes aren't relayed or timer-queued.
+			// SEA has not checked this write yet: it does so on 'put', after the delay. Until then the message
+			// is passed on as it is, and the peers that get it do their own checks.
 			ctx.lag++;
 			ctx.waiting = (ctx.waiting || 0) + 1;
-			// setTimeout only supports 32-bit delays.
+			const delay = state - now;
 			setTimeout(
 				() => {
 					ctx.waiting--;
 					ham(value, key, soul, state, msg);
 					ackSuperseded(ctx); // a newer write can have arrived meanwhile
 				},
-				(scratch = state - now) > MAX_TIMEOUT ? MAX_TIMEOUT : scratch
+				Math.min(delay, MAX_TIMEOUT)
 			);
 			if (console.STAT) {
-				console.STAT(((debug || ctx).Hf = Date.now()), scratch, 'future');
+				console.STAT(((debug || ctx).Hf = Date.now()), delay, 'future');
 			}
 			return;
 		}
@@ -343,7 +362,7 @@ Gun.ask = require('./ask');
 				}
 			}
 		}
-		// TODO: SEA's 'forget' feature depends on this counter. Change both together.
+		// SEA's 'forget' feature depends on this counter. Change both together.
 		ctx.stun++;
 		// An id object that turns into a string when sent, but still leads back to ctx for local acks.
 		const ackId = msg['#'] + ctx.all++;
@@ -508,7 +527,7 @@ Gun.ask = require('./ask');
 			ackSuperseded(ctx);
 			return;
 		}
-		// TODO: SEA's 'forget' feature depends on this counter. Change both together.
+		// SEA's 'forget' feature depends on this counter. Change both together.
 		if (!ctx.err && --ctx.stun > 0) {
 			return;
 		}
@@ -529,7 +548,7 @@ Gun.ask = require('./ask');
 		}
 		if (ctx.hatch) {
 			ctx.hatch();
-		} // TODO: rework how this and put interact.
+		} // set by put(), see ran()
 		scheduler.each(ctx.match, (callback) => {
 			if (callback) {
 				callback();
@@ -569,20 +588,20 @@ Gun.ask = require('./ask');
 			if (typeof id !== 'string') {
 				return;
 			}
-			let tracked = msg.$;
-			tracked = tracked && (tracked = tracked._) && (tracked = tracked.root) && (tracked = tracked.dup);
-			tracked = tracked.check(id);
+			const tracked = msg.$._.root.dup.check(id);
 			if (!tracked) {
 				return;
 			}
-			// TODO: This no longer has any effect here. Remove?
+			// The id of one field as text (see ham()): answer the write that it belongs to.
 			msg['@'] = tracked['#'] || msg['@'];
 			return;
 		}
 		ctx.acks = (ctx.acks || 0) + 1;
-		if ((ctx.err = msg.err)) {
+		ctx.err = msg.err;
+		if (ctx.err) {
 			msg['@'] = ctx['#'];
-			// TODO: BUG? One failing field stops the whole batch, as if all of it was malicious.
+			// One refused field ends the whole batch, as if all of it was malicious: when it is still
+			// being checked, it is not passed on. Fields that were accepted before stay in the graph.
 			fire(ctx);
 		}
 		ctx.ok = msg.ok || ctx.ok;
@@ -627,14 +646,8 @@ Gun.ask = require('./ask');
 
 	// The node with this soul in the message being processed, if any.
 	function nodeInMessage(ctx, soul) {
-		let source = ctx.msg;
-		return (
-			source &&
-			hasOwn.call(ctx, 'msg') &&
-			(source = source.put) &&
-			hasOwn.call(source, soul) &&
-			source[soul]
-		);
+		const graph = ctx.msg && hasOwn.call(ctx, 'msg') && ctx.msg.put;
+		return graph && hasOwn.call(graph, soul) && graph[soul];
 	}
 	// Drop a rejected field from the message, so that it is not relayed.
 	function removeField(ctx, soul, key) {
@@ -680,21 +693,29 @@ Gun.ask = require('./ask');
 		return " '" + ('' + value).slice(0, 9) + "...' ";
 	};
 	stringify = JSON.stringify;
-	MAX_TIMEOUT = 2147483647;
+	MAX_TIMEOUT = 2147483647; // setTimeout only supports 32-bit delays
 	State = Gun.state;
 	recordsMerged = 0;
-	// Warn once when records come in faster than 1000 a second in a browser, then only reset the counter.
+	// Warn once when records come in faster than 1000 a second in a browser.
 	warnIfFlooded = function () {
-		if (recordsMerged > 999 && recordsMerged / -(countStartedAt - (countStartedAt = Date.now())) > 1) {
-			if (Gun.window) {
-				console.log(
-					"Warning: You're syncing 1K+ records a second, faster than DOM can update - consider limiting query."
-				);
-			}
-			warnIfFlooded = function () {
-				recordsMerged = 0;
-			};
+		if (recordsMerged <= 999) {
+			return;
 		}
+		const now = Date.now();
+		const perMillisecond = recordsMerged / (now - countStartedAt);
+		countStartedAt = now;
+		recordsMerged = 0;
+		if (perMillisecond <= 1) {
+			return;
+		}
+		if (Gun.window) {
+			console.log(
+				"Warning: You're syncing 1K+ records a second, faster than DOM can update - consider limiting query."
+			);
+		}
+		warnIfFlooded = function () {
+			recordsMerged = 0;
+		};
 	};
 })();
 
@@ -717,11 +738,11 @@ Gun.ask = require('./ask');
 		const next = root.next || (root.next = Object.create(null));
 		const soulContext = next[soul];
 
-		// TODO: BUG (reported by Azarattum): the graph and root.next can disagree.
+		// The graph and the caches of the chains (root.next) are separate, and can disagree.
 
-		// TODO: Queue concurrent GETs for the same data? One peer has been seen asking 12 times for the
-		// same soul and getting 12 replies with the same hash, not deduplicated because each GET had
-		// its own id. AXE currently works around some of this.
+		// Concurrent GETs for the same data are not combined. One peer has been seen asking 12 times for
+		// the same soul and getting 12 replies with the same hash, not deduplicated because each GET had
+		// its own id. AXE works around some of this.
 		const ctx = msg._ || {};
 		const debug = (ctx.DBG = msg.DBG);
 		if (debug) {
@@ -764,13 +785,15 @@ Gun.ask = require('./ask');
 		const requestId = msg['#'];
 		let replyId = randomText(9);
 		let keys = Object.keys(node || '').sort();
+		if (String.match.reversed(msg.get)) {
+			keys.reverse();
+		}
 		const soul = ((node || '')._ || '')['#'];
 		const root = msg.$._.root;
 		const isTrusted = fromMemory || node === root.graph[soul];
 		if (console.STAT) {
 			console.STAT(startedAt, ((debug || ctx).gk = Date.now()) - startedAt, 'got keys');
 		}
-		// TODO: PERF: Object.keys is slow
 		if (node) {
 			(function sendChunk() {
 				startedAt = Date.now();
@@ -780,7 +803,8 @@ Gun.ask = require('./ask');
 				while (chunk < 9 && (key = keys[chunk++])) {
 					setState(fields, key, getState(node, key), node[key], soul);
 				}
-				const keysLeft = chunk < keys.length ? (keys = keys.slice(chunk)).length : 0;
+				keys = keys.slice(chunk);
+				const keysLeft = keys.length;
 				chunk = Object.create(null);
 				chunk[soul] = fields;
 				fields = chunk;
@@ -791,7 +815,9 @@ Gun.ask = require('./ask');
 					faith.ram = faith.faith = true;
 				}
 				if (console.STAT) {
-					console.STAT(startedAt, -(startedAt - (startedAt = Date.now())), 'got copied some');
+					const copiedAt = Date.now();
+					console.STAT(startedAt, copiedAt - startedAt, 'got copied some');
+					startedAt = copiedAt;
 				}
 				if (debug) {
 					debug.ga = Date.now();
@@ -814,7 +840,7 @@ Gun.ask = require('./ask');
 				scheduler.turn(sendChunk);
 			})();
 		}
-		// TODO: "Not found" is a sensitive answer; storage adapters should handle it individually.
+		// "Not found". An adapter must only say so when it is sure, not after a read error.
 		if (!node) {
 			root.on('in', { '@': msg['#'] });
 		}
@@ -825,9 +851,10 @@ Gun.ask = require('./ask');
 })();
 
 (function () {
-	// Merge options into root.opt. A string or array of peer URLs becomes the opt.peers map
-	// keyed by URL. Fires the global Gun.on('opt') hook, where plugins (websocket, server, ...)
-	// attach themselves, and sets a default opt.uuid soul generator.
+	// Merge options into root.opt: new values replace old ones. Peers are added to the ones that are
+	// there, as a url, an array of urls, or a map of urls, {url: {}}. They end up in opt.peers, a map
+	// by url. Fires the global Gun.on('opt') hook, where plugins (websocket, server, ...) attach
+	// themselves, and sets a default opt.uuid soul generator.
 	Gun.chain.opt = function (opt) {
 		opt = opt || {};
 		const gun = this;
@@ -851,26 +878,22 @@ Gun.ask = require('./ask');
 				if (!url) {
 					return;
 				}
-				const peer = {};
-				peer.id = peer.url = url;
-				opt.peers[url] = context.opt.peers[url] = context.opt.peers[url] || peer;
-				if (context.opt.mesh && context.opt.mesh.fix && context.opt.mesh.fix.up) {
-					context.opt.mesh.fix.up();
+				opt.peers[url] = addPeer(context.opt, url, {});
+			});
+		} else if (Object.plain(opt.peers)) {
+			Object.keys(opt.peers).forEach((url) => {
+				if (opt.peers[url] && typeof opt.peers[url] === 'object') {
+					addPeer(context.opt, url, opt.peers[url]);
 				}
 			});
 		}
-		// Drop non-plain option values (class instances) from nested options.
-		eachKey(opt, function each(key) {
-			const value = this[key];
-			if ((this && this.hasOwnProperty(key)) || typeof value === 'string' || Object.empty(value)) {
-				this[key] = value;
-				return;
-			}
-			if (value && value.constructor !== Object && !(value instanceof Array)) {
-				return;
-			}
-			eachKey(value, each);
-		});
+		if (context.opt !== opt) {
+			Object.keys(opt).forEach((key) => {
+				if (key !== 'peers') {
+					context.opt[key] = opt[key];
+				}
+			});
+		}
 		context.opt.from = opt;
 		Gun.on('opt', context);
 		context.opt.uuid =
@@ -880,11 +903,19 @@ Gun.ask = require('./ask');
 			};
 		return gun;
 	};
+	// Add a peer, unless there is one with this url. Returns the one that is in use.
+	function addPeer(opt, url, peer) {
+		peer = opt.peers[url] = opt.peers[url] || peer;
+		if (!peer.id && !peer.url && !peer.wire) {
+			peer.id = peer.url = url;
+		}
+		if (opt.mesh && opt.mesh.fix && opt.mesh.fix.up) {
+			opt.mesh.fix.up();
+		}
+		return peer;
+	}
 })();
 
-eachKey = function (object, visit) {
-	Object.keys(object).forEach(visit, object);
-};
 hasOwn = Object.prototype.hasOwnProperty;
 objectHas = Object.has;
 randomText = String.random;

@@ -41,11 +41,11 @@ Gun.chain.put = function (data, callback, job) {
 		get(job);
 		return gun;
 	}
-	job.$ = root.$.get(job.soul); // TODO: This may not allow user-defined chain types.
+	job.$ = root.$.get(job.soul);
 	job.todo = [{ it: job.data, ref: job.$ }];
 	job.turn = job.turn || runInTurn;
 	job.ran = job.ran || ran;
-	// TODO: PERF: only chains that are really modified need to be held back.
+	// PERF: this holds back reads of every chain on the way, not only of those that are modified.
 	(function walk() {
 		let waitId;
 		let isChain;
@@ -67,25 +67,14 @@ Gun.chain.put = function (data, callback, job) {
 			}
 		}
 		const path = key ? (parent.path || []).concat(key) : parent.path || [];
+		if (key === '') {
+			ran.err(job, 'Invalid data: 0 length key at ' + describePath(job, path));
+			return;
+		}
 		validity = isValid(value);
 		if (!validity && !(isChain = Gun.is(value))) {
 			if (!Object.plain(value)) {
-				ran.err(
-					job,
-					'Invalid data: ' +
-						describeType(value) +
-						' at ' +
-						(job.via.back(
-							(ancestor) => {
-								if (ancestor.get) {
-									scratch.push(ancestor.get);
-								}
-							},
-							(scratch = [])
-						) || scratch.join('.')) +
-						'.' +
-						path.join('.')
-				);
+				ran.err(job, 'Invalid data: ' + describeType(value) + ' at ' + describePath(job, path));
 				return;
 			}
 			const seen = job.seen || (job.seen = []);
@@ -121,7 +110,12 @@ Gun.chain.put = function (data, callback, job) {
 			// Find out which soul this object gets; got() is called as soon as it is known.
 			waitId = job.seen.length;
 			(job.wait || (job.wait = {}))[waitId] = '';
-			scratch = (child.ref = isChain ? value : key ? parent.ref.get(key) : parent.ref)._;
+			if (isChain) {
+				child.ref = value;
+			} else {
+				child.ref = key ? parent.ref.get(key) : parent.ref;
+			}
+			scratch = child.ref._;
 			if (
 				!isChain &&
 				key &&
@@ -161,28 +155,19 @@ Gun.chain.put = function (data, callback, job) {
 					}
 				});
 			} else {
-				// TODO: This should fetch only the soul, not the full data.
+				// PERF: this fetches the full data, although only the soul is needed.
 				child.ref.get(got, { run: job.run, v2020: 1, out: { get: { '.': ' ' } } });
 			}
 			function got(msg, listener) {
 				let soul;
 				const knownSoul = child.link['#'];
-				// TODO: Too early! Check that all peers replied "not found".
+				// The first answer counts. When it is "not found" but another peer has a link here, the new link
+				// replaces that one.
 				if (listener) {
 					listener.off();
 					listener.rid(msg);
 				}
-				// TODO: BUG? Make sure this does not pick up a cleared link instead of the changing one.
-				soul =
-					knownSoul ||
-					msg.soul ||
-					(scratch = (msg.$$ || msg.$)._ || '').soul ||
-					scratch.link ||
-					((scratch = scratch.put || '')._ || '')['#'] ||
-					scratch['#'] ||
-					((scratch = msg.put || '') && msg.$$
-						? scratch['#']
-						: (scratch['='] || scratch[':'] || '')['#']);
+				soul = knownSoul || msg.soul || soulOfReply(msg);
 				if (!knownSoul) {
 					stun(job, msg.$);
 				}
@@ -224,6 +209,9 @@ Gun.chain.put = function (data, callback, job) {
 					});
 				}
 				job.ran(job);
+				if (listener) {
+					Gun.on.finishOff(listener.at);
+				}
 			}
 		}
 		if (!todo.length) {
@@ -233,6 +221,21 @@ Gun.chain.put = function (data, callback, job) {
 	})();
 	return gun;
 };
+
+// The soul that a read has found: that of the chain it is about, of its data, or of the link in the message.
+function soulOfReply(msg) {
+	const source = (msg.$$ || msg.$)._ || '';
+	if (source.soul || source.link) {
+		return source.soul || source.link;
+	}
+	const data = source.put || '';
+	const soul = (data._ || '')['#'] || data['#'];
+	if (soul) {
+		return soul;
+	}
+	const update = msg.put || '';
+	return msg.$$ && update ? update['#'] : (update['='] || update[':'] || '')['#'];
+}
 
 // Mark a chain as being written by this put (root.stun registry). Reads that started
 // later on that chain (see any() in get) wait until the write finishes, then run.
@@ -312,8 +315,8 @@ function ran(job) {
 		heldReads = undefined;
 		resumeReads(root, reads);
 	};
-	finish.hatch = finish; // read by fire(). TODO: not an official API yet
-	// TODO: Only for old API support. Remove in future.
+	finish.hatch = finish; // read by fire()
+	// How many acks to ask for, unless the options say so.
 	if (job.ack && !job.ok) {
 		job.ok = job.acks || 9;
 	}
@@ -423,6 +426,16 @@ function putEach(job, mapContext, path, data) {
 			item.put(data, job.ack, options);
 		});
 	});
+}
+// Where in the data a problem is, for error messages: "soul.key.key".
+function describePath(job, path) {
+	const above = [];
+	job.via.back((ancestor) => {
+		if (ancestor.get) {
+			above.unshift(ancestor.get);
+		}
+	});
+	return above.join('.') + '.' + path.join('.');
 }
 // Name of a value's type for error messages, e.g. "Array".
 function describeType(value, constructorFn) {

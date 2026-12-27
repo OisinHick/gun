@@ -21,9 +21,7 @@ const storageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'radata-bench-'));
 let audited = false;
 
 process.on('exit', (code) => {
-	try {
-		fs.rmSync(storageDir, { recursive: true, force: true });
-	} catch (e) {}
+	fs.rmSync(storageDir, { recursive: true, force: true });
 	if (code === 0 && !audited) {
 		console.error('ERROR: exited before benchmark audit completed');
 		process.exitCode = 1;

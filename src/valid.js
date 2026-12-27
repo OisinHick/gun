@@ -6,15 +6,11 @@
 // needed but research their problems first.
 require('./shim');
 const hasOwn = Object.prototype.hasOwnProperty;
-const protoOf = Object.getPrototypeOf;
 const objectPrototype = Object.prototype;
 const toStringTag = typeof Symbol !== 'undefined' && Symbol.toStringTag;
 // Returns the soul if value is exactly a link object {'#': soul} with no other keys, else false.
-//
 function link(value) {
 	const soul = value['#'];
-	let key;
-	let prototype;
 	if (typeof soul !== 'string' || !soul || !hasOwn.call(value, '#')) {
 		return false;
 	}
@@ -24,16 +20,14 @@ function link(value) {
 	) {
 		return false;
 	}
-	if (
-		protoOf
-			? (((prototype = protoOf(value)) !== objectPrototype && prototype !== null) ||
-					(toStringTag && value[toStringTag])) &&
-				!Object.plain(value)
-			: !Object.plain(value)
-	) {
+	// Object.plain() is slow, so only ask it about unusual objects.
+	const prototype = Object.getPrototypeOf(value);
+	const isUnusual =
+		(prototype !== objectPrototype && prototype !== null) || (toStringTag && value[toStringTag]);
+	if (isUnusual && !Object.plain(value)) {
 		return false;
 	}
-	for (key in value) {
+	for (const key in value) {
 		if (key !== '#' && hasOwn.call(value, key)) {
 			return false;
 		}

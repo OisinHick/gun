@@ -1,35 +1,28 @@
-// Integration test for SEA user accounts between Node clients and a relay, all in this process on port 8765.
+// Integration test for SEA user accounts between Node clients and a relay, all in this process.
 // Run on its own with `mocha --exit test/sea/nodeauth.js`: the open peer connections keep the process alive.
 const Gun = require('../../index.js');
 require('../../sea.js');
 require('../../lib/promise');
 const expect = require('../expect');
-const fsrm = require('../../lib/fsrm');
+const fs = require('fs');
 const http = require('http');
-
-const RELAY_FILE = 'radatanodeauth';
-const CLIENT_FILES = ['radataclient', 'radataclient2'];
+const os = require('os');
+const path = require('path');
 
 describe('SEA node client auth', () => {
 	let gunClient;
 	let server;
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-nodeauth-'));
 
-	function removeData() {
-		[RELAY_FILE].concat(CLIENT_FILES).forEach((file) => {
-			fsrm('', file);
-		});
+	function createClient(name) {
+		const peers = ['http://127.0.0.1:' + server.address().port + '/gun'];
+		return Gun({ file: path.join(folder, name), peers, multicast: false, service: false, stats: false });
 	}
-	function createClient(file) {
-		return Gun({ file, peers: ['http://localhost:8765/gun'], multicast: false });
-	}
-
-	// The user must not exist yet, so remove what an earlier run left behind.
-	before(removeData);
 
 	it('should start server', (done) => {
-		server = http.createServer().listen(8765, () => {
-			Gun({ web: server, file: RELAY_FILE, multicast: false });
-			gunClient = createClient(CLIENT_FILES[0]);
+		server = http.createServer().listen(0, '127.0.0.1', () => {
+			Gun({ web: server, file: path.join(folder, 'relay'), multicast: false, service: false, stats: false });
+			gunClient = createClient('client1');
 			done();
 		});
 	});
@@ -42,7 +35,7 @@ describe('SEA node client auth', () => {
 	});
 
 	it('should not create new user when exists', (done) => {
-		createClient(CLIENT_FILES[1])
+createClient('client2')
 			.user()
 			.create('gun', 'password', (ack) => {
 				expect(ack.err).to.equal('User already created!');
@@ -67,6 +60,6 @@ describe('SEA node client auth', () => {
 
 	after(() => {
 		server.close();
-		removeData();
+		fs.rmSync(folder, { recursive: true, force: true });
 	});
 });

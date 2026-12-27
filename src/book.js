@@ -24,7 +24,7 @@ const Book =
 			}
 			return bookInstance.set(word, value);
 		};
-		// TODO: if from text, preserve the separator symbol.
+		// A page that is edited is written with '|' as the separator, also when `text` had another one.
 		bookInstance.list = [
 			{
 				from: text,
@@ -97,7 +97,6 @@ function got(word, page) {
 	}
 	got.i = index;
 	if (typeof entry === 'string') {
-		// TODO: Convert to a JS value, maybe index it, and check for other types.
 		entry = entries[index] = {
 			word: '' + word,
 			is: Book.decode(slot(entry)[1]),
@@ -116,67 +115,57 @@ function entryWord(entry) {
 }
 
 // Binary search: index of the last entry that is <= word (0 if there is none).
-// TODO: Why substring()? PERF: .toString() is 33% faster.
-function spot(word, sorted, decodeEntry) {
-	decodeEntry =
-		decodeEntry ||
-		spot.no ||
-		(spot.no = function (entry) {
-			return entry;
-		});
-	const entries = sorted;
+// Pages and entries give their first word with substring(); their toString() is the encoded text.
+function spot(word, entries, decodeEntry) {
 	let low = 0;
-	let currentWord;
-	word = '' + word;
 	let high = entries.length;
-	let index = high / 2;
-	while (
-		(word < (currentWord = (decodeEntry(entries[(index = index >> 0)]) || '').substring()) ||
-			(decodeEntry(entries[index + 1]) || '').substring() <= word) &&
-		index != low
-	) {
-		// entries[index] <= word < entries[index + 1]
-		index += currentWord <= word ? (high - (low = index)) / 2 : -((high = index) - low) / 2;
+	let index = high >> 1;
+	word = '' + word;
+	while (index !== low) {
+		if (word < wordAt(entries, index, decodeEntry)) {
+			high = index;
+		} else if (wordAt(entries, index + 1, decodeEntry) <= word) {
+			low = index;
+		} else {
+			break; // entries[index] <= word < entries[index + 1]
+		}
+		index = (low + high) >> 1;
 	}
 	return index;
 }
+function wordAt(entries, index, decodeEntry) {
+	const entry = entries[index];
+	return ((decodeEntry ? decodeEntry(entry) : entry) || '').substring();
+}
 
 // Parse a page's raw text into its list of entries (once).
-function from(itsPage, text, entries) {
+function from(itsPage) {
 	if (typeof itsPage.from !== 'string') {
 		return itsPage.from;
 	}
-	entries = itsPage.from = slot((text = text || itsPage.from || ''));
-	return entries;
+	itsPage.from = slot(itsPage.from);
+	return itsPage.from;
 }
 // Read every entry of a page in order; returns what visit(value, word, page) returned.
 function list(visit) {
-	visit =
-		visit ||
-		function (value) {
-			return value;
-		};
-	let i = 0;
-	const entries = sort(this);
-	let entry;
-	const results = [];
-	// TODO: PERF
-	while ((entry = entries[i++])) {
-		results.push(visit(this.get((entry = entryWord(entry))), entry, this));
-	}
-	return results;
+	return sort(this).map((entry) => {
+		const word = entryWord(entry);
+		const value = this.get(word);
+		return visit ? visit(value, word, this) : value;
+	});
 }
 
 // Insert or update a word. New words wait unsorted in page.limbo until the page is read or split.
 function set(word, value) {
-	// TODO: PERF: random writes are decent, but short or sequential keys seem much slower.
+	// PERF: random writes are decent, but short or sequential keys seem much slower.
 	const currentBook = this;
 	let entry = currentBook.all[word];
 	// Words already in memory always match exactly.
 	if (entry) {
 		return currentBook(word, value);
 	}
-	const page = currentBook.page((word = '' + word));
+	word = '' + word;
+	const page = currentBook.page(word);
 	if (page && page.from) {
 		// The word may exist in text that has not been parsed yet.
 		currentBook.get(word);
@@ -207,7 +196,6 @@ function set(word, value) {
 
 // Move the upper half of a full page to a new page.
 function split(fullPage, currentBook) {
-	// TODO: Use the closest hash instead of the middle.
 	const entries = sort(fullPage);
 	const entryCount = entries.length;
 	let i = (entryCount / 2) >> 0;
@@ -307,7 +295,7 @@ function pageToString() {
 }
 function text(itsPage) {
 	// PERF: text that was read but never edited is returned as is.
-	// TODO: BUG? What should an empty page look like: undefined, '' or '||'?
+	// An empty page is '||', which slot() reads as no entries.
 	if (itsPage.limbo) {
 		sort(itsPage);
 	}
@@ -328,7 +316,6 @@ function sort(itsPage, pending) {
 }
 // Merge pending inserts into the page's entries (unsorted).
 function mix(itsPage, pending) {
-	// TODO: PERF: assigning by index is over 5x faster than push().
 	pending = pending || itsPage.limbo || [];
 	itsPage.limbo = null;
 	let position = 0;
@@ -336,7 +323,7 @@ function mix(itsPage, pending) {
 	const entries = itsPage.from;
 	while ((entry = pending[position++])) {
 		if (got(entry.word, itsPage) !== undefined) {
-			entries[got.i] = entry; // TODO: GUN's HAM (CRDT merge) could hook in here.
+			entries[got.i] = entry; // the newer write wins; Book knows no HAM states
 			itsPage.book.all[entry.word] = entry; // got() put the old entry there
 		} else {
 			entries.push(entry);

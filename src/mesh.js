@@ -17,7 +17,7 @@ function Mesh(root) {
 	opt.gap = opt.gap || opt.wait || 0;
 	opt.max = opt.max || (opt.memory ? opt.memory * 999 * 999 : 300000000) * 0.3;
 	opt.pack = opt.pack || opt.max * 0.01 * 0.01;
-	opt.puff = opt.puff || 9; // TODO: benchmark at start and choose this automatically.
+	opt.puff = opt.puff || 9;
 	const runInTurn = scheduler.turn || setTimeout;
 	const parse =
 		opt.parseAsync ||
@@ -278,6 +278,10 @@ function Mesh(root) {
 			stringify(
 				msg.put,
 				function hashChunk(err, text) {
+					if (err) {
+						opt.log('DAM JSON stringify error', err);
+						return;
+					}
 					const chunk = (remaining || (remaining = fullText = text || '')).slice(0, 32768); // 32KB
 					hashSoFar = String.hash(chunk, hashSoFar);
 					remaining = remaining.slice(32768);
@@ -317,9 +321,9 @@ function Mesh(root) {
 		mesh.say = function (msg, peer) {
 			let scratch;
 			// When called as a listener of root 'out', pass the message on first.
-			scratch = this;
-			if (scratch && (scratch = scratch.to) && scratch.next) {
-				scratch.next(msg);
+			const nextListener = (this || '').to;
+			if (nextListener && nextListener.next) {
+				nextListener.next(msg);
 			}
 			if (!msg) {
 				return false;
@@ -345,20 +349,19 @@ function Mesh(root) {
 					mesh.fix.say(id, msg, tracked, ack);
 				}
 			}
-			// TODO: Should broadcasts be hashed too?
+			// Only answers are hashed, not broadcasts.
 			const hash = msg['##'];
 			if (!hash && msg.put !== undefined && !meta.via && ack) {
 				mesh.hash(msg, peer);
 				return;
 			}
 			// An ack goes back to the peer that asked. WARNING: the mesh.leap fallback could be buggy.
-			// TODO: `.it` should be reliable now, so clean this up.
 			if (!peer && ack) {
-				scratch = dup.s[ack];
-				peer =
-					(scratch &&
-						(scratch.via || ((scratch = scratch.it) && (scratch = scratch._) && scratch.via))) ||
-					((scratch = mesh.last) && ack === scratch['#'] && mesh.leap);
+				const asked = dup.s[ack] || '';
+				peer = asked.via || ((asked.it || '')._ || '').via;
+				if (!peer && ack === (mesh.last || '')['#']) {
+					peer = mesh.leap;
+				}
 			}
 			if (!peer && ack) {
 				// Still no peer, so the route back got lost.
@@ -373,7 +376,7 @@ function Mesh(root) {
 				// Sending it to all peers would waste bandwidth. Dropping it makes the sender ask again. (Strictly
 				// speaking that is wrong for a mesh.)
 			}
-			// Our "not found" is useless if a relay already had data. TODO: add a PANIC test.
+			// Our "not found" is useless if a relay already had data.
 			if (ack && !msg.put && !hash && ((dup.s[ack] || '').it || '')['##']) {
 				return false;
 			}
@@ -396,7 +399,6 @@ function Mesh(root) {
 					return false;
 				}
 				startedAt = Date.now();
-				// TODO: PERF: Object.keys is slow
 				const allPeers = opt.peers;
 				let peerKeys = Object.keys(peer || opt.peers || {});
 				if (console.STAT) {
@@ -432,7 +434,7 @@ function Mesh(root) {
 				})();
 				return;
 			}
-			// TODO: PERF: split this function here, so that the broadcast loop does less work.
+			// From here on there is one peer to send to.
 			if (!peer.wire && mesh.wire) {
 				mesh.wire(peer);
 			}
@@ -470,16 +472,16 @@ function Mesh(root) {
 					console.STAT(batchedAt, Date.now() - batchedAt, '0ms TO');
 				}
 				flush(peer);
-			}, opt.gap); // TODO: Batching may add latency that hurts games. Allow turning it off?
+			}, opt.gap); // the first message goes out at once, only those right after it wait
 			send(raw, peer);
 			if (console.STAT && ack === peer.SI) {
 				console.STAT(startedAt, Date.now() - peer.SH, 'say ack');
 			}
 		};
 		mesh.say.c = mesh.say.d = 0;
-		// TODO: This once caused an out-of-memory crash.
+		// WARNING: the text of a very large message once caused an out-of-memory crash here.
 		// Serialize msg to JSON (cached in meta.raw), then call say again. Drops duplicate acks by hash,
-		// adds a '><' list of up to ~7 peers for broadcasts and lowers the ok['@'] hop count.
+		// adds a '><' list of up to 7 peers for broadcasts and lowers the ok['@'] hop count.
 		// If the put was already stringified it is spliced in rather than encoded again.
 		mesh.raw = function (msg, peer) {
 			let scratch;
@@ -519,21 +521,22 @@ function Mesh(root) {
 				}
 				msg['##'] = distinctHash(ack, hash, answer);
 			}
-			if (!msg.dam && !msg['@']) {
-				let count = 0;
-				const peerIds = [];
-				scratch = opt.peers;
-				// TODO: only list peers that are connected.
-				for (const key in scratch) {
-					const candidate = scratch[key];
-					peerIds.push(candidate.url || candidate.pid || candidate.id);
-					if (++count > 6) {
+			// Name the peers that get this message now, so that they do not send it to each other. Only
+			// those: one that is offline, or that routing (mesh.way) left out, still has to get it from them.
+			const receivers = peer && peer.id ? undefined : peer || opt.peers;
+			if (receivers && !msg.dam && !msg['@']) {
+				const names = [];
+				for (const key in receivers) {
+					const receiver = opt.peers[key] || receivers[key];
+					if (receiver && receiver.met) {
+						names.push(receiver.url || receiver.pid || receiver.id);
+					}
+					if (names.length > 6) {
 						break;
 					}
 				}
-				// TODO: BUG! This is set regardless of which peers it is really sent to.
-				if (count > 1) {
-					msg['><'] = peerIds.join();
+				if (names.length > 1) {
+					msg['><'] = names.join();
 				}
 			}
 			if (msg.put && (scratch = msg.ok)) {
@@ -551,8 +554,8 @@ function Mesh(root) {
 					}
 				});
 				stringify(scratch, (err, raw) => {
-					// TODO: handle errors
 					if (err) {
+						opt.log('DAM JSON stringify error', err);
 						return;
 					}
 					const startedAt = Date.now();
@@ -569,8 +572,8 @@ function Mesh(root) {
 			}
 			stringify(msg, onSerialized);
 			function onSerialized(err, raw) {
-				// TODO: handle errors
 				if (err) {
+					opt.log('DAM JSON stringify error', err);
 					return;
 				}
 				meta.raw = raw;
@@ -583,7 +586,6 @@ function Mesh(root) {
 	function flush(peer) {
 		let batch = peer.batch;
 		const isText = typeof batch === 'string';
-		// TODO: avoid double JSON encoding
 		if (isText) {
 			batch += ']';
 		}
@@ -792,11 +794,11 @@ function Mesh(root) {
 		if (mesh.fix && mesh.fix.sync) {
 			mesh.fix.sync(peer);
 		}
-		// TODO: temporary until there is a better solution
+		// A relay does not ask the clients that connect to it.
 		if (opt.super && !peer.url) {
 			return;
 		}
-		const souls = Object.keys(root.next || ''); // TODO: PERF: Object.keys is slow
+		const souls = Object.keys(root.next || '');
 		if (souls.length > 9999 && !console.SUBS) {
 			console.log(
 				(console.SUBS =

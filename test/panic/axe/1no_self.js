@@ -1,152 +1,34 @@
 /*
 It is possible to connect to yourself, which just wastes bandwidth, so this test checks that we disconnect from ourselves.
 */
+// Run with: mocha test/panic/axe/1no_self.js
 
-var ip;
-try {
-	ip = require('ip').address();
-} catch (e) {}
-var config = {
-	IP: ip || 'localhost',
-	port: 8765,
-	relays: 1
-};
-
-var panic;
-try {
-	panic = require('panic-server');
-} catch (e) {
-	console.log('PANIC not installed! `npm install panic-server panic-manager panic-client`');
-}
-
-panic
-	.server()
-	.on('request', function () {})
-	.listen(config.port);
-
-var clients = panic.clients;
-var manager = require('panic-manager')();
-
-manager.start({
-	clients: Array(config.relays)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + (i + 1)
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port
-});
-
-var relays = clients.filter('Node.js');
+const setup = require('../util/setup')({ relays: 1 });
+const { config, relays } = setup;
 
 describe('Do not connect to self', function () {
-	this.timeout(10 * 60 * 1000);
+	this.timeout(5 * 60 * 1000);
 
-	it('Relays have joined!', function () {
-		return relays.atLeast(config.relays);
-	});
-
-	it('GUN started!', function () {
-		const tests = [];
-		let i = 0;
-		relays.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						const env = test.props;
-						test.async();
-						try {
-							require('gun/lib/fsrm')('', env.i + 'data');
-						} catch (e) {}
-						const server = require('http').createServer(function (req, res) {
-							res.end('I am ' + env.i + '!');
-						});
-						const port = env.config.port + env.i;
-						let Gun;
-						try {
-							Gun = require('gun');
-						} catch (e) {
-							console.log(
-								'GUN not found! You need to link GUN to PANIC. Nesting the `gun` repo inside a `node_modules` parent folder often fixes this.'
-							);
-						}
-						const peers = [];
-						global.self_url = 'http://' + env.config.IP + ':' + port + '/gun';
-						// make sure to connect to self/same.
-						peers.push(self_url);
-						console.log(port, ' connect to ', peers);
-
-						if (process.env.ROD_PATH) {
-							console.log('testing with rod');
-							const args = ['start', '--port', port, '--sled-storage=false'];
-							if (peers.length) {
-								args.push('--peers=' + peers.join(',').replaceAll('http', 'ws'));
-							}
-							const rodProcess = require('child_process').spawn(process.env.ROD_PATH, args);
-							rodProcess.stdout.on('data', function (data) {
-								console.log(data.toString());
-							});
-							rodProcess.stderr.on('data', function (data) {
-								console.log(data.toString());
-							});
-							test.done();
-							return;
-						}
-
-						const gun = Gun({ file: env.i + 'data', peers, web: server, multicast: false });
-						global.gun = gun;
-						server.listen(port, function () {
-							test.done();
-						});
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
-	});
+	setup.startRelays({ peers: config.relayURLs });
 
 	it('Drop self', function () {
-		const tests = [];
-		let i = 0;
-		relays.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						test.async();
-						const peers = gun.back('opt.peers');
-						const peer = peers[self_url];
+		return setup.runEach(relays, function (test) {
+			test.async();
+			const peers = gun.back('opt.peers');
+			const self = test.props.config.relayURL;
+			const peer = peers[self];
 
-						gun.get('test').on(function () {});
+			gun.get('test').on(function () {});
 
-						setTimeout(function () {
-							if (peers[self_url] || (peer && peer.wire)) {
-								test.fail('Still connected to itself.');
-								return;
-							}
-							test.done();
-						}, 99);
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
-	});
-
-	it('All finished!', function (done) {
-		console.log('Done! Cleaning things up...');
-		setTimeout(function () {
-			done();
-		}, 1);
-	});
-
-	after('Everything shut down.', function () {
-		require('../util/open').cleanup();
-		return relays.run(function () {
-			process.exit();
+			setTimeout(function () {
+				if (peers[self] || (peer && peer.wire)) {
+					test.fail('Still connected to itself.');
+					return;
+				}
+				test.done();
+			}, 99);
 		});
 	});
+
+	setup.finish();
 });

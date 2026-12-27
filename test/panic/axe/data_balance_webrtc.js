@@ -5,129 +5,51 @@
  *  - If the Superpeer crash, after restart, must recreate all subscriptions and update the peers.
  *  - If some peer crash or go offline, must receive the changes via RTC.
  */
-var config = {
-	IP: require('ip').address(),
-	port: 8765,
-	servers: 2,
-	browsers: 3,
-	route: {
-		'/': __dirname + '/index.html',
-		'/gun.js': __dirname + '/../../../gun.js',
-		'/gun/axe.js': __dirname + '/../../../axe.js',
-		'/gun/lib/webrtc.js': __dirname + '/../../../lib/webrtc.js',
-		'/gun/lib/radix.js': __dirname + '/../../../lib/radix.js',
-		'/jquery.js': __dirname + '/../../../examples/jquery.js'
-	}
-};
-var panic = require('panic-server');
-panic
-	.server()
-	.on('request', function (req, res) {
-		if (config.route[req.url]) {
-			require('fs').createReadStream(config.route[req.url]).pipe(res);
-		}
-	})
-	.listen(config.port);
+// Run with: mocha test/panic/axe/data_balance_webrtc.js
 
-var clients = panic.clients;
-var manager = require('panic-manager')();
-manager.start({
-	clients: Array(config.servers)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + (i + 1)
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port
-});
+const setup = require('../util/setup')({ relays: 2, browsers: 3, page: 'test/panic/axe/index.html' });
+const { config, relays, browsers } = setup;
+const relay = relays.pluck(1);
+const relay2 = relays.excluding(relay).pluck(1);
+const alice = browsers.pluck(1);
+const bob = browsers.excluding(alice).pluck(1);
+const john = browsers.excluding([alice, bob]).pluck(1);
 
-var servers = clients.filter('Node.js');
-var server = servers.pluck(1);
-var server2 = servers.excluding(server).pluck(1);
-var browsers = clients.excluding(servers);
-var alice = browsers.pluck(1);
-var bob = browsers.excluding(alice).pluck(1);
-var john = browsers.excluding(alice).excluding(bob).pluck(1);
-
-describe('The Holy Grail AXE Test!', function () {
+describe('Data sync AXE Test with WebRTC!', function () {
 	this.timeout(5 * 60 * 1000);
 
-	it('Servers have joined!', function () {
-		return servers.atLeast(config.servers);
-	});
+	setup.joinRelays();
 
 	it('GUN started!', function () {
-		return server.run(
-			function (test) {
-				const env = test.props;
-				test.async();
-				try {
-					require('gun/lib/fsrm')('', env.i + 'dataaxe');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')('', env.i + 1 + 'dataaxe');
-				} catch (e) {}
-				const port = env.config.port + env.i;
-				const server = require('http').createServer(function (req, res) {
-					res.end('I am ' + env.i + '!');
-				});
-				const Gun = require('gun');
-				require('gun/axe');
-				Gun({
-					file: env.i + 'dataaxe',
-					web: server
-				});
-				server.listen(port, function () {
-					test.done();
-				});
-			},
-			{ i: 1, config }
-		);
+		return setup.startGun(relay, { peers: [] }, { i: 1 });
 	});
 
-	it(config.browsers + ' browser(s) have joined!', function () {
-		require('../util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
-		return browsers.atLeast(config.browsers);
-	});
+	setup.openBrowsers();
 
-	it('Browsers initialized gun!', function () {
-		const tests = [];
-		let i = 0;
-		browsers.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						localStorage.clear();
-						// Without a list of its own, gun/axe.js gets one of public relays, and the test would talk to them.
-						localStorage.peers = 'http://' + test.props.config.IP + ':' + (test.props.config.port + 1) + '/gun';
-						const env = test.props;
-						const options = {
-							peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'],
-							// The tabs may share one localStorage, so every browser needs its own file.
-							file: (window.file = 'browser' + env.i),
-							wait: 1000
-						};
-						const pid = location.hash.slice(1);
-						if (pid) {
-							options.pid = pid;
-						}
-						Gun.on('opt', function (root) {
-							this.to.next(root);
-							root.on('hi', function () {
-								document.getElementById('pid').innerHTML =
-									(document.getElementById('pid').innerHTML || '-') + ', ' + this.on.opt.pid;
-							});
-						});
-						const gun = (window.gun = Gun(options));
-						window.ref = gun.get('holy').get('grail');
-					},
-					{ i: (i += 1), config }
-				)
-			);
+	setup.startBrowsers(function (test) {
+		localStorage.clear();
+		// Without a list of its own, gun/axe.js gets one of public relays, and the test would talk to them.
+		localStorage.peers = test.props.config.relayURL;
+		const env = test.props;
+		const options = {
+			peers: [env.config.relayURL],
+			// The tabs may share one localStorage, so every browser needs its own file.
+			file: (window.file = 'browser' + env.i),
+			wait: 1000
+		};
+		const pid = location.hash.slice(1);
+		if (pid) {
+			options.pid = pid;
+		}
+		Gun.on('opt', function (root) {
+			this.to.next(root);
+			root.on('hi', function () {
+				document.getElementById('pid').innerHTML =
+					(document.getElementById('pid').innerHTML || '-') + ', ' + this.on.opt.pid;
+			});
 		});
-		return Promise.all(tests);
+		const gun = (window.gun = Gun(options));
+		window.ref = gun.get('holy').get('grail');
 	});
 
 	it('Wait for Alice, Bob and John...', function (done) {
@@ -140,7 +62,8 @@ describe('The Holy Grail AXE Test!', function () {
 			$('#name').text('Alice');
 			test.async();
 			ref.once(function () {
-				// TODO: Need `.once` first for subscription. If Alice do a `.put` before a `.once`, Alice will get old data from localStorage if Bob update
+				// once() comes first because it subscribes. Without it, Alice would later read her own old value from
+				// localStorage after Bob has changed it.
 				ref.put('Hi Bob!', function (ack) {
 					console.log(ack);
 					setTimeout(test.done, 2000);
@@ -188,7 +111,7 @@ describe('The Holy Grail AXE Test!', function () {
 					console.log('[OK] Alice receive the response: ', data);
 					return test.done();
 				} else {
-					// TODO: not sure about this: the value may come from localStorage while Bob changed the data.
+					// The old value can also come from Alice's localStorage, when Bob's change has not reached her.
 					const err = '[FAIL] Alice receive wrong response: "' + data + '" and must be "Hi Alice!"';
 					return test.fail(err);
 				}
@@ -284,12 +207,9 @@ describe('The Holy Grail AXE Test!', function () {
 	});
 
 	it('Server has crashed!', function () {
-		return server.run(
-			function () {
-				process.exit(0);
-			},
-			{ i: 1, config }
-		);
+		return relay.run(function () {
+			process.exit(0);
+		});
 	});
 
 	it('Wait...', function (done) {
@@ -334,7 +254,13 @@ describe('The Holy Grail AXE Test!', function () {
 			});
 			test.to = setTimeout(function () {
 				const rtc = Object.values(gun.back('opt.peers')).filter((peer) => !peer.url && peer.wire).length;
-				test.fail('[FAIL] Bob MUST receive: "Superpeer? Where are you?", but receive: ' + last + ' (WebRTC connections: ' + rtc + ')');
+				test.fail(
+					'[FAIL] Bob MUST receive: "Superpeer? Where are you?", but receive: ' +
+						last +
+						' (WebRTC connections: ' +
+						rtc +
+						')'
+				);
 			}, 4000);
 		});
 	});
@@ -377,32 +303,20 @@ describe('The Holy Grail AXE Test!', function () {
 			});
 			test.to = setTimeout(function () {
 				const rtc = Object.values(gun.back('opt.peers')).filter((peer) => !peer.url && peer.wire).length;
-				test.fail('[FAIL] Alice MUST receive: "Alice, can you hear me?", but receive: ' + last + ' (WebRTC connections: ' + rtc + ')');
+				test.fail(
+					'[FAIL] Alice MUST receive: "Alice, can you hear me?", but receive: ' +
+						last +
+						' (WebRTC connections: ' +
+						rtc +
+						')'
+				);
 			}, 4000);
 		});
 	});
 
 	it('Superpeer come started again!', function () {
-		return server2.run(
-			function (test) {
-				const env = test.props;
-				test.async();
-				const port = env.config.port + env.i;
-				const server = require('http').createServer(function (req, res) {
-					res.end('I am ' + env.i + '!');
-				});
-				const Gun = require('gun');
-				require('gun/axe');
-				Gun({
-					file: env.i + 'dataaxe',
-					web: server
-				});
-				server.listen(port, function () {
-					test.done();
-				});
-			},
-			{ i: 1, config }
-		);
+		// On the same port and with the same data.
+		return setup.startGun(relay2, { peers: [] }, { i: 1 });
 	});
 
 	it('Wait sync...', function (done) {
@@ -461,22 +375,5 @@ describe('The Holy Grail AXE Test!', function () {
 		});
 	});
 
-	it('All finished!', function (done) {
-		console.log('Done! Cleaning things up...');
-		setTimeout(function () {
-			done();
-		}, 1000);
-	});
-	after('Everything shut down.', function () {
-		if (!require('../util/open').cleanup()) {
-			browsers.run(function () {
-				setTimeout(function () {
-					location.reload();
-				}, 15 * 1000);
-			});
-		}
-		return servers.run(function () {
-			process.exit();
-		});
-	});
+	setup.finish();
 });

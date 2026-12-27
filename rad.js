@@ -153,7 +153,6 @@
 			// Saves a page. Callbacks that arrive while it is being saved wait in page.saving for the next
 			// round. It goes by page, because its words can move to another page meanwhile.
 			function save(page, reply) {
-				// TODO: PERF: concat is slow (Rogowski).
 				let callbacks = page.saving;
 				if (callbacks) {
 					if (reply || !callbacks.length) {
@@ -275,13 +274,13 @@
 						return;
 					}
 					book = store.book = Book();
-					// TODO: check for corrupted data.
+					// A damaged list reads as an empty one: the store starts again, and the old files stay on disk.
 					listing = Book.slot(listing);
 					if (listing.length) {
 						book.list = listing;
 						firstFile = Book.decode(Book.slot(listing[0])[0]);
 					}
-					// TODO: necessary, but this belongs in Book, not RAD.
+					// Book finds pages by their first word, and only RAD knows how the list writes it.
 					watch(book).parse = function (text) {
 						return typeof text === 'string' ? Book.decode(Book.slot(text)[0]) : text;
 					};
@@ -345,7 +344,7 @@
 })();
 
 // Storage in files, for Node.
-// TODO: temporary; should use the actual RAD plugin interface.
+// It does not use the storage plugins of lib/radisk.js, which have another interface.
 (function () {
 	let fs;
 
@@ -377,7 +376,7 @@
 })();
 
 // Storage in localStorage, for browsers.
-// TODO: temporary; should use the actual RAD plugin interface.
+// It does not use the storage plugins of lib/radisk.js, which have another interface.
 (function () {
 	let storage;
 
@@ -392,7 +391,12 @@
 	const RAD = timeout.RAD;
 	RAD.put = function (file, data, callback, opt) {
 		setTimeout(() => {
-			storage[opt.file + '/' + file] = data;
+			try {
+				storage[opt.file + '/' + file] = data;
+			} catch (error) {
+				callback(error); // full
+				return;
+			}
 			callback(null, 1);
 		}, 1);
 	};

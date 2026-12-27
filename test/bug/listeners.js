@@ -46,6 +46,22 @@ describe('Listeners', function () {
 		fs.rmSync(folder, { recursive: true, force: true });
 	});
 
+	['on', 'once'].forEach((how) => {
+		it(how + '() below a chain calls back after off() on that chain', async () => {
+			const gun = Gun(inMemory());
+			const node = () => gun.get('top').get('list');
+			node().put({ child: { a: 1 }, name: 'N' });
+			await wait(200);
+			node().off();
+			const found = [];
+			node()
+				.get('child')
+				[how]((data) => found.push(data.a));
+			await wait(400);
+			expect(found).to.eql([1]);
+		});
+	});
+
 	describe('on()', () => {
 		it('runs once for a node that is in memory, however large', async () => {
 			const gun = Gun(inMemory());

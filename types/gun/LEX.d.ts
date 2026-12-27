@@ -9,4 +9,6 @@ export type LEX<T extends string = string> = {
   '<'?: string;
   /** 1 for reverse */
   '-'?: number;
+  /** byte limit */
+  '%'?: number;
 };

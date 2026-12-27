@@ -45,6 +45,15 @@
 		if (screen.width > screen.height) {
 			return;
 		}
+		// Errors have no JSON, and circular objects throw.
+		const readable = function (value) {
+			try {
+				value = value instanceof Event && value.reason ? value.reason : value; // an unhandled rejection
+				return value instanceof Error ? value.stack || '' + value : JSON.stringify(value);
+			} catch (error) {
+				return '' + value;
+			}
+		};
 		const showConsole = function () {
 			if (console.view) {
 				return;
@@ -59,7 +68,10 @@
 				console.view.style.height = console.view.style.height == '4em' ? '50vh' : '0em';
 				console.view.select();
 				doc.execCommand('copy');
-				navigator.clipboard.writeText(console.view.value);
+				// Not on http pages.
+				if (navigator.clipboard) {
+					navigator.clipboard.writeText(console.view.value);
+				}
 			};
 		};
 		console.log =
@@ -70,7 +82,7 @@
 						return;
 					}
 					showConsole();
-					console.view.value += JSON.stringify(args).slice(1, -1);
+					console.view.value += args.map(readable).join() + '\n';
 					console.view.scrollTop = console.view.scrollHeight;
 				};
 		window.onerror = window.onunhandledrejection = console.log;
@@ -195,7 +207,9 @@
 		if (!frame) {
 			try {
 				frame = event.source.frameElement;
-			} catch (e) {}
+			} catch (error) {
+				// A window of another origin: not one of our frames.
+			}
 			if (frame && frame.ownerDocument !== doc) {
 				frame = null;
 			}
@@ -289,20 +303,12 @@
 	};
 	// Dispatch 'join' and 'join>tagname' on a newly added node and all its descendants.
 	kit.watch.join = function (node) {
-		let descendants;
-		let index;
 		if (!node || !node.nodeName) {
 			return;
 		}
 		node.dispatchEvent(new CustomEvent('join>' + node.nodeName.toLowerCase(), { bubbles: true }));
 		node.dispatchEvent(new CustomEvent('join', { bubbles: true }));
-		descendants = node.querySelectorAll && node.querySelectorAll('*');
-		if (!descendants) {
-			return;
-		}
-		for (index = 0; index < descendants.length; index += 1) {
-			kit.watch.join(descendants[index]);
-		}
+		Array.from(node.children || []).forEach(kit.watch.join);
 	};
 	(kit.watch.observer = new MutationObserver((mutations) => {
 		mutations.forEach((mutation) => {
@@ -401,7 +407,9 @@
 		for (let index = 0; index < doc.styleSheets.length; index += 1) {
 			try {
 				kit.vars.rule(element, out, doc.styleSheets[index].cssRules);
-			} catch (e) {}
+			} catch (error) {
+				// The rules of a style sheet from another site cannot be read.
+			}
 		}
 		kit.vars.take(element.style, out);
 		kit.vars.take(win.getComputedStyle(element), out);
@@ -526,7 +534,9 @@
 				written[key] = value;
 			}
 			kit.vars.ink(frame, frameDoc, root);
-		} catch (e) {}
+		} catch (error) {
+			// The framed page is of another origin: it keeps its own look.
+		}
 	};
 	// Update every iframe now; kit.vars.sync does it once per animation frame.
 	kit.vars.push = function () {
@@ -548,7 +558,9 @@
 				win.parent.kit.vars.put(win.frameElement);
 			}
 			kit.vars.pull(win.frameElement);
-		} catch (e) {}
+		} catch (error) {
+			// The parent is of another origin: we keep our own look.
+		}
 	}
 	kit.frame = {};
 	// May this event type pass through the iframe? Its `flow` attribute, if any, lists the types.
@@ -646,7 +658,9 @@
 			}
 			frame.style.overscrollBehavior = '';
 			frame.style.touchAction = '';
-		} catch (e) {}
+		} catch (error) {
+			// A page of another origin scrolls as it likes.
+		}
 	};
 	// Stop the framed page from scrolling itself: only the main frame scrolls.
 	kit.frame.setSubScroll = function (frame) {
@@ -666,7 +680,9 @@
 			}
 			frame.style.overscrollBehavior = '';
 			frame.style.touchAction = '';
-		} catch (e) {}
+		} catch (error) {
+			// As above.
+		}
 	};
 	kit.frame.refresh = function () {
 		doc.querySelectorAll('iframe').forEach((frame) => {
@@ -683,13 +699,11 @@
 			return;
 		}
 		function apply() {
-			try {
-				if (kit.frame.isMain(frame)) {
-					kit.frame.setMainScroll(frame);
-				} else {
-					kit.frame.setSubScroll(frame);
-				}
-			} catch (e) {}
+			if (kit.frame.isMain(frame)) {
+				kit.frame.setMainScroll(frame);
+			} else {
+				kit.frame.setSubScroll(frame);
+			}
 		}
 		apply();
 		frame.addEventListener('load', apply);
@@ -955,7 +969,9 @@
 				if (view.readyState && localUrl(view.contentWindow.location.href) === request.url) {
 					readyUrls.set(view, request.url);
 				}
-			} catch (error) {}
+			} catch (error) {
+				// Another origin, or not loaded: pump() loads the right page.
+			}
 			const queue = queues.get(view) || [];
 			queue.push(request);
 			queues.set(view, queue);
@@ -1204,6 +1220,15 @@
 		});
 	})();
 
+	// Is it a page of this site (or, opened from disk, a file)?
+	kit.isLocal = function (path) {
+		try {
+			const url = new URL(path, location.href);
+			return IS_FILE ? url.protocol === 'file:' : url.origin === location.origin;
+		} catch (error) {
+			return false; // not a URL
+		}
+	};
 	location.__dirname = location.href.split('/').slice(0, -1).join('/');
 	// location.path = 'page.html' opens that page in an iframe (made on first use) as the main one.
 	Object.defineProperty(location, 'path', {
@@ -1215,6 +1240,10 @@
 				return;
 			}
 			path = path.replace(location.__dirname, '').replace(/^\.?\//, '');
+			// Anyone can link to this page with a hash of their choice, such as #javascript:...
+			if (!kit.isLocal(path)) {
+				return;
+			}
 			if (kit.path === (kit.path = path)) {
 				return;
 			}

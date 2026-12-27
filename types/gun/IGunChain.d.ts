@@ -2,6 +2,7 @@ import {
   _GunRoot,
   GunCallbackPut,
   GunOptionsPut,
+  LEX,
   LEXQuery,
   GunCallbackOn,
   GunOptionsOn,
@@ -137,12 +138,8 @@ export interface IGunChain<
    *
    * @param callback Once initially and whenever the property or node you're focused on
    *  changes, this callback is immediately fired with the data as it is at that point in
-   *  time. Once initially and whenever the property or node you're focused on changes,
-   *  this callback is immediately fired with the data as it is at that point in time
-   * @param options currently, the only option is to filter out old data, and just be
-   *  given the changes. If you're listening to a node with 100 fields, and just one
-   *  changes, you'll instead be passed a node with a single property representing that
-   *  change rather than the full node every time
+   *  time
+   * @param options accepted for older code. It has no effect: the callback always gets the full node
    */
   on<V extends TNode>(
     callback?: GunCallbackOn<V, TKey>,
@@ -167,8 +164,6 @@ export interface IGunChain<
    *  because it may not represent the "complete" data set yet. You can control this
    *  timeout with the wait option
    *
-   * `.once` fires again if you update that node from within it
-   *
    * @param callback The data is the value for that chain at that given point in time.
    *  And the key is the last property name or ID of the node
    * @param options `once` options
@@ -186,6 +181,8 @@ export interface IGunChain<
    *  transformed to undefined it gets filtered out of the chain
    * - the `callback` gets two arguments (value, key) and will be called once for each
    *  key value pair in the objects that are returned from map
+   *
+   * Instead of a function it also accepts a LEX filter for the keys, such as `{'.': {'*': 'a'}}`.
    *
    * If your data is cyclic and has a lot of self-references, you may receive multiple
    *  callbacks with the same result. For example: "Alice is both the president of the
@@ -207,7 +204,7 @@ export interface IGunChain<
    *  only once (not added ones).
    */
   map<V extends N[K], K extends keyof N & string, N extends TNode>(
-    callback?: GunCallbackMap<V, K, N>
+    callback?: GunCallbackMap<V, K, N> | LEX | LEXQuery
   ): V extends GunSchema
     ? IGunChain<
         V,

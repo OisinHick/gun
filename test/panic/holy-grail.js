@@ -4,139 +4,27 @@
 // Set ROD_PATH to test with the Rust relay ("rod") instead of the Node.js one.
 // Run with: mocha test/panic/holy-grail.js
 
-var ip;
-try {
-	ip = require('ip').address();
-} catch (e) {}
-var config = {
-	IP: ip || 'localhost',
-	port: 8765,
-	relays: 2,
-	browsers: 2,
-	route: {
-		'/': __dirname + '/index.html',
-		'/gun.js': __dirname + '/../../gun.js',
-		'/jquery.js': __dirname + '/../../examples/jquery.js'
-	}
-};
-
-var panic;
-try {
-	panic = require('panic-server');
-} catch (e) {
-	console.log('PANIC not installed! `npm install panic-server panic-manager panic-client`');
-}
-
-panic
-	.server()
-	.on('request', function (req, res) {
-		if (config.route[req.url]) {
-			require('fs').createReadStream(config.route[req.url]).pipe(res);
-		}
-	})
-	.listen(config.port);
-
-var clients = panic.clients;
-var manager = require('panic-manager')();
-
-manager.start({
-	clients: Array(config.relays)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + (i + 1)
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port
-});
-
-var relays = clients.filter('Node.js');
-var relay = relays.pluck(1);
-var spawn = relays.excluding(relay).pluck(1);
-var browsers = clients.excluding(relays);
-var alice = browsers.pluck(1);
-var bob = browsers.excluding(alice).pluck(1);
-var again = {};
+const setup = require('./util/setup')({ relays: 2, browsers: 2 });
+const { config, relays, browsers } = setup;
+const relay = relays.pluck(1);
+const spawn = relays.excluding(relay).pluck(1);
+const alice = browsers.pluck(1);
+const bob = browsers.excluding(alice).pluck(1);
+const again = {};
 
 describe('The Holy Grail Test!', function () {
-	this.timeout(10 * 60 * 1000);
+	this.timeout(5 * 60 * 1000);
 
-	it('relays have joined!', function () {
-		return relays.atLeast(config.relays);
-	});
+	setup.joinRelays();
 
 	it('GUN started!', function () {
-		return relay.run(
-			function (test) {
-				const env = test.props;
-				const port = env.config.port + env.i;
-				test.async();
-
-				if (process.env.ROD_PATH) {
-					console.log('testing with rod');
-					const rodProcess = require('child_process').spawn(process.env.ROD_PATH, [
-						'start',
-						'--port',
-						port,
-						'--sled-storage=false'
-					]);
-					rodProcess.stdout.on('data', function (data) {
-						console.log(data.toString());
-					});
-					rodProcess.stderr.on('data', function (data) {
-						console.log(data.toString());
-					});
-					test.done();
-					return;
-				}
-
-				try {
-					require('gun/lib/fsrm')('', env.i + 'data');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')('', env.i + 1 + 'data');
-				} catch (e) {}
-				const server = require('http').createServer(function (req, res) {
-					res.end('I am ' + env.i + '!');
-				});
-				let Gun;
-				try {
-					Gun = require('gun');
-				} catch (e) {
-					console.log(
-						'GUN not found! You need to link GUN to PANIC. Nesting the `gun` repo inside a `node_modules` parent folder often fixes this.'
-					);
-				}
-				Gun({ file: env.i + 'data', web: server });
-				server.listen(port, function () {
-					test.done();
-				});
-			},
-			{ i: 1, config }
-		);
+		return setup.startGun(relay, { peers: [] }, { i: 1 });
 	});
 
-	it(config.browsers + ' browser(s) have joined!', function () {
-		require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
-		return browsers.atLeast(config.browsers);
-	});
+	setup.openBrowsers();
 
-	it('Browsers initialized gun!', function () {
-		const tests = [];
-		let i = 0;
-		browsers.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						window.ENV = test.props;
-						localStorage.clear();
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
+	setup.startBrowsers(function (test) {
+		window.ENV = test.props;
 	});
 
 	it('Write initial value', function () {
@@ -144,7 +32,7 @@ describe('The Holy Grail Test!', function () {
 			console.log('I AM ALICE');
 			const env = window.ENV;
 			const gun = Gun({
-				peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'],
+				peers: [env.config.relayURL],
 				file: 'alicedata'
 			});
 			window.ref = gun.get('holy').get('grail');
@@ -158,7 +46,7 @@ describe('The Holy Grail Test!', function () {
 			console.log('I AM BOB');
 			const env = window.ENV;
 			const gun = Gun({
-				peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'],
+				peers: [env.config.relayURL],
 				file: 'bobdata'
 			});
 			window.ref = gun.get('holy').get('grail');
@@ -172,16 +60,10 @@ describe('The Holy Grail Test!', function () {
 	});
 
 	it('Relay has crashed and been wiped!', function () {
-		return relay.run(
-			function (test) {
-				const env = test.props;
-				try {
-					require('gun/lib/fsrm')('', env.i + 'data');
-				} catch (e) {}
-				process.exit(0);
-			},
-			{ i: 1, config }
-		);
+		return relay.run(function () {
+			require('fs').rmSync('1data', { recursive: true });
+			process.exit(0);
+		});
 	});
 
 	it('Wait...', function (done) {
@@ -233,7 +115,7 @@ describe('The Holy Grail Test!', function () {
 	});
 
 	it('Got Alice.', function () {
-		again.alice = browsers.excluding(new panic.ClientList([alice, bob])).pluck(1);
+		again.alice = browsers.excluding(new setup.ClientList([alice, bob])).pluck(1);
 		return again.alice.atLeast(1);
 	});
 
@@ -248,73 +130,26 @@ describe('The Holy Grail Test!', function () {
 	});
 
 	it('Got Bob.', function () {
-		again.bob = browsers.excluding(new panic.ClientList([alice, bob, again.alice])).pluck(1);
+		again.bob = browsers.excluding(new setup.ClientList([alice, bob, again.alice])).pluck(1);
 		return again.bob.atLeast(1);
 	});
 
 	it('GUN spawned!', function () {
-		return spawn.run(
-			function (test) {
-				const env = test.props;
-				const port = env.config.port + env.i;
-				test.async();
-
-				if (process.env.ROD_PATH) {
-					console.log('testing with rod');
-					const rodProcess = require('child_process').spawn(process.env.ROD_PATH, [
-						'start',
-						'--port',
-						port,
-						'--sled-storage=false'
-					]);
-					rodProcess.stdout.on('data', function (data) {
-						console.log(data.toString());
-					});
-					rodProcess.stderr.on('data', function (data) {
-						console.log(data.toString());
-					});
-					test.done();
-					return;
-				}
-
-				try {
-					require('gun/lib/fsrm')('', env.i + 'data');
-				} catch (e) {}
-				const server = require('http').createServer(function (req, res) {
-					res.end('I am ' + env.i + '!');
-				});
-				const Gun = require('gun');
-				Gun({ file: env.i + 'data', web: server });
-				server.listen(port, function () {
-					test.done();
-				});
-			},
-			{ i: 2, config }
-		);
+		return setup.startGun(spawn, { peers: [] }, { i: 2 });
 	});
 
 	it('Browsers ready!', function () {
-		const tests = [];
-		let i = 0;
-		new panic.ClientList([again.alice, again.bob]).each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						window.ENV = test.props;
-						// NOTE: WE DO NOT CLEAR localStorage!
-					},
-					{ i: (i += 1), config }
-				)
-			);
+		// Their localStorage is not cleared.
+		return setup.runEach(new setup.ClientList([again.alice, again.bob]), function (test) {
+			window.ENV = test.props;
 		});
-		return Promise.all(tests);
 	});
 
 	it('Alice re-initialized gun!', function () {
 		return again.alice.run(function () {
 			const env = window.ENV;
 			const gun = Gun({
-				peers: ['http://' + env.config.IP + ':' + (env.config.port + 2) + '/gun'],
+				peers: [env.config.relayURLs[1]],
 				file: 'alicedata'
 			});
 			window.ref = gun.get('holy').get('grail');
@@ -325,7 +160,7 @@ describe('The Holy Grail Test!', function () {
 		return again.bob.run(function () {
 			const env = window.ENV;
 			const gun = Gun({
-				peers: ['http://' + env.config.IP + ':' + (env.config.port + 2) + '/gun'],
+				peers: [env.config.relayURLs[1]],
 				file: 'bobdata'
 			});
 			window.ref = gun.get('holy').get('grail');
@@ -378,17 +213,5 @@ describe('The Holy Grail Test!', function () {
 		});
 	});
 
-	it('All finished!', function (done) {
-		console.log('Done! Cleaning things up...');
-		setTimeout(function () {
-			done();
-		}, 1000);
-	});
-
-	after('Everything shut down.', function () {
-		require('./util/open').cleanup();
-		return relays.run(function () {
-			process.exit();
-		});
-	});
+	setup.finish();
 });

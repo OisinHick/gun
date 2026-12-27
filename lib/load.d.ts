@@ -5,9 +5,13 @@ declare module '../types/gun/IGunChain' {
      * > Warning: Dependency script for browser: <script src="/gun/lib/open.js"></script>`
      *
      * Loads the full object once. It is the same as open but with the behavior of once
+     *
+     * @param callback gets undefined if there is nothing
+     * @param options see `open`
      */
     load(
-      callback: (data: TNode) => void
+      callback: (data: TNode) => void,
+      options?: { wait?: number; depth?: number; meta?: boolean }
     ): IGunChain<TNode, TChainParent, TGunInstance, TKey>;
   }
 }

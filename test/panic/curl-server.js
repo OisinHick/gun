@@ -1,148 +1,90 @@
-// PANIC test: two Express servers with GUN sync with each other. Data that curl posts to a route of
+// PANIC test: two Express servers with GUN sync with each other. Data that is posted to a route of
 // Bob's server must reach Alice's server.
+// Needs the express package.
 // Run with: mocha test/panic/curl-server.js
 
-var config = {
-	IP: require('ip').address(),
-	port: 8765,
-	servers: 2,
-	dir: __dirname
-};
+const setup = require('./util/setup')({ relays: 2 });
+const { config, relays } = setup;
+const alice = relays.pluck(1);
+const bob = relays.excluding(alice).pluck(1);
 
-var panic = require('panic-server');
-panic.server().listen(config.port);
+// Start an Express server with GUN on port config.port + i, connected to the other one. POST /foo saves its JSON
+// body in the node 'bar'.
+function startExpress(list, i) {
+	return list.run(
+		function (test) {
+			const { i, config } = test.props;
+			const express = require('express');
+			const Gun = require(repo);
+			test.async();
 
-var clients = panic.clients;
-var manager = require('panic-manager')();
+			const app = express();
+			app.use(Gun.serve);
+			app.use(express.json());
+			app.post('/foo', function (req, res) {
+				gun.get('bar').put(req.body);
+				res.sendStatus(200);
+			});
 
-manager.start({
-	clients: Array(config.servers)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + (i + 1)
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port
-});
-
-var servers = clients.filter('Node.js');
-var alice = servers.pluck(1);
-var bob = servers.excluding(alice).pluck(1);
+			const server = app.listen(config.port + i, config.host, function () {
+				test.done();
+			});
+			server.on('error', test.fail);
+			global.gun = Gun({
+				file: i + 'data',
+				peers: config.relayURLs[i === 1 ? 1 : 0],
+				web: server,
+				multicast: false,
+				service: false
+			});
+			gun.get('bar').on(function (data) {
+				global.DATA = data;
+			});
+		},
+		{ i, config }
+	);
+}
 
 describe('Server to server sync', function () {
-	this.timeout(5000);
+	this.timeout(20 * 1000);
 
-	it('Servers have joined!', function () {
-		return servers.atLeast(config.servers);
+	setup.joinRelays();
+
+	it('Bob started an Express server with GUN', function () {
+		return startExpress(bob, 2);
 	});
 
-	it('Start GUN Bob server.', function () {
-		return bob.run(
-			function (test) {
-				let gun;
-				test.async();
-
-				const express = require('express');
-				const bodyParser = require('body-parser');
-				const Gun = require('gun');
-
-				const app = express();
-
-				app.use(Gun.serve);
-				app.use(bodyParser.json());
-
-				app.post('/foo', function (req, res) {
-					gun.get('bar').put(req.body);
-					res.sendStatus(200);
-				});
-
-				const server = app.listen(8082, function () {
-					test.done();
-				});
-
-				gun = Gun({ peers: 'http://localhost:8081/gun', web: server });
-
-				gun.get('bar').on(function (data, key) {
-					console.log('bob', data, key);
-				});
-			},
-			{ i: 1, config }
-		);
+	it('Alice started an Express server with GUN', function () {
+		return startExpress(alice, 1);
 	});
 
-	it('Start GUN Alice server.', function () {
-		return alice.run(
-			function (test) {
-				test.async();
-
-				const express = require('express');
-				const Gun = require('gun');
-
-				const app = express();
-
-				app.use(Gun.serve);
-
-				const server = app.listen(8081, function () {
-					test.done();
-				});
-
-				const gun = Gun({ peers: 'http://localhost:8082/gun', web: server });
-
-				gun.get('bar').on(function (data, key) {
-					console.log('alice', data, key);
-					global.DATA = data;
-				});
-			},
-			{ i: 1, config }
-		);
-	});
-
-	it('Curl Bob!', function () {
-		const reply = require('child_process').execSync(
-			'curl --request POST ' +
-				'--url http://localhost:8082/foo ' +
-				"--header 'content-type: application/json' " +
-				"--data '" +
-				JSON.stringify({ bar: 'FOOBAR' }) +
-				"'"
-		);
-		console.log('REPLY:', reply.toString());
-		if (reply.toString().indexOf('err') >= 0) {
-			console.log(reply.toString());
-			throw new Error('Server did not like the request!');
+	it('Post to Bob', async function () {
+		const response = await fetch('http://' + config.IP + ':' + (config.port + 2) + '/foo', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ bar: 'FOOBAR' })
+		});
+		if (response.status !== 200) {
+			throw new Error('Bob answered ' + response.status + ': ' + (await response.text()));
 		}
 	});
 
-	it('Did Alice get it?', function () {
-		return alice.run(
-			function (test) {
-				test.async();
-
-				setTimeout(function () {
-					console.log('does Alice have it?', global.DATA);
-					if (!global.DATA) {
-						test.fail('Alice has no data.');
-						return;
-					}
+	it('Alice has the data', function () {
+		return alice.run(function (test) {
+			test.async();
+			const timer = setInterval(function () {
+				if (global.DATA && global.DATA.bar === 'FOOBAR') {
+					clearInterval(timer);
+					clearTimeout(giveUp);
 					test.done();
-				}, 1000);
-			},
-			{ i: 1, config }
-		);
-	});
-
-	it('All finished!', function (done) {
-		console.log('Done! Cleaning things up...');
-		setTimeout(function () {
-			done();
-		}, 1000);
-	});
-
-	after('Everything shut down.', function () {
-		return servers.run(function () {
-			process.exit();
+				}
+			}, 50);
+			const giveUp = setTimeout(function () {
+				clearInterval(timer);
+				test.fail('Alice has ' + JSON.stringify(global.DATA));
+			}, 10 * 1000);
 		});
 	});
+
+	setup.finish();
 });

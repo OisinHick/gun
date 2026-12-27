@@ -593,11 +593,7 @@ var Gun;
 								expect(keyIndex).to.not.be(-1);
 								const valueIndex = text.indexOf('banana');
 								expect(valueIndex - keyIndex < 'ba-a%7Cice'.length + 3).to.be.ok();
-								const nextKeyIndex = text.indexOf('ba-bob');
-								if (nextKeyIndex < keyIndex) {
-									console.log('ERROR! Escaped word not sorted correctly!!!');
-								}
-								expect(nextKeyIndex > keyIndex).to.be.ok();
+								expect(text.indexOf('ba-bob')).to.be.above(keyIndex); // sorted
 								expect(rad.book('ba-a|ice')).to.be('banana');
 								expect(rad.book('ba-bob')).to.be('hello');
 								done();
@@ -635,12 +631,16 @@ var Gun;
 				const opt = { file: 'gen' };
 				let rad = RAD(opt);
 				it('Generate more than 1 page', (done) => {
+					let left = names.length;
 					names.forEach((name) => {
 						name = name.toLowerCase();
-						rad(name, makeValue(name));
-
-						clearTimeout(done.c);
-						done.c = setTimeout(done, 99);
+						rad(name, makeValue(name), (err) => {
+							expect(err).to.not.be.ok();
+							if (--left === 0) {
+								expect(rad.book.list.length).to.be.above(1);
+								done();
+							}
+						});
 					});
 				});
 
@@ -660,14 +660,14 @@ var Gun;
 
 				it('Read across the pages', (done) => {
 					rad = RAD(opt);
+					let left = names.length;
 					names.forEach((name) => {
 						name = name.toLowerCase();
 						rad(name, (page) => {
-							const value = page.get(name);
-							expect(makeValue(name)).to.be(value);
-
-							clearTimeout(done.c);
-							done.c = setTimeout(done, 99);
+							expect(page.get(name)).to.be(makeValue(name));
+							if (--left === 0) {
+								done();
+							}
 						});
 					});
 				});

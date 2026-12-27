@@ -101,7 +101,7 @@ describe('wave.js', () => {
 		wait(1500);
 		notes = [];
 		window.music.stop();
-		window.music.play('xxx');
+		window.wave('xxx').long(1).play();
 		wait(9000);
 		expect(names()).to.be('D#3 D#3 D#3');
 	});

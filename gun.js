@@ -113,6 +113,11 @@
 				!hasOwn.call(pattern, '<')
 			);
 		};
+		// Does this LEX query, {'.': pattern} or a pattern, ask for the highest key first ('-')?
+		String.match.reversed = function (lex) {
+			const pattern = (lex && (lex['.'] || lex['#'])) || lex;
+			return !!pattern && typeof pattern === 'object' && !!(pattern['-'] || lex['-']);
+		};
 		// 32-bit string hash (same algorithm as Java's hashCode). Pass a previous result as `hash` to
 		// continue hashing a long text in chunks.
 		String.hash = function (text, hash) {
@@ -1907,6 +1912,9 @@
 				const requestId = msg['#'];
 				let replyId = randomText(9);
 				let keys = Object.keys(node || '').sort();
+				if (String.match.reversed(msg.get)) {
+					keys.reverse();
+				}
 				const soul = ((node || '')._ || '')['#'];
 				const root = msg.$._.root;
 				const isTrusted = fromMemory || node === root.graph[soul];
@@ -2213,10 +2221,14 @@
 						(soulContext.ask || (soulContext.ask = Object.create(null)))[''] = soulContext;
 						if (soulContext.put !== undefined) {
 							// Send cached data down the chain, and do not ask for it twice.
-							soulContext.on('in', soulContext);
+							const { $, put } = soulContext;
+							soulContext.on('in', msg.reversed ? { $, put, reversed: true } : soulContext);
 							if (alreadyAsked) {
 								return;
 							}
+						}
+						if (msg.reversed) {
+							delete msg.reversed; // not for the peers
 						}
 						msg.$ = soulContext.$;
 					} else if (objectHas(soulContext.put, query)) {
@@ -2300,7 +2312,11 @@
 					// Only the first keys are sent in this turn. The later ones are for the same listener
 					// (root.pass, see get), or every listener of this chain would run again for each key.
 					const pass = root.pass;
-					return scheduler.each(Object.keys(update).sort(), (key) => {
+					const keys = Object.keys(update).sort();
+					if (msg.reversed) {
+						keys.reverse(); // see link()
+					}
+					return scheduler.each(keys, (key) => {
 						state = getState(update, key);
 						if (key == '_' || state === undefined) {
 							return;
@@ -2479,7 +2495,11 @@
 			passes = context.ask || ''; // which data the child chains are waiting for
 			if (passes[''] || context.lex) {
 				// They need the whole node.
-				linkedContext.on('out', { get: { '#': linkedSoul } });
+				const request = { get: { '#': linkedSoul } };
+				if (wantsReversed(context, root.pass)) {
+					request.reversed = true; // for the data that is in memory, see output()
+				}
+				linkedContext.on('out', request);
 			}
 			Object.keys(context.lexAsk || '').forEach((id) => {
 				context.lexAsk[id].on('out', { get: { '#': linkedSoul } }); // it adds its own filter
@@ -2497,6 +2517,18 @@
 			);
 		}
 		Gun.on.link = link;
+		// Does the listener that this pass is for want the highest key first? It can be on the chain itself, or
+		// below it, waiting for its soul (`lexAsk`).
+		function wantsReversed(context, pass) {
+			if (context.lex) {
+				return String.match.reversed(context.lex);
+			}
+			const waiting = pass && context.lexAsk;
+			return (
+				!!waiting &&
+				Object.keys(waiting).some((id) => pass[waiting[id].id] && String.match.reversed(waiting[id].lex))
+			);
+		}
 
 		// When a value becomes undefined (not found) or changes to a different link, clear this
 		// chain's cache and echo subscription and tell child chains their data is gone (put: undefined).

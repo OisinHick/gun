@@ -79,6 +79,59 @@ describe('Core engine', function () {
 		});
 	});
 
+	describe('a LEX with "-"', () => {
+		// https://github.com/amark/gun/issues/1011
+		const letters = 'abcdefghijklmnopqrstuvwxyz';
+		const read = async (list) => {
+			const found = [];
+			list.on((data) => found.push(data));
+			await wait(150);
+			return found.join('');
+		};
+		const reversed = letters.split('').reverse().join('');
+		const fill = (node) => {
+			const data = {};
+			letters.split('').forEach((letter) => (data[letter] = letter));
+			node.put(data);
+			return wait(50);
+		};
+		it('gives the items in memory from the highest key to the lowest', async () => {
+			const node = create().get('list');
+			await fill(node);
+			expect(await read(node.map({ '.': { '*': '', '-': 1 } }))).to.be(reversed);
+			expect(await read(node.map({ '.': { '*': '', '-': 0 } }))).to.be(letters);
+			expect(await read(node.map())).to.be(letters);
+		});
+		it('does so for a node that another one links to, also when it was read before', async () => {
+			const node = create().get('top').get('list');
+			await fill(node);
+			node.on(() => {});
+			await wait(50);
+			expect(await read(node.get({ '.': { '>': '', '<': '\uffff', '-': 1 } }).map())).to.be(reversed);
+		});
+		it('sends peers nothing else than the query', async () => {
+			const gun = create();
+			const peer = fakePeer('p', 'http://p');
+			gun._.opt.mesh.hi(peer);
+			const node = gun.get('top').get('list');
+			await fill(node);
+			node.map({ '.': { '*': '', '-': 1 } }).on(() => {});
+			await wait(100);
+			expect(peer.sent.join()).to.contain('"get"');
+			expect(peer.sent.join()).not.to.contain('reversed');
+		});
+		it('adds later items as they come', async () => {
+			const node = create().get('list');
+			await fill(node);
+			const found = [];
+			node.map({ '.': { '*': '', '-': 1 } }).on((data) => found.push(data));
+			await wait(100);
+			node.get('m2').put('new');
+			await wait(100);
+			expect(found.join('')).to.be(reversed + 'new');
+		});
+	});
+
 	describe('off()', () => {
 		it('leaves the listeners of the node above alone', async () => {
 			const gun = create();

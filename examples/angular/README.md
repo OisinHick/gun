@@ -1,36 +1,10 @@
-# Angular
+# GUN with Angular
 
-A todo list with GUN and Angular 4. The parts that matter are `src/app/gun.service.ts` (the connection) and `src/app/gun.helper.ts` (GUN data as RxJS observables).
+A todo list with GUN and Angular 22. The part to reuse is `src/app/gun.service.ts`: the connection, and a function that turns a GUN node into an RxJS observable.
 
-## Setup
+To run it:
 
-Rename `example_package.json` to `package.json` and run `npm install`. It needs a version of Node.js from the time of Angular 4 (2017).
+1. Start a relay: `npm start` in the root folder of GUN. It uses port 80 or 8765; set `PORT=8765` to be sure.
+2. In a copy of this folder: `npm install`, then `npm start`, and open <http://localhost:4200>.
 
-The app connects to `/gun` on its own address. Run `node server.js` next to `ng serve`: it serves GUN on port 8765, and passes everything else on to `ng serve`. Then open `http://localhost:8765/`.
-
-This project was generated with [Angular CLI](https://github.com/angular/angular-cli) version 1.0.0.
-
-## Development server
-
-Run `ng serve` for a dev server on port 4200. The app will automatically reload if you change any of the source files.
-
-## Code scaffolding
-
-Run `ng generate component component-name` to generate a new component. You can also use `ng generate directive/pipe/service/class/module`.
-
-## Build
-
-Run `ng build` to build the project. The build artifacts will be stored in the `dist/` directory. Use the `-prod` flag for a production build.
-
-## Running unit tests
-
-Run `ng test` to execute the unit tests via [Karma](https://karma-runner.github.io).
-
-## Running end-to-end tests
-
-Run `ng e2e` to execute the end-to-end tests via [Protractor](http://www.protractortest.org/).
-Before running the tests make sure you are serving the app via `ng serve`.
-
-## Further help
-
-To get more help on the Angular CLI use `ng help` or go check out the [Angular CLI README](https://github.com/angular/angular-cli/blob/master/README.md).
+The app connects to `/gun` on its own address, and `proxy.conf.json` passes that on to the relay on port 8765.

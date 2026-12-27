@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, getCurrentInstance, onMounted } from 'vue';
+import { ref, computed, getCurrentInstance } from 'vue';
 import { useNetworkStatus } from '@/composables/useNetworkStatus';
 import { IonIcon, IonToggle, IonModal, IonContent, IonItem, IonLabel, IonInput, IonButton } from '@ionic/vue';
 import { addCircleSharp, searchSharp } from 'ionicons/icons';
@@ -25,22 +25,6 @@ const newPeerUrl = ref('');
 const searchQuery = ref('');
 const selectedPeer = ref<string | null>(null);
 const isModalOpen = ref(false);
-
-onMounted(async () => {
-  try {
-    const savedNotes = localStorage.getItem('relayNotes');
-    if (savedNotes) {
-      const notes = JSON.parse(savedNotes);
-      for (const [peer, note] of Object.entries(notes)) {
-        await savePeerNote(peer as string, note as string);
-      }
-      localStorage.removeItem('relayNotes'); // migrated, so remove it
-      console.log('Migrated relay notes to SQLite');
-    }
-  } catch (e) {
-    console.error('Failed to migrate relay notes:', e);
-  }
-});
 
 const sortedPeers = computed(() => {
   return peersList.value

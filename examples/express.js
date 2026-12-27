@@ -1,25 +1,19 @@
-// GUN relay peer inside an Express app, with AXE.
-// Usage: node examples/express.js [port] (or set PORT); the default port is 8765.
+// GUN relay peer inside an Express app (version 4 or 5), with AXE.
+//
+// Usage: npm install express, then node examples/express.js [port] (or set PORT); the default port is 8765.
+// Exports the gun instance.
 
-console.log('If module not found, install express globally `npm i express -g`!');
-const port =
-	process.env.OPENSHIFT_NODEJS_PORT ||
-	process.env.VCAP_APP_PORT ||
-	process.env.PORT ||
-	process.argv[2] ||
-	8765;
 const express = require('express');
-const Gun = require('..');
-require('../axe');
+const Gun = require('../'); // in your own project: require('gun')
+
+const port = process.env.PORT || process.argv[2] || 8765;
 
 const app = express();
-app.use(Gun.serve);
+app.use(Gun.serve); // gun.js, and the other files of GUN under /gun/
 app.use(express.static(__dirname));
 
-const server = app.listen(port);
-const gun = Gun({ file: 'data', web: server });
+const server = app.listen(port, () => {
+	console.log('Relay peer started on port ' + port + ' with /gun');
+});
 
-global.Gun = Gun; /// make global to `node --inspect` - debug only
-global.gun = gun; /// make global to `node --inspect` - debug only
-
-console.log('Server started on port ' + port + ' with /gun');
+module.exports = Gun({ file: 'data', web: server });

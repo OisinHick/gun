@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<meta charset="utf-8">
+<title>Stream</title>
 
 <center>
   <img id="img" width="100%"><br/>
@@ -21,6 +23,9 @@
 	// encrypted if a password is filled in.
 	(async function () {
 		const gun = Gun(location.origin + '/gun');
+		const video = document.getElementById('video');
+		const canvas = document.getElementById('canvas');
+		const pass = document.getElementById('pass');
 		const picture = canvas.getContext('2d');
 		const media = navigator.mediaDevices;
 		// Encrypt or decrypt, if a password is filled in.
@@ -43,17 +48,17 @@
 				.prependTo('#select');
 		});
 
-		$('#select').on('change', async () => {
+		$('#select').on('change', async function () {
 			$('#from').text('Off');
 			if (video.srcObject) {
 				video.srcObject.getTracks().forEach((track) => track.stop());
 			}
-			if (select.value === 'Off') {
+			if (this.value === 'Off') {
 				return;
 			}
 			video.srcObject = await media.getUserMedia({
 				audio: false,
-				video: select.value ? { deviceId: { exact: select.value } } : { facingMode: 'environment' }
+				video: this.value ? { deviceId: { exact: this.value } } : { facingMode: 'environment' }
 			});
 		});
 
@@ -61,7 +66,7 @@
 			if (!(video.srcObject || '').active) {
 				return;
 			}
-			const size = parseInt(res.value);
+			const size = parseInt($('#res').val());
 			canvas.width = size || video.videoWidth * 0.1;
 			canvas.height = size * (video.videoHeight / video.videoWidth) || video.videoHeight * 0.1;
 			picture.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -74,10 +79,10 @@
 			.get('video')
 			.on(async (data) => {
 				data = await unlock(data);
-				if (!data || !data.startsWith('data:image')) {
+				if (!data || !data.startsWith('data:image/')) {
 					return;
 				}
-				img.src = data; // Beware: some browsers leak memory when src changes this often.
+				$('#img').attr('src', data); // Beware: some browsers leak memory when src changes this often.
 			});
 
 		// Audio: each piece fades in and out, so that the pieces join without clicks.

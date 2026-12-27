@@ -50,8 +50,9 @@
 <script>
 	// Collaborative document editor. The part after # in the address names the document, and each paragraph
 	// is saved separately in GUN. Also adds the commands of the `meta` menu.
-	var gun = Gun();
-	var page = {};
+	const gun = Gun(location.origin + '/gun');
+	const MAX_PARAGRAPHS = 1000;
+	let page = {}; // per paragraph: when it was last edited here
 
 	(window.onhashchange = function () {
 		const file = location.hash.slice(1);
@@ -64,6 +65,10 @@
 			.on(function render(data, index, msg, listener) {
 				if (file !== location.hash.slice(1)) {
 					return listener.off(); // another document was opened
+				}
+				// Anyone can write here. A paragraph far away would add all those before it, one by one.
+				if (!/^\d+$/.test(index) || Number(index) >= MAX_PARAGRAPHS || typeof data !== 'string') {
+					return;
 				}
 				const edited = page[index] || '';
 				const state = Gun.state.is(gun._.root.graph[msg.put['#']], index);
@@ -295,28 +300,14 @@
 
 	(function () {
 		const song = {};
-		// TODO:
-		// 1. Manually OR automatically load music.js API, dependencies, and modules. - FINE for now
-		// 2. only export music API, not meta, not dom, not mouselock system, not UI/html, etc. better module isolation and export.
-		// 3. `var wave = Wave('a').play()` // also on `Music.now`
-		// defaults... instrument: pure tones, volume curve: |\_ , speed curve: 0.5
-		// 4. `wave.blur(0.5).itch(0.5);`
-		// 5. wave.long(2); // how long in seconds each note plays, optionally: wave.pace(60) is bpm
-		// 6. wave.loud(0.5); // 0% to 100% volume loudness of device output.
-		// 7. wave.vary(0.5); // slows down or speeds up wiggle per harmonic
-		// 8:
-		// wave structure, does ToneJS allow us to change the sine wave smoothness/type continuously or is it a pre-fixed type?
-		// wave structure: /\/\/, |_|, /|/, \|\| do some research with ToneJS whether these are dynamic or fixed
-		// wave.itch(); // changes the shape of the wiggle from smooth sine to square or triangle
-		// wave.blur(220hz); // blur may not apply/work on pure notes other than filtering them.
-
+		// lib/wave.js plays the text of the document as notes. It sets the globals `wave` and `music`.
 		meta.edit({ name: 'Music', combo: ['M'] });
 
 		meta.edit({
 			name: 'Play',
 			combo: ['M', 'P'],
 			on: function () {
-				// TODO: We still need to add to meta API ability to change name.
+				// The menu keeps saying Play: the meta API cannot change a name.
 				if (song.play) {
 					music.stop();
 					song.play = false;

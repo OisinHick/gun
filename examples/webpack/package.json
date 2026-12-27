@@ -1,17 +1,17 @@
 {
-  "name": "webpack",
+  "name": "gun-webpack-example",
+  "private": true,
   "version": "1.0.0",
-  "description": "webpack build example",
+  "description": "Smallest GUN app that is bundled with webpack",
   "scripts": {
-    "build": "webpack --devtool source-map --config webpack.config.js",
-    "prepare": "npm run build"
+    "build": "webpack"
   },
-  "author": "",
-  "license": "ISC",
   "dependencies": {
-    "gun": "github:amark/gun",
-    "html-webpack-plugin": "^5.5.0",
-    "webpack": "^5.72.1",
-    "webpack-cli": "^4.9.2"
+    "gun": "^0.2020.1241"
+  },
+  "devDependencies": {
+    "html-webpack-plugin": "^5.6.0",
+    "webpack": "^5.100.0",
+    "webpack-cli": "^7.0.0 || ^8.0.0"
   }
 }

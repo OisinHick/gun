@@ -1,7 +1,11 @@
+<!DOCTYPE html>
 <html>
 	<head>
+		<meta charset="utf-8">
+		<title>Space</title>
 		<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	</head>
+	<body>
 	<div id="area">
 		<div id="me" class="ship">
 			<div class="laser"></div>
@@ -15,7 +19,8 @@
 		// Space ships that fly, shoot and explode, shared between all players through GUN.
 		// Thanks to https://github.com/dmcinnes/HTML5-Asteroids
 		var gun = GUN(location.origin + '/gun');
-		var game = { gun: gun.get('example/game/space'), area: {}, ships: {} };
+		// The ids of the ships come from the players, so `ships` must not have inherited keys like __proto__.
+		var game = { gun: gun.get('example/game/space'), area: {}, ships: Object.create(null) };
 		game.keys = { 38: 'up', 37: 'left', 39: 'right', 40: 'down', 32: 'space' };
 		$(document).on('keydown', (event) => {
 			const key = game.keys[event.keyCode];

@@ -1,43 +1,37 @@
-import { Component } from '@angular/core';
-import { Observable } from 'rxjs/Observable';
-import { Subscription } from 'rxjs/Subscription';
+import { AsyncPipe, KeyValuePipe } from '@angular/common';
+import { Component, inject } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { GunService, on$ } from './gun.service';
 
-import { GunDb } from 'app/gun.service';
-import { on$ } from 'app/gun.helper';
-
+// Todo list: each todo is one field of a node. Click a todo to delete it.
 @Component({
   selector: 'app-root',
-  templateUrl: './app.component.html',
-  styleUrls: ['./app.component.css']
+  imports: [AsyncPipe, KeyValuePipe, FormsModule],
+  template: `
+    <form (ngSubmit)="add()">
+      <input [(ngModel)]="newTodo" name="newTodo" placeholder="New TODO" />
+      <button [disabled]="!newTodo.trim()">Add</button>
+    </form>
+    <ul>
+      @for (todo of todos$ | async | keyvalue; track todo.key) {
+        <li (click)="delete(todo.key)">{{ todo.value }}</li>
+      }
+    </ul>
+  `,
 })
 export class AppComponent {
+  private readonly todos = inject(GunService).gun.get('angular/todos');
+  readonly todos$ = on$(this.todos);
   newTodo = '';
 
-  todos = this.db.gun.get('todos');
-  todos$: Observable<string[]> = on$(this.todos);
-
-  // Set while the todos are logged in the console.
-  todosSub: Subscription;
-
-  constructor(private db: GunDb) { }
-
   add() {
-    if (this.newTodo) {
-      this.todos.get((String as any).random()).put(this.newTodo);
+    if (this.newTodo.trim()) {
+      this.todos.get(crypto.randomUUID()).put(this.newTodo as never);
       this.newTodo = '';
     }
   }
 
   delete(key: string) {
-    this.todos.get(key).put(null);
-  }
-
-  sub() {
-    this.todosSub = this.todos$.subscribe(v => console.log(v));
-  }
-
-  unsub() {
-    this.todosSub.unsubscribe();
-    this.todosSub = null;
+    this.todos.get(key).put(null as never);
   }
 }

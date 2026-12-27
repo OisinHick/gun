@@ -1,26 +1,26 @@
-<!DOCTYPE HTML>
+<!DOCTYPE html>
 <html>
-
-<head>
-  <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1.0" />
-  <title>Testing AXE</title>
-</head>
-
-<body>
-  <h3 id="pid"></h3>
-  <script src="../../gun/gun.js"></script>
-  <script src="../../gun/axe.js"></script>
-  <script src="../../gun/lib/radix.js"></script>
-  <script src="../../gun/lib/webrtc.js"></script>
-  <script>
-  	// Shows the peer id of this page. The part after # in the address, if any, is used as the id.
-  	var opt = { peers: [location.origin + '/gun'] };
-  	if (location.hash.slice(1)) {
-  		opt.pid = location.hash.slice(1);
-  	}
-  	var gun = Gun(opt);
-  	document.getElementById('pid').innerText = gun._.opt.pid;
-  </script>
-</body>
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>AXE</title>
+	</head>
+	<body>
+		<h3 id="pid"></h3>
+		<script src="../../gun/gun.js"></script>
+		<script src="../../gun/axe.js"></script>
+		<script src="../../gun/lib/radix.js"></script>
+		<script src="../../gun/lib/webrtc.js"></script>
+		<script>
+			// Shows the peer id of this page. The part after # in the address, if any, is used as the id.
+			// axe.js looks for more relays by itself, also public ones of other people. Some of those are
+			// usually offline, which gives connection errors in the console.
+			const opt = { peers: [location.origin + '/gun'] };
+			if (location.hash.slice(1)) {
+				opt.pid = location.hash.slice(1);
+			}
+			const gun = Gun(opt);
+			document.getElementById('pid').innerText = gun._.opt.pid;
+		</script>
+	</body>
 </html>

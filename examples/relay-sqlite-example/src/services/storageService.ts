@@ -1,7 +1,5 @@
-import { BehaviorSubject } from 'rxjs';
 import { SQLiteDBConnection } from '@capacitor-community/sqlite';
 import { ISQLiteService } from './sqliteService';
-import { IDbVersionService } from './dbVersionService';
 
 export interface IStorageService {
   initializeDatabase(): Promise<void>;
@@ -11,6 +9,7 @@ export interface IStorageService {
   execute(sql: string): Promise<any>;
 }
 
+// The database of the app: its tables, and queries that run one after another.
 class StorageService implements IStorageService {
   versionUpgrades = [
     {
@@ -36,14 +35,11 @@ class StorageService implements IStorageService {
   db!: SQLiteDBConnection;
   database: string = 'gundb';
   sqliteServ!: ISQLiteService;
-  dbVerServ!: IDbVersionService;
-  isInitCompleted = new BehaviorSubject(false);
   platform!: string;
   private isInitialized = false;
 
-  constructor(sqliteService: ISQLiteService, dbVersionService: IDbVersionService) {
+  constructor(sqliteService: ISQLiteService) {
     this.sqliteServ = sqliteService;
-    this.dbVerServ = dbVersionService;
     this.platform = sqliteService.getPlatform();
   }
 
@@ -80,8 +76,6 @@ class StorageService implements IStorageService {
           }
         }
       }
-      this.dbVerServ.setDbVersion(this.database, this.loadToVersion);
-      console.log('Database version set to:', this.loadToVersion);
 
       if (this.platform === 'web') {
         try {
@@ -94,7 +88,6 @@ class StorageService implements IStorageService {
 
       const tablesAfter = await this.db.query("SELECT name FROM sqlite_master WHERE type='table'");
       console.log('Tables:', tablesAfter.values);
-      this.isInitCompleted.next(true);
       this.isInitialized = true;
       console.log('SQLite database initialized');
     } catch (error: any) {

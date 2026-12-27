@@ -1,7 +1,5 @@
-html, body { font-size: 14pt; padding: 10px 2.5%;}
-.hide { display: none; }
-form .who { width: 10%; }
-form .what { width: 80%; }
+body { font: 14pt sans-serif; padding: 10px 2.5%; }
+form .what { width: 60%; }
 ul { list-style: none; padding: 0; }
-ul .when {color: #555; font-size: 12pt; float: right; display: none; }
-li:hover .when {display: inline;}
+ul .when { color: #555; font-size: 12pt; float: right; visibility: hidden; }
+li:hover .when { visibility: visible; }

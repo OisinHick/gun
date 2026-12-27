@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<meta charset="utf-8">
+<title>Screen recorder</title>
 
 <video id="video" width="100%"></video>
 <center>
@@ -11,9 +13,10 @@
 
 <script>
 	// Records the screen, saves the video in GUN and plays it back.
-	var gun = Gun(location.origin + '/gun');
-	var saved = gun.get('test').get('screen');
-	var recorder;
+	const video = document.getElementById('video');
+	const gun = Gun(location.origin + '/gun');
+	const saved = gun.get('test').get('screen');
+	let recorder;
 
 	$('#record').on('click', async () => {
 		if (recorder) {
@@ -24,7 +27,7 @@
 		try {
 			stream = await navigator.mediaDevices.getDisplayMedia({ video: true });
 		} catch (err) {
-			return console.log(err);
+			return console.log('No screen to record:', err.message);
 		}
 		const chunks = [];
 		recorder = new MediaRecorder(stream);
@@ -52,7 +55,8 @@
 			return video.pause();
 		}
 		saved.once((data) => {
-			if (data) {
+			// Anyone can write here: only play data, do not load an address.
+			if (typeof data === 'string' && data.startsWith('data:video/')) {
 				video.src = data;
 				video.play();
 			}

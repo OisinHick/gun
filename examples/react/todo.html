@@ -1,39 +1,49 @@
 <!DOCTYPE html>
 <html>
+  <head>
+    <meta charset="utf-8">
+    <title>React todo</title>
+  </head>
   <body>
     <div id="app"></div>
-    <script src="https://unpkg.com/react@16/umd/react.development.js"></script>
-    <script src="https://unpkg.com/react-dom@16/umd/react-dom.development.js"></script>
-    <script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
-    <script src="https://cdn.jsdelivr.net/npm/gun/gun.js"></script>
+    <!-- React 18 is the last version with files for a plain script tag. -->
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone@7/babel.min.js"></script>
+    <script src="../../../gun/gun.js"></script>
     <script type="text/babel">
-      const gun = Gun();
+      // A small todo list with React hooks, without a build step.
+      const gun = Gun(location.origin + '/gun');
+
       const App = () => {
-        const newTodo = React.useRef()
-        const [todos, setTodos] = React.useState({})
+        const [newTodo, setNewTodo] = React.useState('');
+        const [todos, setTodos] = React.useState({});
 
         React.useEffect(() => {
-          return gun
-            .get("todos")
-            .map()
-            .on((todo, id) => setTodos(todos => ({...todos, [id]: todo }))).off;
-        }, [])
+          const list = gun.get('todos').map();
+          list.on((todo, id) => setTodos((all) => ({ ...all, [id]: todo })));
+          return () => list.off();
+        }, []);
 
+        const add = (event) => {
+          event.preventDefault();
+          gun.get('todos').set({ title: newTodo });
+          setNewTodo('');
+        };
+
+        // Anyone can write to the list, so leave out what is not a todo.
+        const shown = Object.entries(todos).filter(([, todo]) => todo && typeof todo.title === 'string');
         return (
           <div>
-            <title>TODOs</title>
-            <ul>{Object.values(todos).map(({title}, i) => <li key={i}>{title}</li>)}</ul>
-            <form onSubmit={e => {
-                e.preventDefault();
-                gun.get("todos").set({ title: newTodo.current.value });
-                newTodo.current.value = ''
-              }}>
-              <input ref={newTodo} placeholder="new todo"/>
+            <ul>{shown.map(([id, { title }]) => <li key={id}>{title}</li>)}</ul>
+            <form onSubmit={add}>
+              <input value={newTodo} onChange={(event) => setNewTodo(event.target.value)} placeholder="new todo" />
             </form>
           </div>
         );
       };
-      ReactDOM.render(<App />, document.getElementById("app"));
+
+      ReactDOM.createRoot(document.getElementById('app')).render(<App />);
     </script>
   </body>
 </html>

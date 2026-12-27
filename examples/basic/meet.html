@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<meta charset="utf-8">
+<title>Meet</title>
 
 <center>must press play or unmute on new videos to accept meeting</center>
 <center id="videos">
@@ -13,10 +15,12 @@
 
 <script>
 	// Video meeting: every page sends its camera to all others over WebRTC.
+	// Choose a camera in the list to join.
 	(async function () {
 		const gun = Gun(location.origin + '/gun');
 		const mesh = gun.back('opt.mesh');
 		const media = navigator.mediaDevices;
+		const me = $('#me').get(0);
 
 		(await media.enumerateDevices()).forEach((device, i) => {
 			if (device.kind !== 'videoinput') {
@@ -26,18 +30,22 @@
 			$('<option>').text(name).val(device.deviceId).prependTo('#select');
 		});
 
-		$('#select').on('change', async () => {
+		$('#select').on('change', async function () {
 			$('#from').text('Off');
 			if (me.srcObject) {
 				me.srcObject.getTracks().forEach((track) => track.stop());
 			}
-			if (select.value === 'Off') {
+			if (this.value === 'Off') {
 				return;
 			}
-			me.srcObject = await media.getUserMedia({
-				audio: true,
-				video: select.value ? { deviceId: { exact: select.value } } : { facingMode: 'environment' }
-			});
+			try {
+				me.srcObject = await media.getUserMedia({
+					audio: true,
+					video: this.value ? { deviceId: { exact: this.value } } : { facingMode: 'environment' }
+				});
+			} catch (err) {
+				return console.log('No camera or microphone:', err.message);
+			}
 			mesh.hi(me.srcObject);
 		});
 

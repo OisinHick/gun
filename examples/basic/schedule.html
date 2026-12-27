@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html>
 <head>
+  <meta charset="utf-8">
+  <title>Schedule</title>
   <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=0">
   <link href='https://fonts.googleapis.com/css?family=Poiret+One' rel='stylesheet' type='text/css'>
 </head>
@@ -12,16 +14,11 @@
   <style>input[type="number"]{ width: 4em; }</style>
   <input id="what" placeholder="What?">
   <input id="where" placeholder="Where?">
-  <input type="number" id="hour"><script>
-  	hour.value = new Date().getHours() % 12 || 12;
-  </script> :
+  <input type="number" id="hour"> :
   <input type="number" id="min" value="0">
   <select id="ampm">
     <option value="">am</option>
     <option value="1">pm</option>
-    <script>
-    	ampm.children[new Date().getHours() < 12 ? 0 : 1].selected = 'selected';
-    </script>
   </select>
   <input id="id" type="hidden">
   <input id="go" type="submit" value="add">
@@ -41,7 +38,7 @@
     <span class="what"></span>
     <u class="where"></u>
     <span class="sort none">0</span>
-    <button class="edit"><</button>
+    <button class="edit">&lt;</button>
   </li>
 </div>
 
@@ -51,42 +48,53 @@
 
 <script>
 	// Shared calendar: events are stored per day, under schedule/<name after #>.
-	var name = 'schedule/' + location.hash.slice(1);
-	var gun = Gun(location.origin + '/gun');
+	const calendar = 'schedule/' + location.hash.slice(1);
+	const gun = Gun(location.origin + '/gun');
+
+	// Fill in the time in the form.
+	function setTime(hours, minutes) {
+		$('#hour').val(hours % 12 || 12);
+		$('#min').val(minutes);
+		$('#ampm').val(hours < 12 ? '' : '1');
+	}
+	setTime(new Date().getHours(), 0);
 
 	$('#add').on('submit', (event) => {
 		event.preventDefault();
-		if (!what.value) {
-			err.innerText = 'No description!';
+		const what = $('#what').val();
+		const where = $('#where').val();
+		if (!what) {
+			$('#err').text('No description!');
 			return;
 		}
-		if (!where.value) {
-			err.innerText = 'No location!';
+		if (!where) {
+			$('#err').text('No location!');
 			return;
 		}
 		const when = new Date(
 			shownDay.getFullYear(),
 			shownDay.getMonth(),
 			shownDay.getDate(),
-			(hour.value % 12) + (ampm.value ? 12 : 0),
-			min.value
+			($('#hour').val() % 12) + ($('#ampm').val() ? 12 : 0),
+			$('#min').val()
 		).getTime();
 		gun
-			.get(name + dayKey(when))
-			.get(id.value || String.random(9))
-			.put({ when, what: what.value, where: where.value });
-		what.value = where.value = id.value = err.innerText = '';
-		go.value = 'add';
+			.get(calendar + dayKey(when))
+			.get($('#id').val() || String.random(9))
+			.put({ when, what, where });
+		$('#what, #where, #id').val('');
+		$('#err').text('');
+		$('#go').val('add');
 	});
 
 	// Show the events of one day.
-	var shownDay;
+	let shownDay;
 	function showDay(day) {
 		shownDay = day;
 		$('#date').text(day.getFullYear() + ' ' + day.toString().split(' ')[1] + ' ' + day.getDate());
 		$('ul').empty();
 		gun
-			.get(name + dayKey(day))
+			.get(calendar + dayKey(day))
 			.map()
 			.on(showEvent);
 	}
@@ -133,18 +141,16 @@
 	}
 
 	$(document).on('click', '.edit', function () {
-		go.value = 'update';
-		id.value = this.value;
-		what.value = $(this).parent().find('.what').text();
-		where.value = $(this).parent().find('.where').text();
-		const when = new Date(parseFloat($(this).parent().find('.sort').text()));
-		hour.value = when.getHours() % 12 || 12;
-		min.value = when.getMinutes();
-		ampm.value = when.getHours() < 12 ? '' : 1;
-		what.focus();
+		const item = $(this).parent();
+		const when = new Date(parseFloat(item.find('.sort').text()));
+		$('#go').val('update');
+		$('#id').val(this.value);
+		$('#where').val(item.find('.where').text());
+		setTime(when.getHours(), when.getMinutes());
+		$('#what').val(item.find('.what').text()).focus();
 	});
 
-	// The date as text (2024/31/12), used as part of the key of a day. It has a fixed locale, so that
+	// The date as text (2024/31/12: year, day, month), used as part of the key of a day. It has a fixed locale, so that
 	// everyone uses the same key.
 	function dayKey(time) {
 		return new Date(time).toLocaleDateString('en-US').split('/').reverse().join('/');

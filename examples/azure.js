@@ -11,12 +11,13 @@ require('../lib/azure'); // in your own project: require('gun/lib/azure')
 
 const env = process.env;
 const port = env.PORT || process.argv[2] || 8765;
+const serveFiles = GUN.serve(__dirname);
 const server = require('http').createServer((req, res) => {
 	if (req.url === '/health') {
 		res.writeHead(200, { 'Content-Type': 'application/json' });
 		return res.end(JSON.stringify({ status: 'ok', uptime: process.uptime() }));
 	}
-	GUN.serve(__dirname)(req, res);
+	serveFiles(req, res);
 });
 
 const gun = GUN({

@@ -1,4 +1,4 @@
-// PANIC test: SEA user accounts end to end, with two browsers and two servers.
+// PANIC test: SEA user accounts end to end, with two browsers and a relay.
 // Alice and Bob sign up, log in and subscribe to each other's profile; then Alice tries to write
 // to Bob's account, which must be rejected for both of them.
 // Run with: mocha test/panic/users.js

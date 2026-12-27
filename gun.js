@@ -3773,6 +3773,12 @@
 			if (!Object.plain(lex)) {
 				return (previousNext || noop)(gun, lex);
 			}
+			if (
+				gun === gun._.root.$ &&
+				Object.keys(lex).every((key) => lex[key] === null || lex[key] === undefined)
+			) {
+				return; // no soul to look for: get() reports it
+			}
 			let target = lex['#'];
 			target = (target || '')['='] || target;
 			if (target) {

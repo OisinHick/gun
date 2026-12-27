@@ -391,14 +391,20 @@
 			return typeof text === 'string' && text.slice(0, 4) === 'SEA{';
 		};
 		// Parses JSON with or without the 'SEA' prefix. Non-strings and text that is not valid
-		// JSON are returned as they are (minus the prefix).
+		// JSON are returned as they are (minus the prefix), and so is a number that SEA would write differently.
 		settings.parse = async function parse(data) {
 			try {
 				const isString = typeof data === 'string';
 				if (isString && data.slice(0, 4) === 'SEA{') {
 					data = data.slice(3);
 				}
-				return isString ? await shim.parse(data) : data;
+				const parsed = isString ? await shim.parse(data) : data;
+				// SEA writes the number 400 as '400', never as '4e2' or '400.0'. So such text was text from the
+				// start, and as a number it would change: a long id would even lose digits (issue 804).
+				if (isString && typeof parsed === 'number' && JSON.stringify(parsed) !== data) {
+					return data;
+				}
+				return parsed;
 			} catch (error) {}
 			return data;
 		};

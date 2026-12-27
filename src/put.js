@@ -311,9 +311,7 @@ function ran(job) {
 			return;
 		}
 		ran.end(heldReads, root);
-		const reads = Object.values(heldReads.add || '');
 		heldReads = undefined;
-		resumeReads(root, reads);
 	};
 	finish.hatch = finish; // read by fire()
 	// How many acks to ask for, unless the options say so.
@@ -355,6 +353,7 @@ function resumeReads(root, reads) {
 		}
 	}
 }
+// Ends the stun of a put, also of one that failed, and resumes the reads that it held back.
 ran.end = function (stunHandle, root) {
 	// a function is truthy too, and can still be called like the listener it replaces
 	stunHandle.end = noop;
@@ -365,6 +364,11 @@ ran.end = function (stunHandle, root) {
 	// Remove the marks now. When they were left for the next read, that read could overflow the stack
 	// after thousands of puts below one node.
 	stunHandle.marks.forEach((mark) => mark.off());
+	// The job lives on until its acks are in or late. Do not let it keep the reads for so long: many puts
+	// in a loop hold back many reads each.
+	const reads = Object.values(stunHandle.add || '');
+	stunHandle.add = undefined;
+	resumeReads(root, reads);
 };
 ran.err = function (job, message) {
 	(job.ack || noop).call(job, (job.out = { err: (job.err = Gun.log(message)) }));

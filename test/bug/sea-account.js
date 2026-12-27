@@ -186,4 +186,25 @@ describe('SEA accounts', function () {
 			expect(gun._.graph['~' + bob.pub].a).to.contain('"b"');
 		});
 	});
+
+	describe('text that looks like a number (804)', () => {
+		const texts = ['4e2', '1.0', '-0', ' 7', '12345678901234567890'];
+		it('comes back from decrypt as it was', async () => {
+			for (const text of texts) {
+				expect(await SEA.decrypt(await SEA.encrypt(text, 'secret'), 'secret')).to.be(text);
+			}
+		});
+		it('comes back from verify as it was', async () => {
+			const pair = await SEA.pair();
+			for (const text of texts) {
+				expect(await SEA.verify(await SEA.sign(text, pair), pair.pub)).to.be(text);
+			}
+		});
+		it('does not change numbers, objects and other JSON', async () => {
+			for (const value of [400, 0.5, -3, 1e21, 1e-7, true, null, { a: 1 }, [1, 2]]) {
+				expect(await SEA.decrypt(await SEA.encrypt(value, 'secret'), 'secret')).to.eql(value);
+			}
+			expect(await SEA.decrypt(await SEA.encrypt('{"a":1}', 'secret'), 'secret')).to.eql({ a: 1 });
+		});
+	});
 });

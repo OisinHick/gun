@@ -288,4 +288,47 @@ describe('Core engine', function () {
 			expect(logs.join()).to.contain('stringify error');
 		});
 	});
+
+	describe('reads that wait for a write', () => {
+		it('are not kept in memory after it (592)', async function () {
+			this.timeout(20000);
+			require('v8').setFlagsFromString('--expose_gc');
+			const collect = require('vm').runInNewContext('gc');
+			const used = () => {
+				collect();
+				return process.memoryUsage().heapUsed / 1e6;
+			};
+			const gun = create();
+			const before = used();
+			const total = 1000;
+			for (let i = 0; i < total; i++) {
+				gun
+					.get('list592')
+					.get('item' + i)
+					.put({ exists: true }, () => {});
+			}
+			const saved = () => Object.keys(gun._.graph.list592 || {}).length > total;
+			for (let i = 0; i < 80 && !saved(); i++) {
+				await wait(50);
+			}
+			expect(saved()).to.be(true);
+			await wait(200);
+			// It was 140 MB: each write kept a function for every read that it had held back.
+			expect(used() - before).to.be.below(60);
+		});
+		it('go on when the write fails', async () => {
+			const gun = create();
+			gun.get('held').put({ a: 1 });
+			await wait(100);
+			let fail;
+			gun.get('held').put((resolve) => (fail = resolve));
+			const got = [];
+			gun.get('held').on((data) => got.push(data.a));
+			await wait(50);
+			expect(got).to.eql([]); // it waits for the write
+			fail({ bad: [1] });
+			await wait(100);
+			expect(got).to.eql([1]);
+		});
+	});
 });

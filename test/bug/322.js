@@ -1,82 +1,46 @@
 // Regression test for issue 322: changing the object handed to a map().on() callback must not write to storage.
-// Run with mocha under Node, or in a browser page that already loaded Gun.
-describe('Gun', function () {
-	let root;
+// Run with `npx mocha --exit test/bug/322.js`.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const expect = require('../expect');
+const Gun = require('../../gun');
+require('../../lib/store');
+require('../../lib/rfs');
 
-	// Wipe storage left by earlier runs, then load Gun (an already loaded browser build is reused).
-	// Each step may fail in one of the environments (Node or browser), so errors are ignored.
-	(function () {
-		let env;
-		if (typeof global !== 'undefined') {
-			env = global;
-		}
-		if (typeof window !== 'undefined') {
-			env = window;
-		}
-		root = env.window ? env.window : global;
-		try {
-			if (env.window && root.localStorage) {
-				root.localStorage.clear();
-			}
-		} catch (e) {}
-		try {
-			localStorage.clear();
-		} catch (e) {}
-		try {
-			indexedDB.deleteDatabase('radatatest');
-		} catch (e) {}
-		try {
-			require('fs').unlinkSync('data.json');
-		} catch (e) {}
-		try {
-			require('../../lib/fsrm')('', 'radatatest');
-		} catch (e) {}
-		try {
-			global.expect = require('../expect');
-		} catch (e) {}
+describe('Issue 322', () => {
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-322-'));
+	const options = { file: path.join(folder, 'data'), localStorage: false, multicast: false, axe: false };
+	after(() => fs.rmSync(folder, { recursive: true, force: true }));
 
-		if (root.Gun) {
-			root.Gun.TESTING = true;
-		} else {
-			root.Gun = require('../../gun');
-			root.Gun.TESTING = true;
-			Gun.serve = require('../../lib/serve');
-			require('../../lib/store');
-			require('../../lib/rfs');
-		}
-	})(this);
-
-	const opt = { file: 'radatatest' };
-
-	describe('API - map', () => {
-		it('Save example data', (done) => {
-			const gun = Gun(opt);
-			gun.get('users').set({ u: 1 });
-			gun.get('users').set({ u: 2 });
-			gun.get('users').set({ u: 2 });
-			gun
-				.get('users')
-				.map()
-				.on((user) => {
-					user.index = 'someIndex';
-				});
-			setTimeout(() => {
-				done();
-			}, 200);
+	it('saves example data and changes the objects that map().on() gives', (done) => {
+		const users = Gun(options).get('users');
+		let changed = 0;
+		users.set({ u: 1 });
+		users.set({ u: 2 });
+		users.set({ u: 3 });
+		users.map().on((user) => {
+			user.index = 'someIndex';
+			changed++;
 		});
-		it('Make sure the value "someIndex" not be saved in storage', (done) => {
-			const gun = Gun(opt);
-			const values = [];
-			gun
-				.get('users')
-				.map()
-				.once((user) => {
-					values.push(user.index);
-				});
-			setTimeout(() => {
-				expect(values.indexOf('someIndex') === -1).to.be(true);
-				done();
-			}, 200);
-		});
+		setTimeout(() => {
+			expect(changed).to.be.above(2);
+			done();
+		}, 200);
+	});
+
+	it('does not find the change in storage', (done) => {
+		const seen = [];
+		Gun(options)
+			.get('users')
+			.map()
+			.once((user) => {
+				expect(user.index).to.be(undefined);
+				seen.push(user.u);
+			});
+		setTimeout(() => {
+			expect(seen.sort()).to.eql([1, 2, 3]);
+			done();
+		}, 300);
 	});
 });

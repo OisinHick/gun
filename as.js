@@ -216,7 +216,7 @@
 					}
 				}
 				// The user is typing in this field: do not overwrite it with its own echo.
-				if (as.lock === node) {
+				if (as.lock === node && ui.is(':focus')) {
 					return;
 				}
 				if (!(data && data instanceof Object)) {
@@ -307,13 +307,14 @@
 		}
 		const page = href.split('/')[0];
 		$('.page').hide();
-		$('#' + page).show();
+		$(document.getElementById(page)).show(); // not a selector: the hash can hold any text
 		if (route.on === page) {
 			return;
 		}
 		location.hash = href;
 		route.on = page; // before the handler, because that may go to another page
-		if (route.page[page]) {
+		// `route.page` is a function, which has properties such as `name` and `length` of its own.
+		if (route.page[page] && typeof route.page[page].on === 'function') {
 			route.page[page].on();
 		}
 		return route;
@@ -354,7 +355,7 @@
 })();
 
 // JOY: a one-line start for pages. Creates the global `gun` from window.CONFIG and the page.
-// TODO: move into a module of its own.
+// It is part of this file because pages load as.js for both.
 (function () {
 	let peers;
 	const joy = (window.JOY = function () {});

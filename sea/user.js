@@ -55,6 +55,13 @@ Gun.chain.user = function (pub) {
 function stateId() {
 	return Gun.state().toString(36).replace('.', '');
 }
+// Ends a create() or auth() that set context.ing, and tells `then` once the caller is done.
+User.finish = function (context, failed) {
+	const waiting = context.waiting || [];
+	context.ing = false;
+	delete context.waiting;
+	Promise.resolve().then(() => waiting.forEach((read) => read(failed)));
+};
 Gun.User = User;
 User.GUN = Gun;
 User.SEA = Gun.SEA = SEA;

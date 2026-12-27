@@ -4,8 +4,26 @@ import { ISEAPair, Policy } from '.';
  * Security, Encryption, and Authorization system used with GUN
  */
 export interface ISEA {
-  /** Last known error */
-  err?: string;
+  /** Last known error: a text, or an `Error` of the platform */
+  err?: any;
+
+  /**
+   * When true, a function that fails rejects its promise and does not run its callback. Otherwise
+   *  the callback and the promise get `undefined`
+   */
+  throw?: boolean;
+
+  /** Settings and helpers that SEA uses itself */
+  opt: any;
+
+  /** Cryptographically secure random bytes. The result has `toString('base64' | 'hex' | 'utf8')` */
+  random(length: number): any;
+
+  /** The Buffer that SEA uses, mostly compatible with the one of Node.js */
+  Buffer: any;
+
+  /** Short id of a public key, in the style of PGPv4: 16 hexadecimal digits */
+  keyid(pub: string): Promise<string>;
 
   /**
    * This gives you a Proof of Work (POW) / Hashing of Data
@@ -17,7 +35,8 @@ export interface ISEA {
    *  will be random, which ruins your chance of ever being able to
    *  re-derive the work deterministically
    * @param callback function to executed upon execution of proof
-   * @param options default: `{ name: 'PBKDF2', encode: 'base64' }`
+   * @param options default: `{ name: 'PBKDF2', encode: 'base64' }`. With a `name` that starts with
+   *  SHA the result is a plain hash, without salt. `length` is in bits
    * @returns a promise with a string - hash of data if successful,
    *  otherwise - undefined
    */
@@ -26,10 +45,10 @@ export interface ISEA {
     pair?: Partial<ISEAPair> | string | null,
     callback?: ((data: string | undefined) => void) | null,
     options?: {
-      name?: 'SHA-256' | 'PBKDF2';
+      name?: 'SHA-256' | 'SHA-384' | 'SHA-512' | 'SHA-1' | 'PBKDF2';
       encode?: 'base64' | 'utf8' | 'hex';
       salt?: any;
-      hash?: string;
+      hash?: string | { name: string };
       /** rounds of PBKDF2 */
       iterations?: number;
       length?: number;
@@ -41,8 +60,14 @@ export interface ISEA {
    * Note: API subject to change we may change the parameters to accept data and work, in addition to generation.
    * You will need this for most of SEA's API, see those method's examples.
    * The default cryptographic primitives for the asymmetric keys are ECDSA for signing and ECDH for encryption.
+   *
+   * @param options `pq: false` leaves out the post-quantum keys
    */
-  pair(callback?: (data: ISEAPair) => void): Promise<ISEAPair>;
+  pair(
+    callback?: ((data: ISEAPair) => void) | null,
+    options?: { pq?: boolean }
+  ): Promise<ISEAPair>;
+  pair(options: { pq?: boolean }): Promise<ISEAPair>;
 
   /**
    * Adds a signature to a message, for data that you want to
@@ -52,7 +77,16 @@ export interface ISEA {
    *
    * @param data the content that you want to prove is authorized
    * @param pair SEA pair
+   * @param options `raw` gives the object `{m: message, s: signature}` instead of text
+   * @returns the signed message. When it fails that is `undefined` (see `SEA.err`), which the type
+   *  leaves out
    */
+  sign(
+    data: any,
+    pair: { priv: string; pub: string },
+    callback: ((signed: any) => void) | null | undefined,
+    options: { raw: true | 1; encode?: string }
+  ): Promise<{ m: any; s: string }>;
   sign(
     data: any,
     pair: { priv: string; pub: string },
@@ -80,12 +114,13 @@ export interface ISEA {
    *  write to your own graph
    * @param policy The rules of the Certificate
    * @param authority Certificate Authority or Certificate Issuer.
-   *  This is your priv, or your key pair
+   *  This is your key pair
    * @param callback A callback function that runs with the Certificate, or
    *  with undefined if it could not be created (see `SEA.err`)
+   * @returns the Certificate. When it fails that is `undefined`, which the type leaves out
    */
   certify(
-    who: '*' | string | string[] | { pub: string } | { pub: string }[],
+    who: '*' | string | { pub: string } | (string | { pub: string })[],
     policy: Policy,
     authority: { priv: string; pub: string },
     callback?: ((certificate: string | undefined) => void) | null,
@@ -95,11 +130,14 @@ export interface ISEA {
        * to set the Certificate to expire in the future
        *
        * If `options.expiry` IS NOT SET, the Certificate is valid PERMANENTLY, and this is
-       *  dangerous!
+       *  dangerous! The same goes for 0. Text must be a number, not a date
        */
       expiry?: number | string;
-      /** soul or path of a list of people that may not use the Certificate any more */
-      block?: any;
+      /**
+       * Path in your own graph, or soul, of a list of people that may not use the Certificate any more:
+       *  the keys are their public keys, and the value `true` or `1` blocks. The list has to exist
+       */
+      block?: string | { read?: string | { '#': string }; write?: string | { '#': string } };
       /** give the Certificate as an object instead of text */
       raw?: boolean | 1;
     }
@@ -109,18 +147,18 @@ export interface ISEA {
    * Gets the data if and only if the message can be verified
    *  as coming from the person you expect
    *
-   * @param message what comes from `.sign`
+   * @param message what comes from `.sign`, as text or as an object
    * @param pair from `.pair` or its public key text (`pair.pub`)
    *  `false` reads the data WITHOUT checking the signature
    * @returns the data if and only if the message can be
-   *  verified as coming from the person you expect
+   *  verified as coming from the person you expect, otherwise `undefined`
    */
   verify<T extends unknown = any>(
-    message: string,
+    message: any,
     pair: string | { pub: string } | false,
     callback?: ((data: T | undefined) => void) | null,
     options?: { raw?: boolean | 1; encode?: string }
-  ): Promise<T>;
+  ): Promise<T | undefined>;
 
   /**
    * Takes some data that you want to keep secret and encrypts
@@ -153,28 +191,28 @@ export interface ISEA {
   /**
    * Read the secret data, if and only if you are allowed to
    *
-   * @param message what comes from `.encrypt`
+   * @param message what comes from `.encrypt`, as text or as an object
    * @param pair from `.pair` to decypher the message
    */
   decrypt<T extends unknown = any>(
-    message: string,
+    message: any,
     pair: { epriv: string },
     callback?: ((data: T | undefined) => void) | null,
-    options?: { skipParse?: boolean }
-  ): Promise<T>;
+    options?: { skipParse?: boolean; encode?: string }
+  ): Promise<T | undefined>;
 
   /**
    * Read the secret data, if and only if you are allowed to
    *
-   * @param message what comes from `.encrypt`
+   * @param message what comes from `.encrypt`, as text or as an object
    * @param passphrase the passphrase to decypher the message
    */
   decrypt<T extends unknown = any>(
-    message: string,
+    message: any,
     passphrase: string,
     callback?: ((data: T | undefined) => void) | null,
-    options?: { skipParse?: boolean }
-  ): Promise<T>;
+    options?: { skipParse?: boolean; encode?: string }
+  ): Promise<T | undefined>;
 
   /**
    * Derive shared secret from other's pub and my epub/epriv

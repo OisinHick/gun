@@ -207,4 +207,41 @@ describe('SEA accounts', function () {
 			expect(await SEA.decrypt(await SEA.encrypt('{"a":1}', 'secret'), 'secret')).to.eql({ a: 1 });
 		});
 	});
+
+	describe('await on the user (912)', () => {
+		const inTime = (promise) => Promise.race([promise, wait(8000).then(() => 'never')]);
+		it('gives the account after create() and auth(), with and without a callback', async () => {
+			const user = create().user();
+			let ack;
+			const made = await inTime(user.create('dora', 'long password', (answer) => (ack = answer)));
+			expect(made.pub).to.be(user.is.pub);
+			expect(ack).to.eql({ ok: 0, pub: made.pub });
+			user.leave();
+			expect((await inTime(user.auth('dora', 'long password'))).pub).to.be(made.pub);
+			expect(user.is.pub).to.be(made.pub);
+
+			const second = create().user();
+			expect((await inTime(second.create('eve', 'long password'))).alias).to.be('eve');
+			expect(second.is.alias).to.be('eve');
+		});
+		it('gives undefined when that fails, or when nobody has logged in', async () => {
+			const user = create().user();
+			expect(await inTime(user)).to.be(undefined);
+			expect(await inTime(user.leave())).to.be(undefined);
+			expect(await inTime(user.recall({ sessionStorage: true }))).to.be(undefined);
+			expect(await inTime(user.create('fay', 'short'))).to.be(undefined);
+			expect(await inTime(user.auth('nobody', 'long password', { retries: 0 }))).to.be(undefined);
+			const made = await inTime(user.create('fay', 'long password'));
+			expect(made.alias).to.be('fay');
+			await wait(1000);
+			expect(await inTime(user.auth('fay', 'wrong password'))).to.be(undefined);
+		});
+		it('does not change the chain that create() returns', async () => {
+			const user = create().user();
+			expect(user.create('gil', 'long password', () => {})).to.be(user);
+			await inTime(user);
+			user.get('name').put('Gil');
+			expect(await inTime(user.get('name').then())).to.be('Gil');
+		});
+	});
 });

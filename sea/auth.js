@@ -159,7 +159,7 @@ User.prototype.auth = function (...args) {
 			user.is.kpub = get(pair, 'kpub');
 		}
 		userContext.sea = act.pair;
-		context.ing = false;
+		User.finish(context);
 		// Accounts in the old format are saved again, by "changing" to the same password.
 		try {
 			if (pass && get(parseObject(get(context.root.graph['~' + pair.pub], 'auth')), ':') == undefined) {
@@ -240,7 +240,7 @@ User.prototype.auth = function (...args) {
 			.put(auth, callback);
 	};
 	act.err = function (reason) {
-		context.ing = false;
+		User.finish(context, true);
 		callback({ err: Gun.log(reason || 'User cannot be found!') });
 	};
 	// Login by name or soul only, with the name coming from SEA.name.

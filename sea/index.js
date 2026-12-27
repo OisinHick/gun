@@ -152,32 +152,39 @@ function check(msg) {
 	check.any(eve, msg, value, key, soul, context, reject, context.user || '');
 }
 // Content addressing: the last '#' part of the key must be the SHA-256 of the value, in
-// base64 or hex (hex support by @i001962). In a user graph the signature is checked too.
+// base64 or hex (hex support by @i001962).
 check.hash = function (eve, msg, value, key, soul, context, reject) {
-	if (typeof value !== 'string') {
-		return reject('Data hash only works on strings!');
-	}
 	const target = key.split('#').slice(-1)[0];
-	SEA.work(
-		value,
-		null,
-		(data) => {
-			if (
-				data &&
-				(data === target ||
-					(/^[0-9a-fA-F]{64}$/.test(target) &&
-						data === shim.Buffer.from(target, 'hex').toString('base64')))
-			) {
-				const pub = SEA.opt.pub(soul);
-				if (pub) {
-					return check.pub(eve, msg, value, key, soul, context, reject, context.user || '', pub);
+	// Passes the message on if `data` has the hash in the key.
+	const checkHash = function (data) {
+		if (typeof data !== 'string') {
+			return reject('Data hash only works on strings!');
+		}
+		SEA.work(
+			data,
+			null,
+			(hash) => {
+				if (
+					hash &&
+					(hash === target ||
+						(/^[0-9a-fA-F]{64}$/.test(target) &&
+							hash === shim.Buffer.from(target, 'hex').toString('base64')))
+				) {
+					return eve.to.next(msg);
 				}
-				return eve.to.next(msg);
-			}
-			reject('Data hash not same as hash!');
-		},
-		{ name: 'SHA-256', encode: 'base64' }
-	);
+				reject('Data hash not same as hash!');
+			},
+			{ name: 'SHA-256', encode: 'base64' }
+		);
+	};
+	const pub = SEA.opt.pub(soul);
+	if (!pub) {
+		return checkHash(value);
+	}
+	// In a user graph, other peers send the value with its signature around it. So the signature or
+	// certificate is checked first, as for any other key, and then the hash of the value that was signed.
+	const afterSignature = { as: eve.as, to: { next: (msg) => checkHash(msg.put['=']) } };
+	check.pub(afterSignature, msg, value, key, soul, context, reject, context.user || '', pub);
 };
 check.alias = function (eve, msg, value, key, soul, context, reject) {
 	// Example: {_: {'#': '~@'}, alice: {'#': '~@alice'}}
@@ -492,6 +499,13 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 				}
 				// Not signed by keyPub, or signed for another soul, key or state.
 				if (data === undefined) {
+					const isLocal = !isTrusted && !(meta && meta.via);
+					if (isLocal && !get(raw, '~') && !SEA.opt.check(value)) {
+						Gun.log.once(
+							'unsigned ' + pub,
+							`Only the user ~${pub} can write to '${soul}'. Log in as that user, or pass a certificate (opt.cert).`
+						);
+					}
 					return reject('Unverified data.');
 				}
 				const link = linkOf(data);

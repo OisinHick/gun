@@ -148,7 +148,7 @@ User.prototype.create = function (...args) {
 		if (!act.h.ok || !act.i.ok) {
 			return;
 		}
-		context.ing = false;
+		User.finish(context);
 		// Point the user chain at the account, as auth() does. Otherwise its writes go to another node.
 		const user = context.root.user;
 		if (user) {
@@ -169,7 +169,7 @@ User.prototype.create = function (...args) {
 		}
 	};
 	act.err = function (reason) {
-		context.ing = false;
+		User.finish(context, true);
 		callback({ err: Gun.log(reason) });
 		gun.leave();
 	};

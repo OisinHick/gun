@@ -1497,6 +1497,13 @@
 		function stateId() {
 			return Gun.state().toString(36).replace('.', '');
 		}
+		// Ends a create() or auth() that set context.ing, and tells `then` once the caller is done.
+		User.finish = function (context, failed) {
+			const waiting = context.waiting || [];
+			context.ing = false;
+			delete context.waiting;
+			Promise.resolve().then(() => waiting.forEach((read) => read(failed)));
+		};
 		Gun.User = User;
 		User.GUN = Gun;
 		User.SEA = Gun.SEA = SEA;
@@ -1505,12 +1512,27 @@
 
 	USE((module) => {
 		// gun.then(callback, opt): the value of gun.once() as a promise. Defining `then` also makes
-		// chains awaitable.
+		// chains awaitable. On gun.user() it first waits for a create() or auth() that is busy. It gives the
+		// data of the account, or undefined if that failed or if nobody has logged in.
 		const Gun = 'undefined' !== typeof GUN ? GUN || { chain: {} } : require('./gun');
 		Gun.chain.then = function (callback, opt) {
 			const gun = this;
+			const isUser = gun.back(-1)._.user === gun;
 			const promise = new Promise((resolve) => {
-				gun.once((data) => resolve(data), opt);
+				const read = function (failed) {
+					const context = gun._;
+					if (isUser && context.ing) {
+						// create() and auth() point the user at another node, so do not listen on this one yet.
+						(context.waiting = context.waiting || []).push(read);
+						return;
+					}
+					if (isUser && (failed || !context.get)) {
+						resolve();
+						return;
+					}
+					gun.once((data) => resolve(data), opt);
+				};
+				read();
 			});
 			return callback ? promise.then(callback) : promise;
 		};
@@ -1665,7 +1687,7 @@
 				if (!act.h.ok || !act.i.ok) {
 					return;
 				}
-				context.ing = false;
+				User.finish(context);
 				// Point the user chain at the account, as auth() does. Otherwise its writes go to another node.
 				const user = context.root.user;
 				if (user) {
@@ -1686,7 +1708,7 @@
 				}
 			};
 			act.err = function (reason) {
-				context.ing = false;
+				User.finish(context, true);
 				callback({ err: Gun.log(reason) });
 				gun.leave();
 			};
@@ -1879,7 +1901,7 @@
 					user.is.kpub = get(pair, 'kpub');
 				}
 				userContext.sea = act.pair;
-				context.ing = false;
+				User.finish(context);
 				// Accounts in the old format are saved again, by "changing" to the same password.
 				try {
 					if (pass && get(parseObject(get(context.root.graph['~' + pair.pub], 'auth')), ':') == undefined) {
@@ -1960,7 +1982,7 @@
 					.put(auth, callback);
 			};
 			act.err = function (reason) {
-				context.ing = false;
+				User.finish(context, true);
 				callback({ err: Gun.log(reason || 'User cannot be found!') });
 			};
 			// Login by name or soul only, with the name coming from SEA.name.
@@ -2350,32 +2372,39 @@
 			check.any(eve, msg, value, key, soul, context, reject, context.user || '');
 		}
 		// Content addressing: the last '#' part of the key must be the SHA-256 of the value, in
-		// base64 or hex (hex support by @i001962). In a user graph the signature is checked too.
+		// base64 or hex (hex support by @i001962).
 		check.hash = function (eve, msg, value, key, soul, context, reject) {
-			if (typeof value !== 'string') {
-				return reject('Data hash only works on strings!');
-			}
 			const target = key.split('#').slice(-1)[0];
-			SEA.work(
-				value,
-				null,
-				(data) => {
-					if (
-						data &&
-						(data === target ||
-							(/^[0-9a-fA-F]{64}$/.test(target) &&
-								data === shim.Buffer.from(target, 'hex').toString('base64')))
-					) {
-						const pub = SEA.opt.pub(soul);
-						if (pub) {
-							return check.pub(eve, msg, value, key, soul, context, reject, context.user || '', pub);
+			// Passes the message on if `data` has the hash in the key.
+			const checkHash = function (data) {
+				if (typeof data !== 'string') {
+					return reject('Data hash only works on strings!');
+				}
+				SEA.work(
+					data,
+					null,
+					(hash) => {
+						if (
+							hash &&
+							(hash === target ||
+								(/^[0-9a-fA-F]{64}$/.test(target) &&
+									hash === shim.Buffer.from(target, 'hex').toString('base64')))
+						) {
+							return eve.to.next(msg);
 						}
-						return eve.to.next(msg);
-					}
-					reject('Data hash not same as hash!');
-				},
-				{ name: 'SHA-256', encode: 'base64' }
-			);
+						reject('Data hash not same as hash!');
+					},
+					{ name: 'SHA-256', encode: 'base64' }
+				);
+			};
+			const pub = SEA.opt.pub(soul);
+			if (!pub) {
+				return checkHash(value);
+			}
+			// In a user graph, other peers send the value with its signature around it. So the signature or
+			// certificate is checked first, as for any other key, and then the hash of the value that was signed.
+			const afterSignature = { as: eve.as, to: { next: (msg) => checkHash(msg.put['=']) } };
+			check.pub(afterSignature, msg, value, key, soul, context, reject, context.user || '', pub);
 		};
 		check.alias = function (eve, msg, value, key, soul, context, reject) {
 			// Example: {_: {'#': '~@'}, alice: {'#': '~@alice'}}
@@ -2690,6 +2719,13 @@
 						}
 						// Not signed by keyPub, or signed for another soul, key or state.
 						if (data === undefined) {
+							const isLocal = !isTrusted && !(meta && meta.via);
+							if (isLocal && !get(raw, '~') && !SEA.opt.check(value)) {
+								Gun.log.once(
+									'unsigned ' + pub,
+									`Only the user ~${pub} can write to '${soul}'. Log in as that user, or pass a certificate (opt.cert).`
+								);
+							}
 							return reject('Unverified data.');
 						}
 						const link = linkOf(data);

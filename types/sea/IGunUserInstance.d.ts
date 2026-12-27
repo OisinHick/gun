@@ -53,6 +53,15 @@ export interface IGunUserInstance<
     callback?: GunCallbackUserAuth,
     options?: OptionsUserAuth
   ): UNodeInstance;
+  /** Authenticates a user with a public key and a password
+   * @param pair Object with the public key, without the private keys
+   */
+  auth(
+    pair: { pub: string },
+    password: string,
+    callback?: GunCallbackUserAuth,
+    options?: OptionsUserAuth
+  ): UNodeInstance;
   /** Authenticates a user, previously created via User.create
    * @param alias Username or Alias which can be used to find a user
    * @param password Passphrase for the user
@@ -73,6 +82,8 @@ export interface IGunUserInstance<
     epub: string;
     /** public key */
     pub: string;
+    /** public key for post-quantum encryption, if the pair has one */
+    kpub?: string;
   };
 
   /** Log out currently authenticated user

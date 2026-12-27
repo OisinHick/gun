@@ -1,4 +1,4 @@
-// The chain plugins in lib/: open, load, time and unset. All of these fail on the code before.
+// The chain plugins in lib/: afore, open, load, time and unset. All of these fail on the code before.
 // Run with `npx mocha --exit test/bug/plugins.js`.
 const expect = require('../expect');
 const os = require('os');
@@ -8,6 +8,7 @@ require('../../lib/open');
 require('../../lib/load');
 require('../../lib/unset');
 require('../../lib/time');
+const afore = require('../../lib/afore');
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -41,6 +42,28 @@ describe('Plugins', function () {
 		})(gun._, '');
 		return found;
 	}
+
+	it('afore() adds a listener before the others, once', () => {
+		const seen = [];
+		const context = gun._;
+		const listen = (name) =>
+			function (msg) {
+				seen.push(name);
+				if (seen.length < 20) {
+					this.to.next(msg);
+				}
+			};
+		const old = context.on('custom', listen('old'));
+		const first = afore(context.on('custom'), listen('first'));
+		context.on('custom', 1);
+		expect(seen.splice(0)).to.eql(['first', 'old']);
+		old.off();
+		context.on('custom', 1);
+		expect(seen.splice(0)).to.eql(['first']);
+		first.off();
+		context.on('custom', 1);
+		expect(seen).to.eql([]);
+	});
 
 	describe('open()', () => {
 		it('follows a link that changes, without mixing the nodes', async () => {

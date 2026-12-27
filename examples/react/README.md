@@ -1,9 +1,12 @@
-`todo.html` is a very small todo app that needs no build step. Use it as a template to get started with React + GUN: run `npm start` in the root folder of GUN and open <http://localhost:8765/react/todo.html>.
+# GUN with React
 
-There are three other simple examples (todo list, chat and JSON editor) in the `src` folder, made for [Create React App](https://create-react-app.dev) and React 16 or 17. There is no `package.json` here. To run them:
+`todo.html` is a very small todo app that needs no build step. Use it as a template to get started: run `npm start` in the root folder of GUN and open <http://localhost:8765/react/todo.html>.
 
-1. Make a new app, and install React 17 and GUN in it: `npm install react@17 react-dom@17 gun`.
-2. Replace its `src` and `public` folders with those of this example.
-3. Run `npm start`. The app connects to `/gun` on its own address, so pass that path on to a GUN relay, for example with `"proxy": "http://localhost:8765"` in `package.json`.
+The other files are an app made with [Vite](https://vite.dev) and React 19, with a todo list, a chat and a JSON editor. To run it:
 
-If you want to see more advanced examples, check out any of [Nick's React apps](https://github.com/nmaro?tab=repositories&q=gun).
+1. Start a relay: `npm start` in the root folder of GUN. It uses port 80 or 8765; set `PORT=8765` to be sure.
+2. In a copy of this folder: `npm install`, then `npm run dev`.
+
+The app connects to `/gun` on its own address, and `vite.config.js` passes that on to the relay on port 8765.
+
+`src/useNode.js` is the part to reuse: a hook that turns a GUN node into React state.

@@ -26,7 +26,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 | `repowise update` before the work | done |
 | README, `docs/`, `lib/README.md` | done; correct them for what the reviewers change |
 | Wiki | published |
-| Review of code (7 areas) | network and server: merged, all tests pass. Storage: done, being tested for the merge. Core, SEA, plugins, examples and tests: under way |
+| Review of code (7 areas) | network and server: merged, all tests pass. Examples: merged. Storage and SEA: done, being tested for the merge. Core, plugins and tests: under way |
 | Issues (5 batches) | all 273 have a verdict, see `docs/review/`. The bugs are being fixed on `wip/core`, `wip/sea` and `wip/plugins`. To do: `docs/issues.md`, the result per issue. Not assigned to anybody yet: 371 (a relay that restarts empty right after a write), 592 (100,000 writes in one loop need more than 2 GB), 804 (SEA turns the text '4e2' into a number; a fix changes stored data, so it is for you to decide), 1346 and 997 (stay as they are) |
 | Branches | done: 16 removed from the fork, see `docs/branches.md` |
 | Merge, all tests, final documentation | to do |
@@ -37,6 +37,14 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
   vulnerability reporting" in the settings of the fork (Security); it is off. The file can then point to it.
 - **GitHub Actions** has never run on the fork. Turn it on once in the "Actions" tab.
 - **`sea-webauthn`** of amark/gun has new features that are merged nowhere: see [docs/branches.md](./docs/branches.md).
+
+## Good to know
+
+- **`examples/react-native` is now JavaScript only.** Its Android and iOS projects of 2018 (React Native 0.57) were deleted: their random numbers
+  came too late, so SEA worked with zeros. The new example was bundled and tested in Node, but **not on a phone**. The old one is in
+  the history: `git show 7032a6c:examples/react-native/`.
+- The Angular and React examples were written again for Angular 22 and React 19. `examples/README.md` lists all examples.
+- `examples/jquery.js` is version 1.12.4, with known old security problems. Many pages use it.
 
 ## What was done before
 

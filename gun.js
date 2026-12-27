@@ -2662,6 +2662,11 @@
 			if (context.left !== undefined) {
 				context.left = undefined;
 			}
+			for (let ancestor = context; ancestor; ancestor = ancestor.back) {
+				if (ancestor.leaving) {
+					ancestor.leaving = false; // it is in use again: do not finish the off() that waits for once()
+				}
+			}
 			for (let parent; context && (parent = context.back); context = parent) {
 				if (!context.get || context.mapped) {
 					continue;
@@ -2897,6 +2902,7 @@
 				const belowMap = !!context.$.back((ancestor) => ancestor.mapped || undefined);
 				any.at = context;
 				any.once = readOptions.once;
+				any.lookup = readOptions.lookup || readOptions.run !== undefined; // for a soul, see put() and soul()
 				(context.any || (context.any = {}))[(listenerId = String.random(7))] = any;
 				any.off = function () {
 					any.stun = 1;
@@ -2995,8 +3001,9 @@
 							);
 						}
 					}
+					Gun.on.finishOff(chainContext);
 				},
-				{ out: { get: { '.': true } } }
+				{ lookup: true, out: { get: { '.': true } } }
 			);
 			return gun;
 		}
@@ -3237,6 +3244,9 @@
 							});
 						}
 						job.ran(job);
+						if (listener) {
+							Gun.on.finishOff(listener.at);
+						}
 					}
 				}
 				if (!todo.length) {
@@ -3610,6 +3620,7 @@
 						// Below a map() it stays, for the other items; `timers` keeps it to one call for each.
 						if (context.soul || context.has) {
 							listener.off();
+							Gun.on.finishOff(context);
 						}
 						callback.call(dataChain, current, dataContext.get);
 					}
@@ -3631,16 +3642,46 @@
 			return chain;
 		}
 
+		// Not the lookups of a put, or it would be lost.
 		// Not those of once() on one value: they end by themselves, and `once(callback).off()` still calls
 		// back. Below a map() they go on, for new items.
 		function stopListening(context) {
 			const endsItself = context.soul || context.has;
 			Object.keys(context.any || '').forEach((id) => {
-				if (context.any[id] && !(endsItself && context.any[id].once)) {
+				if (context.any[id] && !context.any[id].lookup && !(endsItself && context.any[id].once)) {
 					context.any[id].off();
 				}
 			});
 		}
+		// Is a once() or a put here or below still waiting for data that has to come from a disk or a peer?
+		function isLoading(context) {
+			const listeners = Object.keys(context.any || '').map((id) => context.any[id] || '');
+			if (listeners.some((any) => any.lookup)) {
+				return true;
+			}
+			const waits = listeners.some((any) => any.once);
+			if (waits && (context.soul || context.has)) {
+				const soul = Gun.valid(context.put);
+				const data = typeof soul === 'string' ? context.root.$.get(soul)._.put : context.put;
+				if (data === undefined) {
+					return true;
+				}
+			}
+			return Object.keys(context.next || '').some((key) => isLoading(context.next[key]));
+		}
+		// once() or a put has its data: do what off() left for later on this chain or one above it.
+		Gun.on.finishOff = function (context) {
+			let topmost;
+			for (; context; context = context.back) {
+				if (context.leaving) {
+					topmost = context;
+				}
+			}
+			if (topmost) {
+				topmost.leaving = false;
+				topmost.$.off();
+			}
+		};
 		// The listeners of a map() chain and of all chains below it.
 		function stopBelow(context) {
 			stopListening(context);
@@ -3659,6 +3700,12 @@
 			}
 			context.ack = 0; // so that it can subscribe again
 			stopListening(context);
+			if (isLoading(context)) {
+				// Without its place in the chain, the answer would not find it. finishOff() comes back here.
+				context.leaving = true;
+				stopBelow(context);
+				return gun;
+			}
 			if (context.link) {
 				delete (context.root.$.get(context.link)._.echo || '')[context.id];
 			}

@@ -2470,10 +2470,8 @@
 				}
 				return; // otherwise only links can be linked
 			}
-			if (
-				(linkingContext.echo || (linkingContext.echo = {}))[context.id] && // already linked
-				!(root.pass || '')[context.id]
-			) {
+			const isLinked = !!(linkingContext.echo || (linkingContext.echo = {}))[context.id];
+			if (isLinked && !(root.pass || '')[context.id]) {
 				return;
 			} // ...unless a new listener was added, which needs one pass through the existing links.
 			// A circular graph would make that pass endless, so allow each link only once per pass.
@@ -2492,6 +2490,7 @@
 			}
 			const linkedContext = root.$.get((linkingContext.link = linkedSoul))._;
 			(linkedContext.echo || (linkedContext.echo = {}))[linkingContext.id] = linkingContext;
+			const pass = root.pass || '';
 			passes = context.ask || ''; // which data the child chains are waiting for
 			if (passes[''] || context.lex) {
 				// They need the whole node.
@@ -2508,6 +2507,10 @@
 				Object.keys(passes),
 				(key) => {
 					const childContext = passes[key];
+					// When it was linked before, the other children have asked already.
+					if (isLinked && childContext && !pass[childContext.id]) {
+						return;
+					}
 					if (key && childContext) {
 						childContext.on('out', { get: { '#': linkedSoul, '.': key } });
 					}

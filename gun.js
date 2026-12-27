@@ -3636,7 +3636,11 @@
 			);
 			chain = gun.chain();
 			chain._.nix = gun.once(function () {
-				chain._.on('in', this._);
+				// When it was loaded just now, a key has only the link. Pass on the node that it leads to, or
+				// map() would take the key itself for an item.
+				const soul = Gun.valid(this._.put);
+				const linked = typeof soul === 'string' && gun._.root.$.get(soul)._;
+				chain._.on('in', linked && linked.put !== undefined ? linked : this._);
 			});
 			chain._.lex = gun._.lex;
 			return chain;

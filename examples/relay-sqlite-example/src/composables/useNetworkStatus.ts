@@ -46,6 +46,8 @@ function createNetworkStatus(storage: StorageService) {
     });
     if (url) {
       gun.opt({ peers: [url] });
+      // GUN 0.2020.1241 and older only connect when there is something to send, so ask for something.
+      gun.get('relay').once(() => {});
     }
   }
 

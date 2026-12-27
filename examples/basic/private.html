@@ -157,7 +157,7 @@
 
 	$('#profile input')
 		.on('focus', function () {
-			busyField = this.id;
+			busyField = this.readOnly ? undefined : this.id;
 		})
 		.on('blur', () => {
 			busyField = undefined;
@@ -203,7 +203,8 @@
 		shownPub = pub;
 		const pair = user._.sea;
 		const isOwn = pub === pair.pub;
-		const owner = gun.user(pub);
+		// gun.user(pub) has no .secret() and .grant(), and GUN keeps the chain that is made first.
+		const owner = isOwn ? user : gun.user(pub);
 		$('#profile input').val('').prop('readOnly', !isOwn);
 		$('#profile button').toggle(isOwn);
 		owner.get('profile').on((data, key, msg, listener) => {

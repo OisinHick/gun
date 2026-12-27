@@ -49,7 +49,8 @@ describe('Data sync AXE Test!', function () {
 			console.log('I AM ALICE');
 			test.async();
 			ref.once(function () {
-				// TODO: Need `.once` first for subscription. If Alice do a `.put` before a `.once`, Alice will get old data from localStorage if Bob update
+				// once() comes first because it subscribes. Without it, Alice would later read her own old value from
+				// localStorage after Bob has changed it.
 				ref.put('Hi Bob!', function (ack) {
 					console.log(ack);
 					setTimeout(test.done, 10000);
@@ -96,7 +97,7 @@ describe('Data sync AXE Test!', function () {
 					console.log('[OK] Alice receive the response: ', data);
 					return test.done();
 				} else {
-					// TODO: not sure about this: the value may come from localStorage while Bob changed the data.
+					// The old value can also come from Alice's localStorage, when Bob's change has not reached her.
 					const err = '[FAIL] Alice receive wrong response: "' + data + '" and must be "Hi Alice!"';
 					return test.fail(err);
 				}

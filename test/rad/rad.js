@@ -1244,9 +1244,7 @@ var Gun;
 				const createStore = (Gun.window && Gun.window.RindexedDB) || require('../../lib/rfs');
 				const cleanup = function (dir) {
 					if (!Gun.window) {
-						try {
-							require('../../lib/fsrm')(dir);
-						} catch (e) {}
+						require('fs').rmSync(dir, { recursive: true, force: true });
 					}
 				};
 

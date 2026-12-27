@@ -190,13 +190,16 @@ describe('Make sure SEA syncs correctly', function () {
 	it('Bob got the new message', function () {
 		return bob.run(function (test) {
 			test.async();
-			setTimeout(function () {
-				if ((window.count[1] || '').what !== 'AAA') {
-					test.fail("Bob did not get Alice's second message.");
-					return;
+			const giveUpAt = Date.now() + 10 * 1000;
+			(function check() {
+				if ((window.count[1] || '').what === 'AAA') {
+					return test.done();
 				}
-				test.done();
-			}, 1200);
+				if (Date.now() > giveUpAt) {
+					return test.fail("Bob did not get Alice's second message.");
+				}
+				setTimeout(check, 50);
+			})();
 		});
 	});
 

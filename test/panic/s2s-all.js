@@ -13,7 +13,8 @@ const carl = relays.excluding([alice, bob]).pluck(1);
 function askForAll(list) {
 	return list.run(function (test) {
 		console.log("IGNORE 'invalid' WARNINGS!");
-		gun.on('out', { '#': 'loadthemall', get: { '#': { '*': '' }, '%': 100000 } });
+		// The id must be new: Alice ignores a message whose id she has seen, and Bob and Carl both ask her.
+		gun.on('out', { '#': String.random(9), get: { '#': { '*': '' }, '%': 100000 } });
 		setTimeout(test.async(), 2000);
 	});
 }

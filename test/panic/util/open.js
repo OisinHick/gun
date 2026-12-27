@@ -56,8 +56,13 @@ async function openPage(browser, url, name, panicURL) {
 	});
 	await page.goto(url);
 	if (panicURL) {
+		// panic.js replaces window.JSON, and with it the functions that GUN and SEA have added to it: put that back.
+		await page.evaluate(() => {
+			window.pageJSON = window.JSON;
+		});
 		await page.addScriptTag({ url: panicURL + '/panic.js' });
 		await page.evaluate((server) => {
+			window.JSON = window.pageJSON;
 			window.panic.server(server);
 		}, panicURL);
 	}

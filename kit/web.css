@@ -65,6 +65,10 @@ div, ul, ol, li, a, p, form, button, input, textarea, img, dialog[open], frame, 
   max-width: 100%;
   font: inherit;
 }
+/* Without this the time for the layout grows six times with each level: 8 nested divs froze the page. */
+div, ul, ol, li, form, dialog[open] { grid-template-columns: minmax(0, 1fr); }
+/* Wider than the page: show the start, not the middle. */
+pre, table { justify-self: safe var(--drip); }
 a, p { display: inline-block; }
 
 kit {

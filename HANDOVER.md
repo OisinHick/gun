@@ -27,9 +27,16 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 | README, `docs/`, `lib/README.md` | done; correct them for what the reviewers change |
 | Wiki | published |
 | Review of the code (7 areas) | under way |
-| Issues (5 batches) | under way |
+| Issues (5 batches) | batch 2 of 5 done: 34 fixed, 3 bugs (1133, 1011, 997), 2 about documentation, 9 features, 5 not code, 2 undecided. Verdicts: `docs/review/issues-2.md`. 1133 went to `wip/storage` and 1011 to `wip/core`; 997 stays as it is |
 | Branches | done: 16 removed from the fork, see `docs/branches.md` |
 | Merge, all tests, final documentation | to do |
+
+## For you to decide
+
+- **Reporting vulnerabilities (issue 1162).** `SECURITY.md` asks for reports but names no address. The simplest way is to turn on "Private
+  vulnerability reporting" in the settings of the fork (Security); it is off. The file can then point to it.
+- **GitHub Actions** has never run on the fork. Turn it on once in the "Actions" tab.
+- **`sea-webauthn`** of amark/gun has new features that are merged nowhere: see [docs/branches.md](./docs/branches.md).
 
 ## What was done before
 

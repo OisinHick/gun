@@ -10,10 +10,11 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const panic = require('panic-client');
+const serveRepository = require('./files');
 
 global.repo = path.join(__dirname, '../../..');
 
-// Start GUN on port config.port + i and finish the step of `test`. The data goes to the temporary folder of the
+// Start GUN, and a web server with the files of this repository, on port config.port + i and finish the step of `test`. The data goes to the temporary folder of the
 // test run, which is the current folder. The relay connects to all other relays, unless options.peers says otherwise.
 // With ROD_PATH in the environment, the Rust relay in that place runs instead of GUN, and there is no `gun`.
 global.startRelay = function (test, options) {
@@ -27,9 +28,7 @@ global.startRelay = function (test, options) {
 		return;
 	}
 	const Gun = require(repo);
-	const server = http.createServer((req, res) => {
-		res.end('I am relay ' + i + '!');
-	});
+	const server = http.createServer(serveRepository());
 	global.server = server;
 	global.gun = Gun(
 		Object.assign({ file: i + 'data', web: server, multicast: false, service: false }, options, { peers })

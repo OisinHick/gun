@@ -28,167 +28,33 @@ If it does, the test passes.
 
 Thanks @Draeder for helping with these tests!!!!
 */
+// Run with: mocha test/panic/axe/5mob.js
 
-var ip;
-try {
-	ip = require('ip').address();
-} catch (e) {}
-var config = {
-	IP: ip || 'localhost',
-	port: 8765,
-	relays: 3,
-	browsers: 3,
-	route: {
-		'/': __dirname + '/../index.html',
-		'/gun.js': __dirname + '/../../../gun.js',
-		'/jquery.js': __dirname + '/../../../examples/jquery.js'
-	}
-};
-
-var panic;
-try {
-	panic = require('panic-server');
-} catch (e) {
-	console.log('PANIC not installed! `npm install panic-server panic-manager panic-client`');
-}
-
-panic
-	.server()
-	.on('request', function (req, res) {
-		if (config.route[req.url]) {
-			require('fs').createReadStream(config.route[req.url]).pipe(res);
-		}
-	})
-	.listen(config.port);
-
-var clients = panic.clients;
-var manager = require('panic-manager')();
-
-manager.start({
-	clients: Array(config.relays)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + (i + 1)
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port
-});
-
-var relays = clients.filter('Node.js');
-
-var browsers = clients.excluding(relays);
+const setup = require('../util/setup')({ relays: 3, browsers: 3 });
+const { config, browsers } = setup;
 
 describe('Mob test.', function () {
-	this.timeout(10 * 60 * 1000);
+	this.timeout(5 * 60 * 1000);
 
-	it('Relays have joined!', function () {
-		return relays.atLeast(config.relays);
+	// Every relay accepts 3 connections. The relays are told to connect to all relays, themselves included.
+	setup.startRelays({ peers: config.relayURLs, mob: 3 }, function () {
+		// Connections are lazy: without this read the relays do not know each other, and cannot send a browser on.
+		gun.get('a').on(function () {});
 	});
 
-	it('GUN started!', function () {
-		const tests = [];
-		let i = 0;
-		relays.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						const env = test.props;
-						const port = env.config.port + env.i;
-						test.async();
+	setup.openBrowsers();
 
-						const peers = [];
-						let i = env.config.relays;
-						while (i--) {
-							// make sure to connect to self/same.
-							const peerPort = env.config.port + (i + 1);
-							peers.push('http://' + env.config.IP + ':' + peerPort + '/gun');
-						}
+	setup.startBrowsers(function (test) {
+		test.async();
 
-						if (process.env.ROD_PATH) {
-							console.log('testing with rod');
-							const args = ['start', '--port', port, '--sled-storage=false'];
-							if (peers.length) {
-								args.push('--peers=' + peers.join(',').replaceAll('http', 'ws'));
-							}
-							const rodProcess = require('child_process').spawn(process.env.ROD_PATH, args);
-							rodProcess.stdout.on('data', function (data) {
-								console.log(data.toString());
-							});
-							rodProcess.stderr.on('data', function (data) {
-								console.log(data.toString());
-							});
-							test.done();
-							return;
-						}
+		// start with the first peer:
+		const env = test.props;
+		const gun = Gun(env.config.relayURL);
 
-						try {
-							require('gun/lib/fsrm')('', env.i + 'data');
-						} catch (e) {}
-						const server = require('http').createServer(function (req, res) {
-							res.end('I am ' + env.i + '!');
-						});
-						let Gun;
-						try {
-							Gun = require('gun');
-						} catch (e) {
-							console.log(
-								'GUN not found! You need to link GUN to PANIC. Nesting the `gun` repo inside a `node_modules` parent folder often fixes this.'
-							);
-						}
-
-						console.log(port, ' connect to ', peers);
-						const gun = Gun({ file: env.i + 'data', peers, web: server, mob: 3, multicast: false });
-						global.gun = gun;
-						server.listen(port, function () {
-							test.done();
-						});
-
-						// TODO: Wrong! This is an example of the test using GUN in weird ways to work around bugs at the time of writing. This line should not be necessary, AXE should still pass even if this line is commented out, however if it fails then that is a bug in GUN's logic, not AXE.
-						gun.get('a').on(function () {});
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
-	});
-
-	it(config.browsers + ' browser(s) have joined!', function () {
-		require('../util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
-		return browsers.atLeast(config.browsers);
-	});
-
-	it('Browsers initialized gun!', function () {
-		const tests = [];
-		let i = 0;
-		browsers.each(function (browser) {
-			tests.push(
-				browser.run(
-					function (test) {
-						test.async();
-						try {
-							localStorage.clear();
-						} catch (e) {}
-						try {
-							indexedDB.deleteDatabase('radata');
-						} catch (e) {}
-
-						// start with the first peer:
-						const env = test.props;
-						const gun = Gun('http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun');
-
-						// The "mob" logic that this test needs is in GUN core; AXE may replace it with something more advanced.
-						window.gun = gun;
-						window.ref = gun.get('test');
-						setTimeout(test.done, 3000);
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
+		// The "mob" logic that this test needs is in GUN core; AXE may replace it with something more advanced.
+		window.gun = gun;
+		window.ref = gun.get('test');
+		setTimeout(test.done, 3000);
 	});
 
 	it('wait...', function (done) {
@@ -198,70 +64,48 @@ describe('Mob test.', function () {
 	});
 
 	it('Got Load Balanced to Different Peer', function () {
-		const tests = [];
-		let i = 0;
-		browsers.each(function (browser) {
-			tests.push(
-				browser.run(
-					function (test) {
-						test.async();
-						ref.get('b' + test.props.i).put('' + Object.keys(gun.back('opt.peers')));
-						// NOTE: Above line was put here as a workaround. Even if this line was in the prior step, this test should still pass. Make sure there is another test that correctly checks for reconnect logic properly restoring sync.
+		return setup.runEach(browsers, function (test) {
+			test.async();
+			ref.get('b' + test.props.i).put('' + Object.keys(gun.back('opt.peers')));
+			// NOTE: Above line was put here as a workaround. Even if this line was in the prior step, this test should still pass. Make sure there is another test that correctly checks for reconnect logic properly restoring sync.
 
-						ref.on(function (data) {
-							if (!data.b1 || !data.b2 || !data.b3) {
-								return;
-							}
-							clearTimeout(test.to);
-							test.to = setTimeout(function () {
-								const sorted = {};
-								Object.keys(data)
-									.sort()
-									.forEach(function (key) {
-										sorted[key] = data[key];
-									});
-								delete sorted._;
-								console.log(test.props.i, 'sees', JSON.stringify(sorted));
-								const peerUrls = Object.keys(gun.back('opt.peers'));
-								if (peerUrls.length > 1) {
-									test.fail('Too many connections: ' + peerUrls);
-									return;
-								}
-								const taken = {};
-								const wrong = Object.keys(sorted).some(function (key) {
-									const urls = sorted[key];
-									if (urls.split(',').length > 1 || taken[urls]) {
-										return true;
-									}
-									taken[urls] = 1;
-									return false;
-								});
-								if (wrong) {
-									test.fail('The browsers do not each have their own relay: ' + JSON.stringify(sorted));
-									return;
-								}
-								test.done();
-							}, 2000);
+			ref.on(function (data) {
+				if (!data.b1 || !data.b2 || !data.b3) {
+					return;
+				}
+				clearTimeout(test.to);
+				test.to = setTimeout(function () {
+					const sorted = {};
+					Object.keys(data)
+						.sort()
+						.forEach(function (key) {
+							sorted[key] = data[key];
 						});
-					},
-					{ i: (i += 1), config }
-				)
-			);
+					delete sorted._;
+					console.log(test.props.i, 'sees', JSON.stringify(sorted));
+					const peerUrls = Object.keys(gun.back('opt.peers'));
+					if (peerUrls.length > 1) {
+						test.fail('Too many connections: ' + peerUrls);
+						return;
+					}
+					const taken = {};
+					const wrong = Object.keys(sorted).some(function (key) {
+						const urls = sorted[key];
+						if (urls.split(',').length > 1 || taken[urls]) {
+							return true;
+						}
+						taken[urls] = 1;
+						return false;
+					});
+					if (wrong) {
+						test.fail('The browsers do not each have their own relay: ' + JSON.stringify(sorted));
+						return;
+					}
+					test.done();
+				}, 2000);
+			});
 		});
-		return Promise.all(tests);
 	});
 
-	it('All finished!', function (done) {
-		console.log('Done! Cleaning things up...');
-		setTimeout(function () {
-			done();
-		}, 1000);
-	});
-
-	after('Everything shut down.', function () {
-		require('../util/open').cleanup();
-		return relays.run(function () {
-			process.exit();
-		});
-	});
+	setup.finish();
 });

@@ -1,12 +1,15 @@
 // Opens the browser pages of a PANIC test with puppeteer or playwright-core, whichever is installed.
 //
-//   web(count, url, options)  open `url` in `count` pages; `options` go to the launcher. Returns a promise
-//                             that rejects when a page cannot be opened. Without a launcher it asks you to
-//                             open the pages by hand.
+//   web(count, url, options)  open `url` in `count` pages. Returns a promise that rejects when a page cannot be
+//                             opened. Without a launcher it asks you to open the pages by hand.
+//                             options.panic is the address of the PANIC server, for a page that does not join
+//                             the test by itself.
 //   cleanup()                 close the browsers; returns a promise
 //
 // With playwright-core every page gets a browser context of its own, so that the pages do not share
-// localStorage, like separate browsers. PANIC_BROWSER names the browser program to start.
+// localStorage, like separate browsers.
+// Environment: PANIC_BROWSER is the browser program to start, PANIC_BROWSER_ARGS more arguments for it (such as
+// --no-sandbox in a container).
 // See README.md in this folder for how to run a PANIC test.
 
 const openBrowsers = [];
@@ -26,18 +29,21 @@ function findLauncher() {
 	return undefined;
 }
 
-// The pages run on one machine: WebRTC must be allowed to use local addresses directly.
-function launchOptions(options) {
-	options = Object.assign({}, options);
-	options.args = (options.args || []).concat('--disable-features=WebRtcHideLocalIpsWithMdns');
-	if (process.env.PANIC_BROWSER && !options.executablePath) {
+function launchOptions() {
+	// The pages run on one machine: WebRTC must be allowed to use local addresses directly.
+	const args = ['--disable-features=WebRtcHideLocalIpsWithMdns'];
+	if (process.env.PANIC_BROWSER_ARGS) {
+		args.push(...process.env.PANIC_BROWSER_ARGS.split(' '));
+	}
+	const options = { args };
+	if (process.env.PANIC_BROWSER) {
 		options.executablePath = process.env.PANIC_BROWSER;
 	}
 	return options;
 }
 
-async function openPage(browser, url, name, options) {
-	const context = browser.newContext ? await browser.newContext(options.context) : browser;
+async function openPage(browser, url, name, panicURL) {
+	const context = browser.newContext ? await browser.newContext() : browser;
 	const page = await context.newPage();
 	page.on('console', (msg) => {
 		// Objects are shown as "JSHandle@object", which says nothing.
@@ -49,6 +55,12 @@ async function openPage(browser, url, name, options) {
 		console.log(`${name} [uncaught]: ${error.message}`);
 	});
 	await page.goto(url);
+	if (panicURL) {
+		await page.addScriptTag({ url: panicURL + '/panic.js' });
+		await page.evaluate((server) => {
+			window.panic.server(server);
+		}, panicURL);
+	}
 }
 
 async function web(count, url, options) {
@@ -58,12 +70,11 @@ async function web(count, url, options) {
 		console.log('Install puppeteer or playwright-core to have the pages opened for you.');
 		return;
 	}
-	options = options || {};
-	const browser = await launcher.launch(launchOptions(options.launch));
+	const browser = await launcher.launch(launchOptions());
 	openBrowsers.push(browser);
 	const pages = [];
 	for (let i = 0; i < count; i++) {
-		pages.push(openPage(browser, url, i, options));
+		pages.push(openPage(browser, url, i, options && options.panic));
 	}
 	await Promise.all(pages);
 }

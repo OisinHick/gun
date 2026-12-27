@@ -18,7 +18,7 @@ Dave asking for the data should not flood him with more than necessary responses
 // Run with: mocha test/panic/1putackget.js
 
 const setup = require('./util/setup')({ relays: 2, browsers: 2 });
-const { relays, browsers } = setup;
+const { config, browsers } = setup;
 const alice = browsers.pluck(1);
 const dave = browsers.excluding(alice).pluck(1);
 

@@ -8,7 +8,7 @@ This test is almost the opposite of the first test.
 // Run with: mocha test/panic/2getget.js
 
 const setup = require('./util/setup')({ relays: 1, browsers: 4 });
-const { relays, browsers } = setup;
+const { browsers } = setup;
 const alice = browsers.pluck(1);
 const carl = browsers.excluding(alice).pluck(1);
 const dave = browsers.excluding([alice, carl]).pluck(1);

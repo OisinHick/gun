@@ -5,119 +5,39 @@
  *  - If the Superpeer crash, must recreate all subscriptions and update the peers.
  *  - If some peer crash or go offline, when connected again must receive the changes made by others while out.
  */
-var config = {
-	IP: require('ip').address(),
-	port: 8765,
-	servers: 2,
-	browsers: 2,
-	route: {
-		'/': __dirname + '/index.html',
-		'/gun.js': __dirname + '/../../../gun.js',
-		'/gun/axe.js': __dirname + '/../../../axe.js',
-		'/gun/lib/webrtc.js': __dirname + '/../../../lib/webrtc.js',
-		'/gun/lib/radix.js': __dirname + '/../../../lib/radix.js',
-		'/jquery.js': __dirname + '/../../../examples/jquery.js'
-	}
-};
+// Run with: mocha test/panic/axe/data_balance.js
 
-var panic = require('panic-server');
-panic
-	.server()
-	.on('request', function (req, res) {
-		if (config.route[req.url]) {
-			require('fs').createReadStream(config.route[req.url]).pipe(res);
-		}
-	})
-	.listen(config.port);
-
-var clients = panic.clients;
-var manager = require('panic-manager')();
-manager.start({
-	clients: Array(config.servers)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + (i + 1)
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port
-});
-
-var servers = clients.filter('Node.js');
-var server = servers.pluck(1);
-var server2 = servers.excluding(server).pluck(1);
-var browsers = clients.excluding(servers);
-var alice = browsers.pluck(1);
-var bob = browsers.excluding(alice).pluck(1);
+const setup = require('../util/setup')({ relays: 2, browsers: 2, page: 'test/panic/axe/index.html' });
+const { config, relays, browsers } = setup;
+const relay = relays.pluck(1);
+const relay2 = relays.excluding(relay).pluck(1);
+const alice = browsers.pluck(1);
+const bob = browsers.excluding(alice).pluck(1);
 
 describe('Data sync AXE Test!', function () {
-	console.time('TOTAL TEST TIME');
 	this.timeout(5 * 60 * 1000);
 
-	it('Servers have joined!', function () {
-		return servers.atLeast(config.servers);
-	});
+	setup.joinRelays();
 
 	it('GUN started!', function () {
-		return server.run(
-			function (test) {
-				const env = test.props;
-				test.async();
-				try {
-					require('gun/lib/fsrm')('', env.i + 'dataaxe');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')('', env.i + 1 + 'dataaxe');
-				} catch (e) {}
-				const port = env.config.port + env.i;
-				const server = require('http').createServer(function (req, res) {
-					res.end('I am ' + env.i + '!');
-				});
-				const Gun = require('gun');
-				require('gun/axe');
-				Gun({
-					file: env.i + 'dataaxe',
-					web: server
-				});
-				server.listen(port, function () {
-					test.done();
-				});
-			},
-			{ i: 1, config }
-		);
+		return setup.startGun(relay, { peers: [] }, { i: 1 });
 	});
 
-	it(config.browsers + ' browser(s) have joined!', function () {
-		require('../util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
-		return browsers.atLeast(config.browsers);
-	});
+	setup.openBrowsers();
 
-	it('Browsers initialized gun!', function () {
-		const tests = [];
-		let i = 0;
-		browsers.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						localStorage.clear();
-						// Without a list of its own, gun/axe.js gets one of public relays, and the test would talk to them.
-						localStorage.peers = 'http://' + test.props.config.IP + ':' + (test.props.config.port + 1) + '/gun';
-						const env = test.props;
-						const gun = (window.gun = Gun({
-							peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'],
-							// The tabs may share one localStorage, so every browser needs its own file.
-							file: (window.file = 'browser' + env.i),
-							RTCPeerConnection: false, // only the relay may connect the browsers
-							wait: 1000
-						}));
-						window.ref = gun.get('holy').get('grail');
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
+	setup.startBrowsers(function (test) {
+		localStorage.clear();
+		// Without a list of its own, gun/axe.js gets one of public relays, and the test would talk to them.
+		localStorage.peers = test.props.config.relayURL;
+		const env = test.props;
+		const gun = (window.gun = Gun({
+			peers: [env.config.relayURL],
+			// The tabs may share one localStorage, so every browser needs its own file.
+			file: (window.file = 'browser' + env.i),
+			RTCPeerConnection: false, // only the relay may connect the browsers
+			wait: 1000
+		}));
+		window.ref = gun.get('holy').get('grail');
 	});
 
 	it('Wait for Alice and Bob...', function (done) {
@@ -252,12 +172,9 @@ describe('Data sync AXE Test!', function () {
 	});
 
 	it('Server has crashed!', function () {
-		return server.run(
-			function () {
-				process.exit(0);
-			},
-			{ i: 1, config }
-		);
+		return relay.run(function () {
+			process.exit(0);
+		});
 	});
 
 	it('Wait...', function (done) {
@@ -300,26 +217,8 @@ describe('Data sync AXE Test!', function () {
 	});
 
 	it('Superpeer come started again!', function () {
-		return server2.run(
-			function (test) {
-				const env = test.props;
-				test.async();
-				const port = env.config.port + env.i;
-				const server = require('http').createServer(function (req, res) {
-					res.end('I am ' + env.i + '!');
-				});
-				const Gun = require('gun');
-				require('gun/axe');
-				Gun({
-					file: env.i + 'dataaxe',
-					web: server
-				});
-				server.listen(port, function () {
-					test.done();
-				});
-			},
-			{ i: 1, config }
-		);
+		// On the same port and with the same data.
+		return setup.startGun(relay2, { peers: [] }, { i: 1 });
 	});
 
 	it('Wait sync...', function (done) {
@@ -341,23 +240,5 @@ describe('Data sync AXE Test!', function () {
 		});
 	});
 
-	it('All finished!', function (done) {
-		console.log('Done! Cleaning things up...');
-		setTimeout(function () {
-			done();
-		}, 1000);
-	});
-	after('Everything shut down.', function () {
-		if (!require('../util/open').cleanup()) {
-			browsers.run(function () {
-				setTimeout(function () {
-					location.reload();
-				}, 15 * 1000);
-			});
-		}
-		console.timeEnd('TOTAL TEST TIME');
-		return servers.run(function () {
-			process.exit();
-		});
-	});
+	setup.finish();
 });

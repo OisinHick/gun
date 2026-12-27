@@ -22,14 +22,11 @@
 const { fork } = require('child_process');
 const fs = require('fs');
 const http = require('http');
-const https = require('https');
 const os = require('os');
 const path = require('path');
 const panic = require('panic-server');
 const open = require('./open');
-
-const REPO = path.join(__dirname, '../../..');
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const serveRepository = require('./files');
 
 // options:
 //   relays, browsers  how many to start, default 0
@@ -41,57 +38,37 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 module.exports = function (options) {
 	const IP = process.env.PANIC_IP || '127.0.0.1';
 	const port = 8765;
-	const scheme = options.https ? 'https' : 'http';
 	const config = Object.assign({}, options.config, {
 		IP,
 		host: process.env.PANIC_IP ? '0.0.0.0' : IP, // address to listen on
 		port,
 		relays: options.relays || 0,
 		browsers: options.browsers || 0,
-		url: scheme + '://' + IP + ':' + port, // the PANIC server
+		url: 'http://' + IP + ':' + port, // the PANIC server
 		relayURLs: []
 	});
 	for (let i = 1; i <= config.relays; i++) {
 		config.relayURLs.push('http://' + IP + ':' + (port + i) + '/gun');
 	}
 	config.relayURL = config.relayURLs[0];
-	const files = Object.assign(
-		{ '/': options.page || 'test/panic/index.html', '/jquery.js': 'examples/jquery.js' },
-		options.files
-	);
+	const serveFile = serveRepository(Object.assign({ '/': options.page || 'test/panic/index.html' }, options.files));
 
-	// Every file of the repository has its path as address, also below /gun/ like in an app that installed GUN.
-	function serveFile(req, res) {
-		const url = decodeURIComponent(req.url.split('?')[0]);
-		if (url === '/panic.js' || url.startsWith('/socket.io')) {
-			return; // the PANIC server answers these
-		}
-		const file = path.join(REPO, files[url] || url.replace(/^\/gun\//, '/'));
-		if (!file.startsWith(REPO + path.sep)) {
-			res.writeHead(403).end();
-			return;
-		}
-		fs.readFile(file, (error, data) => {
-			if (error) {
-				res.writeHead(404).end();
-				return;
-			}
-			res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
-			res.end(data);
-		});
-	}
-
-	const server = options.https ? https.createServer(options.https) : http.createServer();
+	const server = http.createServer();
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-panic-'));
 	const processes = [];
 	const clients = panic.clients;
 	const relays = clients.filter('Node.js');
 	const browsers = clients.excluding(relays);
 
-	panic.server(server).on('request', serveFile);
+	// The PANIC server itself answers /panic.js and its socket.
+	panic.server(server).on('request', (req, res) => {
+		if (req.url !== '/panic.js' && !req.url.startsWith('/socket.io')) {
+			serveFile(req, res);
+		}
+	});
 	server.listen(port, config.host, () => {
 		for (let i = 0; i < config.relays; i++) {
-			processes.push(fork(path.join(__dirname, 'relay.js'), [config.url], { cwd: folder, env: options.env }));
+			processes.push(fork(path.join(__dirname, 'relay.js'), [config.url], { cwd: folder }));
 		}
 	});
 
@@ -106,6 +83,18 @@ module.exports = function (options) {
 		return Promise.all(jobs);
 	}
 
+	// Start GUN in the relays of `list` only, for tests that start them at different moments.
+	// props.i is the number of the relay, which gives its port and its data file.
+	function startGun(list, gunOptions, props) {
+		return runEach(
+			list,
+			function (test) {
+				startRelay(test, test.props.options);
+			},
+			Object.assign({ options: gunOptions || {} }, props)
+		);
+	}
+
 	// Step: wait for the relay processes.
 	function joinRelays() {
 		it(config.relays + ' relay(s) have joined!', () => relays.atLeast(config.relays));
@@ -115,13 +104,7 @@ module.exports = function (options) {
 	function startRelays(gunOptions, then) {
 		joinRelays();
 		it('Relays started GUN!', async () => {
-			await runEach(
-				relays,
-				function (test) {
-					startRelay(test, test.props.options);
-				},
-				{ options: gunOptions || {} }
-			);
+			await startGun(relays, gunOptions);
 			if (then) {
 				await runEach(relays, then);
 			}
@@ -131,7 +114,11 @@ module.exports = function (options) {
 	// Step: open the browser pages and wait until they have joined.
 	function openBrowsers() {
 		it(config.browsers + ' browser(s) have joined!', async () => {
-			await open.web(config.browsers, options.url || config.url + '/', options.open);
+			if (options.url) {
+				await open.web(config.browsers, options.url, { panic: config.url });
+			} else {
+				await open.web(config.browsers, config.url + '/');
+			}
 			await browsers.atLeast(config.browsers);
 		});
 	}
@@ -191,9 +178,11 @@ module.exports = function (options) {
 		browsers,
 		ClientList: panic.ClientList,
 		runEach,
+		startGun,
 		joinRelays,
 		startRelays,
 		openBrowsers,
+		closeBrowsers: open.cleanup,
 		startBrowsers,
 		finish
 	};

@@ -6,7 +6,7 @@ const HtmlWebpackPlugin = require('html-webpack-plugin');
 module.exports = {
 	mode: 'development',
 
-	stats: 'normal',
+	devtool: 'source-map',
 
 	entry: [path.resolve(__dirname, './src/app.js')],
 

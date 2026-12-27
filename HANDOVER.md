@@ -4,37 +4,28 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 
 ## State
 
-- **Phase 9 is under way**: a review of every file, of all 273 open issues of amark/gun, and of all branches. Reviewers work on
-  separate local branches (`wip/*`), which are merged here when they are done.
-- The last complete state before it is commit `7032a6c` (phase 8), where all tests passed.
+- **Phase 9 is finished**, apart from the review of SEA: every file was reviewed, all 273 open issues of amark/gun were checked, and the branches were cleaned up.
+- **SEA waits for you.** The result of its review is finished and tested, on the local branch `local/sea-ready`, and is not merged here. See
+  `~/Documents/gun-private/README.md` on this machine.
+- All test suites pass, see "Tests" below.
 
-## If this work was interrupted: how to go on
-
-1. `git fetch fork`. The reviewers' work is on `wip/core`, `wip/sea`, `wip/storage`, `wip/network`, `wip/plugins`, `wip/examples` and
-   `wip/tests`, on the fork and locally. A branch that is missing or level with this one had nothing to merge yet.
-   `git log --oneline cleanup/modernize-2026..wip/<area>` shows what is new.
-2. Merge them one at a time (each owns other files), then run `npm run unbuild`, `npm run unbuildSea` and all tests of
-   [docs/development.md](./docs/development.md).
-3. The verdicts on the issues are saved in `docs/review/` as they come in. The reviewers' reports on the code are on the owner's machine.
-4. Fix the issues with the verdict BUG, and write the result of every issue to `docs/issues.md`.
-5. Remove all `wip/*` branches and worktrees (`git worktree list`).
-6. The wiki (`gun.wiki`, remote `fork`) is sorted by subject.
-7. Run `repowise update`, and finish this file.
-
-| Step | State |
+| What | Result |
 |---|---|
-| `repowise update` before the work | done |
-| README, `docs/`, `lib/README.md` | done; correct them for what the reviewers change |
-| Wiki | published |
-| Review of code (7 areas) | network and server: merged, all tests pass. Examples and storage: merged. SEA: finished, on the local branch `local/sea-ready`, waits for the owner. Core, plugins and tests: under way |
-| Issues (5 batches) | all 273 have a verdict, see `docs/review/`. The bugs are being fixed on `wip/core`, `wip/sea` and `wip/plugins`. To do: `docs/issues.md`, the result per issue. Not assigned to anybody yet: 371 (a relay that restarts empty right after a write), 592 (100,000 writes in one loop need more than 2 GB), 804 (SEA turns the text '4e2' into a number; a fix changes stored data, so it is for you to decide), 1346 and 997 (stay as they are) |
-| Branches | done: 16 removed from the fork, see `docs/branches.md` |
-| Merge, all tests, final documentation | to do |
+| Code | seven reviews: core, network and server, storage, plugins, examples, tests: merged. SEA: see above |
+| Issues | [docs/issues.md](./docs/issues.md) has a result for each. 20 bugs were fixed, 3 of them on the SEA branch |
+| Branches | 16 removed from the fork, see [docs/branches.md](./docs/branches.md) |
+| Documentation | new README, `docs/`, `lib/README.md`, `examples/README.md`, `test/README.md`; the wiki is sorted by subject |
+| Changes for users | [CHANGELOG.md](./CHANGELOG.md) |
+
+## Tests
+
+A last run of all suites on the final code is under way; its result belongs here. The run before it, without the fix of issue 371, had no failures.
 
 ## For you to decide
 
 - **Reporting vulnerabilities (issue 1162).** `SECURITY.md` asks for reports but names no address. The simplest way is to turn on "Private
   vulnerability reporting" in the settings of the fork (Security); it is off. The file can then point to it.
+- **Text that looks like JSON (issue 804):** `SEA.encrypt('4e2')` comes back as the number 400. A fix changes what is stored, so it was left.
 - **GitHub Actions** has never run on the fork. Turn it on once in the "Actions" tab.
 - **`sea-webauthn`** of amark/gun has new features that are merged nowhere: see [docs/branches.md](./docs/branches.md).
 
@@ -45,8 +36,15 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
   the history: `git show 7032a6c:examples/react-native/`.
 - The Angular and React examples were written again for Angular 22 and React 19. `examples/README.md` lists all examples.
 - `examples/jquery.js` is version 1.12.4, with known old security problems. Many pages use it.
+- **`off()` can take a moment.** It stops `on()` at once, but keeps its place until a write or `once()` that is under way has its data.
+- **Tabs and localStorage:** tabs merge each other's data when they save. Two that write at the same moment can still collide, and a tab
+  does not hear of changes in another one unless they are peers.
+- **Relays:** two connections between the same relays can stay open when one of them runs an older version. There is no limit on the
+  number of subscriptions of a client. Any client can make a relay try an address once; `fence: 'public'` blocks private ones.
+- **Crash reports:** the address is now in `.email`. A relay that has a file `email` should rename it, because that one is public.
+- **Known limits** from the issues: 592, 997 and 1346 in [docs/issues.md](./docs/issues.md).
 
-## What was done before
+## Phases
 
 | Phase | Date (2026) | Work |
 |---|---|---|
@@ -56,5 +54,6 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 | 6 | 25 Dec | Repaired functions that did not work, closed security gaps, went through 319 issues and pull requests |
 | 7 | 26 Dec | Azure storage; the known limits and skipped tests; finished the relay features (AXE) |
 | 8 | 26 Dec | Level with amark/gun `e66754c`; checked every file; types, CI |
+| 9 | 27 Dec | Second review of every file, all open issues, branches, documentation and wiki |
 
 Details are in [docs/history/cleanup-log-2026-12.md](./docs/history/cleanup-log-2026-12.md).

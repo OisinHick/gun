@@ -38,6 +38,15 @@ Code cleanup, and many functions that did not work now do. The API and the forma
 - Changed: the address for crash reports is saved in `.email`, not in `email`, which was public. Rename an existing file.
 - New: the mails of the `tag` command say how to stop them.
 - Changed: the examples use React 19, Angular 22 and Vue 3. The React Native example has no native projects any more. `examples/install.sh` no longer throws away changes in another repository.
+- Fixed: reads below a chain answer again after `off()`, and `off()` no longer loses a write that is under way. `once(cb).off()` calls back, also when the data is on disk or at a relay (issues 541, 685). `off()` stops `map().once()` (1314).
+- Fixed, localStorage: tabs of the same page no longer overwrite each other's data (issue 1330), and `on()` gets the fields that only localStorage has (418).
+- Fixed: adding objects to a long list no longer reads all earlier items again (issue 780). `map(callback)` gives the items that are loaded already (1315). `-` in a LEX query also works for data in memory (1011).
+- Security: one damaged message from a peer could stop `once()` from answering, or let unchecked data pass through a relay.
+- Fixed: `gun.opt()` changes the options of an instance that exists, and `peers` can be an object (issue 70). `put()` with an empty key gives an error instead of losing the other fields.
+- Fixed: a relay that comes back without its data gets it again from clients that listen to it (issue 371).
+- Fixed: `gun.time()` goes on when the minute or hour changes (issue 953). `gun.open()` and `gun.load()` follow links and values that change (515, 364). `lib/ison.js` wrote damaged JSON. `lib/wave.js` plays all its instruments again.
+- Security: `kit/web.js` could run a script from the `#` part of a link.
+- Removed: tests that nothing used or that repeated others. `test/README.md` describes the rest.
 
 ## 0.2020.x
 

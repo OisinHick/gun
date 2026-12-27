@@ -14,165 +14,29 @@ C -> PUT chat -> B (relay) -> A got.
 Using the WebRTC module, C <-> A directly, no need for a relay!
 But we're wanting to test the performance of the whole network.
 */
+// Run with: mocha test/panic/chat.js
 
-var ip;
-try {
-	ip = require('ip').address();
-} catch (e) {}
-var config = {
-	IP: ip || 'localhost',
-	port: 8765,
-	relays: 1,
-	browsers: 2,
-	each: 100000,
-	size: 1,
-	wait: 1,
-	route: {
-		'/': __dirname + '/index.html',
-		'/gun.js': __dirname + '/../../gun.js',
-		'/jquery.js': __dirname + '/../../examples/jquery.js'
-	}
-};
+const setup = require('./util/setup')({ relays: 1, browsers: 2, config: { each: 100000, size: 1 } });
+const { config, browsers } = setup;
+const alice = browsers.pluck(1);
+const carl = browsers.excluding(alice).pluck(1);
 
-var panic;
-try {
-	panic = require('panic-server');
-} catch (e) {
-	console.log('PANIC not installed! `npm install panic-server panic-manager panic-client`');
-}
+describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays + ' relay(s)!', function () {
+	this.timeout(5 * 60 * 1000);
 
-panic
-	.server()
-	.on('request', function (req, res) {
-		// Static server for the files that the browsers load.
-		if (config.route[req.url]) {
-			require('fs').createReadStream(config.route[req.url]).pipe(res);
-		}
-	})
-	.listen(config.port);
+	setup.startRelays({ localStorage: false, radisk: false });
 
-var clients = panic.clients;
+	setup.openBrowsers();
 
-// panic-manager starts the server peers as separate processes.
-var manager = require('panic-manager')();
-manager.start({
-	clients: Array(config.relays)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + (i + 1) // each needs its own port, since they may share one machine
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port // connects to our PANIC server
-});
-
-// The Node.js clients are the relays, all others are browsers.
-var relays = clients.filter('Node.js');
-var browsers = clients.excluding(relays);
-var alice = browsers.pluck(1);
-var carl = browsers.excluding(alice).pluck(1);
-
-describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays + ' server(s)!', function () {
-	// Long timeout: the browsers may have to be opened by hand.
-	this.timeout(50 * 60 * 1000);
-
-	it('Relays have joined!', function () {
-		return relays.atLeast(config.relays);
-	});
-
-	it('GUN has spawned!', function () {
-		// Start a GUN peer in every server process.
-		const tests = [];
-		let i = 0;
-		relays.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						// This function is sent as text and runs in another process: it can only use test.props.
-						const env = test.props;
-						test.async();
-						if (process.env.ROD_PATH) {
-							try {
-								const rodProcess = require('child_process').spawn(process.env.ROD_PATH, [
-									'start',
-									'--port',
-									env.config.port + env.i,
-									'--sled-storage=false'
-								]);
-								rodProcess.stdout.on('data', function (data) {
-									console.log(data.toString());
-								});
-								rodProcess.stderr.on('data', function (data) {
-									console.log(data.toString());
-								});
-								test.done();
-							} catch (e) {
-								test.fail(e.message);
-							}
-							return;
-						}
-
-						// Remove the data of an earlier run.
-						try {
-							require('gun/lib/fsrm')('', env.i + 'data');
-						} catch (e) {}
-						const server = require('http').createServer(function (req, res) {
-							res.end('I am ' + env.i + '!');
-						});
-						let Gun;
-						try {
-							Gun = require('gun');
-						} catch (e) {
-							console.log(
-								'GUN not found! You need to link GUN to PANIC. Nesting the `gun` repo inside a `node_modules` parent folder often fixes this.'
-							);
-						}
-						Gun({ file: env.i + 'data', web: server, localStorage: false, radisk: false });
-						server.listen(env.config.port + env.i, function () {
-							test.done();
-						});
-					},
-					{ i: (i += 1), config }
-				)
-			);
+	setup.startBrowsers(function (test) {
+		const env = test.props;
+		const gun = Gun({
+			localStorage: false,
+			radisk: false,
+			peers: env.config.relayURL
 		});
-		// Go on only when every server has started.
-		return Promise.all(tests);
-	});
-
-	it(config.browsers + ' browser(s) have joined!', function () {
-		require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port);
-		return browsers.atLeast(config.browsers);
-	});
-
-	it('Browsers initialized gun!', function () {
-		const tests = [];
-		let i = 0;
-		browsers.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						try {
-							localStorage.clear();
-						} catch (e) {}
-						try {
-							indexedDB.deleteDatabase('radata');
-						} catch (e) {}
-						const env = test.props;
-						const gun = Gun({
-							localStorage: false,
-							radisk: false,
-							peers: 'http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun'
-						});
-						window.gun = gun;
-						window.ref = gun.get('chat');
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
+		window.gun = gun;
+		window.ref = gun.get('chat');
 	});
 
 	it('Carl Create Chats', function () {
@@ -277,16 +141,5 @@ describe('Load test ' + config.browsers + ' browser(s) across ' + config.relays 
 		}, config);
 	});
 
-	after('Everything shut down.', function () {
-		if (!require('./util/open').cleanup()) {
-			browsers.run(function () {
-				setTimeout(function () {
-					location.reload();
-				}, 15 * 1000);
-			});
-		}
-		return relays.run(function () {
-			process.exit();
-		});
-	});
+	setup.finish();
 });

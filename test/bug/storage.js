@@ -90,6 +90,16 @@ describe('Storage', function () {
 			expect(await read(radisk, 'b', { limit: 1 })).to.eql({ b1: long });
 		});
 
+		it('reads everything, or everything up to a key, from several files', async () => {
+			const radisk = radiskOn(memoryStore({}), { chunk: 60 });
+			for (const key of ['a', 'b', 'c', 'd']) {
+				await put(radisk, key, long);
+			}
+			expect(await read(radisk, '')).to.eql({ a: long, b: long, c: long, d: long });
+			expect(await read(radisk, '', { end: 'b' })).to.eql({ a: long, b: long });
+			expect(Object.keys(await read(radisk, '', { reverse: 1 }))).to.eql(['d', 'c', 'b', 'a']);
+		});
+
 		it('finds a saved key while only longer keys wait to be saved', async () => {
 			const radisk = radiskOn(memoryStore({}), { until: 50 });
 			await put(radisk, 'na', 1);

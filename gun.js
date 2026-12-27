@@ -4948,7 +4948,8 @@
 		const Gun = USE('./root');
 
 		const EMPTY = Object.create(null);
-		const diskCache = Object.create(null);
+		const diskCache = Object.create(null); // prefix -> the graph in localStorage, for all instances of this page
+		const diskTexts = Object.create(null); // prefix -> the text of it that this page last read or wrote
 		const hasOwn = Object.prototype.hasOwnProperty;
 
 		// Without any storage adapter nobody replies "not found", and a put that first has to look up
@@ -4986,10 +4987,48 @@
 			});
 		}
 
+		// Another tab has written `text`, the whole graph as it knows it. Take over the fields that are newer
+		// there, by the rules of ham() in root: the higher state, or the larger value for the same state.
+		// Returns the nodes with those fields.
+		function mergeText(disk, text) {
+			const newer = Object.create(null);
+			let graph;
+			try {
+				graph = JSON.parse(text);
+			} catch (e) {
+				return newer; // damaged: it is replaced by the next write
+			}
+			Object.keys(graph || '').forEach((soul) => {
+				const theirs = graph[soul];
+				if (!Object.plain(theirs)) {
+					return;
+				}
+				Object.keys(theirs).forEach((key) => {
+					const state = Gun.state.is(theirs, key);
+					if (key === '_' || !(state > -Infinity)) {
+						return;
+					}
+					const ours = disk[soul];
+					const isKnown = Object.has(ours, key);
+					const ourState = isKnown ? Gun.state.is(ours, key) : -Infinity;
+					if (
+						state > ourState ||
+						(state === ourState && JSON.stringify(theirs[key]) > JSON.stringify(ours[key]))
+					) {
+						disk[soul] = Gun.state.ify(ours, key, state, theirs[key], soul);
+						newer[soul] = Gun.state.ify(newer[soul], key, state, theirs[key], soul);
+					}
+				});
+			});
+			return newer;
+		}
+
 		// Loads the whole store from localStorage[opt.prefix] into `disk`. 'get' replies from disk via
 		// Gun.on.get.ack. 'put' merges fields into disk (only for souls in root.next, i.e. in use) and
 		// writes the store after a delay that grows with its size. Its acks use ok: 0 because
 		// localStorage is not reliable. Writes stop with an error ack near the ~5MB limit.
+		// Tabs share the store: what another one wrote is merged before we write or, after a 'storage' event,
+		// read. To see changes as they happen, tabs have to be peers.
 		Gun.on('create', function attachLocalStorage(root) {
 			let stringify;
 			let store;
@@ -5000,6 +5039,7 @@
 			let disk;
 			let acks;
 			let opt;
+			let isOutdated;
 			this.to.next(root);
 			opt = root.opt;
 			acks = [];
@@ -5060,15 +5100,52 @@
 						});
 					}
 					diskCache[opt.prefix] = scratch;
+					diskTexts[opt.prefix] = size;
 				}
 				disk = scratch;
 			} catch (e) {
 				disk = diskCache[opt.prefix] = Object.create(null);
+				diskTexts[opt.prefix] = size;
 			}
 			size = (size || '').length;
 
+			// Merge what another tab wrote since we last read or wrote. Returns true if there was anything.
+			function catchUp() {
+				isOutdated = false;
+				let text;
+				try {
+					text = store.getItem(opt.prefix);
+				} catch (e) {
+					return; // no access: writing fails too, and flush() reports that
+				}
+				if (text && typeof text === 'string' && text !== diskTexts[opt.prefix]) {
+					diskTexts[opt.prefix] = text;
+					const newer = mergeText(disk, text);
+					Object.keys(newer).forEach((soul) => {
+						if (!root.graph[soul]) {
+							delete newer[soul]; // not in use here
+						}
+					});
+					if (!Object.empty(newer)) {
+						// Update memory, as with a late answer. Not now: during a read, listeners do not hear of it.
+						setTimeout(() => root.on('in', { '@': String.random(9), put: newer, $: root.$ }), 0);
+					}
+					return true;
+				}
+			}
+			if (Gun.window && Gun.window.addEventListener) {
+				Gun.window.addEventListener('storage', (event) => {
+					if (event.key === opt.prefix) {
+						isOutdated = true;
+					}
+				});
+			}
+
 			root.on('get', function (msg) {
 				this.to.next(msg);
+				if (isOutdated) {
+					catchUp();
+				}
 				const query = msg.get;
 				let soul;
 				let data;
@@ -5123,10 +5200,21 @@
 				clearTimeout(flushTimer);
 				flushTimer = false;
 				acks = [];
+				save(ackIds, 3);
+			}
+			function save(ackIds, attempts) {
+				catchUp();
+				let isLater = false;
 				stringify(disk, (err, text) => {
+					// lib/yson.js takes a while, and another tab can write meanwhile.
+					if (isLater && attempts > 1 && catchUp()) {
+						save(ackIds, attempts - 1);
+						return;
+					}
 					try {
 						if (!err) {
 							store.setItem(opt.prefix, text);
+							diskTexts[opt.prefix] = text;
 						}
 					} catch (e) {
 						storageFull = e || 'localStorage failure';
@@ -5151,6 +5239,7 @@
 						99
 					);
 				});
+				isLater = true;
 			}
 		});
 	})(USE, './localStorage');

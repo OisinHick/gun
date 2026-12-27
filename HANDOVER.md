@@ -26,7 +26,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 | `repowise update` before the work | done |
 | README, `docs/`, `lib/README.md` | done; correct them for what the reviewers change |
 | Wiki | published |
-| Review of code (7 areas) | network and server: merged, all tests pass. Examples: merged. Storage and SEA: done, being tested for the merge. Core, plugins and tests: under way |
+| Review of code (7 areas) | network and server: merged, all tests pass. Examples and storage: merged. SEA: finished, on the local branch `local/sea-ready`, waits for the owner. Core, plugins and tests: under way |
 | Issues (5 batches) | all 273 have a verdict, see `docs/review/`. The bugs are being fixed on `wip/core`, `wip/sea` and `wip/plugins`. To do: `docs/issues.md`, the result per issue. Not assigned to anybody yet: 371 (a relay that restarts empty right after a write), 592 (100,000 writes in one loop need more than 2 GB), 804 (SEA turns the text '4e2' into a number; a fix changes stored data, so it is for you to decide), 1346 and 997 (stay as they are) |
 | Branches | done: 16 removed from the fork, see `docs/branches.md` |
 | Merge, all tests, final documentation | to do |

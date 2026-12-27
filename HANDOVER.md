@@ -34,8 +34,8 @@ Run on 27 December 2026 on commit `023d3e2`, the last one that changes code. (`2
 
 - Not run on the final code: seven of the multi-process tests, among them `livestream`, `scale`, and two that need a real network
   (`axe/data_balance`, `axe/data_balance_webrtc`). `livestream` was not run at all.
-- `put map simple after` in `test/common.js` failed once during this work, and never again in more than 30 runs. The cause was not found;
-  it looks like timing.
+- `put map simple after` in `test/common.js` failed twice in about 45 runs. The likely cause is fixed: a clock that is corrected backwards
+  made the second write look older. That this was the cause is not proven.
 
 ## For you to decide
 

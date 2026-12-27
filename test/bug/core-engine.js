@@ -331,4 +331,37 @@ describe('Core engine', function () {
 			expect(got).to.eql([1]);
 		});
 	});
+
+	describe('the clock', () => {
+		const now = Date.now;
+		afterEach(() => (Date.now = now));
+		it('can step back a little without a write being lost', async () => {
+			const gun = create();
+			const time = now();
+			Date.now = () => time;
+			gun.get('clock').put({ a: 1 });
+			Date.now = () => time - 20;
+			gun.get('clock').get('a').put(2);
+			Date.now = now;
+			await wait(100);
+			expect(gun._.graph.clock.a).to.be(2);
+		});
+		it('is followed when it is set back far', () => {
+			const time = now();
+			Date.now = () => time;
+			Gun.state();
+			Date.now = () => time - 3600000;
+			expect(Gun.state() - Gun.state.drift).to.be.below(time - 3500000);
+		});
+		it('gives rising states within a millisecond', () => {
+			const time = now() + 10;
+			Date.now = () => time;
+			let last = Gun.state();
+			for (let i = 0; i < 5000; i++) {
+				const state = Gun.state();
+				expect(state > last).to.be(true);
+				last = state;
+			}
+		});
+	});
 });

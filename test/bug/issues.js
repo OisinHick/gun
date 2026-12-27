@@ -8,6 +8,7 @@ const path = require('path');
 const Gun = require('../..');
 const SEA = Gun.SEA;
 
+const NO_ACK = 'Error: No ACK yet.'; // nobody can acknowledge a write that is only in memory
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(check, ms) {
 	const end = Date.now() + ms;
@@ -96,7 +97,7 @@ describe('Reported issues', function () {
 				.get('child')
 				.put({}, (ack) => acks.push(ack.err));
 			await wait(300);
-			expect(acks.filter(Boolean)).to.eql([]);
+			expect(acks.filter((err) => err && err !== NO_ACK)).to.eql([]);
 			expect(gun._.graph.parent.child).to.eql({ '#': 'parent/child' });
 		});
 	});
@@ -304,7 +305,7 @@ describe('Reported issues', function () {
 					.get(key)
 					.put('hi', (ack) => errors.push(ack.err), { opt: { cert } });
 				await wait(500);
-				return !errors.some(Boolean) && key in gun._.graph['~' + alice.pub];
+				return !errors.some((err) => err && err !== NO_ACK) && key in gun._.graph['~' + alice.pub];
 			};
 			expect(await write('in/a')).to.be(true);
 			expect(await write('in/z')).to.be(false);

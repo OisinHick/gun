@@ -1,22 +1,22 @@
 ;(function(){
 
 let STATES_PER_MS;
-let statesThisMs;
 let last; // without the drift
 require('./shim');
 // State() returns a rising state number: the current ms time (+ State.drift), plus a small
 // fractional counter (N/999) when called repeatedly within the same ms, so it does not repeat
-// (unless the clock of the machine is set back).
+// Clocks are corrected all the time, also backwards. The state goes on rising then, or the next write would
+// look older than the one before and be lost. Only when the clock is set back far does the state follow it,
+// because other peers put off writes from the future.
+const STEP_BACK_MAX = 5000;
 // State.is(node, key) reads a field's state from node._['>'] (-Infinity if missing).
 // State.ify(node, key, state, val, soul) writes the value and its state (and soul) onto a node.
 function State() {
 	const now = Date.now();
-	if (last < now) {
-		statesThisMs = 0;
+	if (last < now || last - now > STEP_BACK_MAX) {
 		last = now;
 	} else {
-		statesThisMs += 1;
-		last = now + statesThisMs / STATES_PER_MS;
+		last += 1 / STATES_PER_MS;
 	}
 	return last + State.drift;
 }
@@ -24,7 +24,6 @@ State.drift = 0;
 // WARNING! On machines much faster than those of 2016, raise STATES_PER_MS by orders of magnitude so
 // that processing never outpaces the decimal resolution. (Larger numbers reduce state accuracy.)
 const NEVER = -Infinity;
-statesThisMs = 0;
 STATES_PER_MS = 999;
 last = NEVER;
 const hasOwn = Object.prototype.hasOwnProperty;

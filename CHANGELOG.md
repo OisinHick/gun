@@ -53,6 +53,7 @@ Code cleanup, and many functions that did not work now do. The API and the forma
 - Fixed: `as.js` starts with any text in the hash of the URL, and fields update again after editing.
 - Fixed: `gun.load()` waits for linked nodes that are still on their way, so it gives all of a large list (issue 1346). When a linked node is empty or cannot be found, it calls back after about a second.
 - Fixed: a write is answered after 0.1 instead of 9 seconds (`No ACK yet`) when there are no peers and no storage (issue 997).
+- Fixed: a write could be lost when the clock of the computer was corrected backwards, even by a millisecond.
 - Removed: tests that nothing used or that repeated others. `test/README.md` describes the rest.
 
 ## 0.2020.x

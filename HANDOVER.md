@@ -12,7 +12,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 | What | Result |
 |---|---|
 | Code | seven reviews: core, network and server, storage, plugins, examples, tests: merged. SEA: see above |
-| Issues | [docs/issues.md](./docs/issues.md) has a result for each. 20 bugs were fixed, 3 of them on the SEA branch |
+| Issues | [docs/issues.md](./docs/issues.md) has a result for each. 21 bugs were fixed, 3 of them on the SEA branch |
 | Branches | 16 removed from the fork, see [docs/branches.md](./docs/branches.md) |
 | Documentation | new README, `docs/`, `lib/README.md`, `examples/README.md`, `test/README.md`; the wiki is sorted by subject |
 | Changes for users | [CHANGELOG.md](./CHANGELOG.md) |
@@ -40,7 +40,6 @@ Run on 27 December 2026 on commit `557d6eb`, the last one that changes code. How
 
 - **Reporting vulnerabilities (issue 1162).** `SECURITY.md` asks for reports but names no address. The simplest way is to turn on "Private
   vulnerability reporting" in the settings of the fork (Security); it is off. The file can then point to it.
-- **Text that looks like JSON (issue 804):** `SEA.encrypt('4e2')` comes back as the number 400. A fix changes what is stored, so it was left.
 - **GitHub Actions** has never run on the fork. Turn it on once in the "Actions" tab.
 - **`sea-webauthn`** of amark/gun has new features that are merged nowhere: see [docs/branches.md](./docs/branches.md).
 
@@ -57,7 +56,8 @@ Run on 27 December 2026 on commit `557d6eb`, the last one that changes code. How
 - **Relays:** two connections between the same relays can stay open when one of them runs an older version. There is no limit on the
   number of subscriptions of a client. Any client can make a relay try an address once; `fence: 'public'` blocks private ones.
 - **Crash reports:** the address is now in `.email`. A relay that has a file `email` should rename it, because that one is public.
-- **Known limits** from the issues: 592, 997 and 1346 in [docs/issues.md](./docs/issues.md).
+- **Known limits** from the issues: 592 (100,000 reads and writes at once need about 3 GB; it was improved, and the rest is what GUN keeps per
+  item), 997 and 1346 (waiting times that belong to the design, each with an option) in [docs/issues.md](./docs/issues.md).
 
 ## Phases
 

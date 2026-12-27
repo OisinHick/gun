@@ -4,10 +4,10 @@ All 273 issues that were open in [amark/gun](https://github.com/amark/gun/issues
 
 | Result | Issues |
 |---|---|
-| Fixed now | 20 |
+| Fixed now | 22 |
 | Documented | 8 |
-| To decide | 2 |
-| Known limit | 3 |
+| To decide | 1 |
+| Known limit | 2 |
 | Not reproduced | 9 |
 | Works | 164 |
 | Feature request | 44 |
@@ -28,9 +28,11 @@ Real bugs that were fixed because of this check.
 | [976](https://github.com/amark/gun/issues/976) | Confusing error when writing to other user's graph | The reason is logged. Fixed in the SEA review, which is not merged here yet. |
 | [953](https://github.com/amark/gun/issues/953) | Gun in browser is losing events when watching a timeGraph node | `gun.time()` goes on when the minute or hour changes. Was a fault of this fork. |
 | [912](https://github.com/amark/gun/issues/912) | user.create should be async, and it return { err: undefined } when user exist now | Fixed in the SEA review, which is not merged here yet. |
+| [804](https://github.com/amark/gun/issues/804) | SEA decrypts string as number | Text such as '4e2', '1.0' or a long id stays text, also when it was stored before. Text that looks exactly like JSON, such as '400' or 'true', still becomes a number or boolean; `skipParse` gives the text. |
 | [780](https://github.com/amark/gun/issues/780) | With large(ish) dataset, map() only returns object stubs | Long lists are written without reading all items again, and `once().map()` no longer gives the list itself. |
 | [692](https://github.com/amark/gun/issues/692) | Testing outside of browser | `Gun()` works with a global `window` in Node. |
 | [685](https://github.com/amark/gun/issues/685) | Calling .off() directly after .once() results in incomplete data | `once(cb).off()` calls back, also from disk or a relay. |
+| [592](https://github.com/amark/gun/issues/592) | gun unable to handle writes in FOR / WHILE loops | Many writes in one loop kept far more in memory than needed, growing with the square of their number. Memory is still used for each item: write very large amounts in parts. |
 | [541](https://github.com/amark/gun/issues/541) | .off() unsubscribes completely for session | Reads, writes and other listeners go on after `off()`. |
 | [515](https://github.com/amark/gun/issues/515) | open() silent on scalar => {}, errors on scalar => {smth} | `open()` shows an object that replaces a plain value. |
 | [418](https://github.com/amark/gun/issues/418) | Opening two local html files sequentially yields loss of data. (Bug with localStorage?) | `on()`, `load()` and `open()` see the other fields in localStorage. |
@@ -62,7 +64,6 @@ For the owner.
 | Issue | Title | Result |
 |---|---|---|
 | [1162](https://github.com/amark/gun/issues/1162) | Who to contact for security issues | `SECURITY.md` needs an address or form for reports. |
-| [804](https://github.com/amark/gun/issues/804) | SEA decrypts string as number | SEA turns text such as '4e2' into a number. A fix changes what is stored. `skipParse` avoids it. |
 
 ## Known limit
 
@@ -72,7 +73,6 @@ Real, and left as it is.
 |---|---|---|
 | [1346](https://github.com/amark/gun/issues/1346) | load() issue | `load()` answers after the default wait, which can be too early for a lot of data. Pass a longer `wait`. The wiki says so. |
 | [997](https://github.com/amark/gun/issues/997) | Slow callbacks with no peers on a temporary Gun instance | GUN waits for a peer that may still connect. The option `lack` makes the wait shorter. |
-| [592](https://github.com/amark/gun/issues/592) | gun unable to handle writes in FOR / WHILE loops | 100,000 writes in one loop need more than 2 GB of memory. Write in parts, and wait for the callbacks. |
 
 ## Not reproduced
 

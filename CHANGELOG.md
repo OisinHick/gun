@@ -46,6 +46,8 @@ Code cleanup, and many functions that did not work now do. The API and the forma
 - Fixed: a relay that comes back without its data gets it again from clients that listen to it (issue 371).
 - Fixed: `gun.time()` goes on when the minute or hour changes (issue 953). `gun.open()` and `gun.load()` follow links and values that change (515, 364). `lib/ison.js` wrote damaged JSON. `lib/wave.js` plays all its instruments again.
 - Security: `kit/web.js` could run a script from the `#` part of a link.
+- Fixed: many writes in a loop used memory that grew with the square of their number (part of issue 592). Reads that waited for a write that failed are answered.
+- Fixed: SEA gives back text such as `'4e2'`, `'1.0'` or a long id as text, not as a number (issue 804). What is stored does not change.
 - Removed: tests that nothing used or that repeated others. `test/README.md` describes the rest.
 
 ## 0.2020.x

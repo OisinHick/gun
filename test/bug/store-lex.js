@@ -1,13 +1,17 @@
 // A relay must answer every kind of LEX query, also when the node is in its memory already. It used to
 // ignore {'=': key} and {'*': prefix} then (lib/store.js).
 // Run with `npx mocha --exit test/bug/store-lex.js`.
+const fs = require('fs');
 const http = require('http');
+const os = require('os');
+const path = require('path');
 const WebSocket = require('ws');
 const expect = require('../expect');
 const Gun = require('../..');
 
 describe('LEX queries to a relay', function () {
-	const file = 'radatatest_store_lex';
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-store-lex-'));
+	const file = path.join(folder, 'data');
 	let socket;
 	let server;
 	const waiting = new Map();
@@ -22,11 +26,10 @@ describe('LEX queries to a relay', function () {
 	}
 
 	before((done) => {
-		require('../../lib/fsrm')(file);
-		server = http.createServer().listen(0, () => {
-			const gun = Gun({ file, web: server, axe: false, multicast: false });
+		server = http.createServer().listen(0, '127.0.0.1', () => {
+			const gun = Gun({ file, web: server, axe: false, multicast: false, service: false });
 			gun.get('node').put({ a: 1, b: 2 }, () => {
-				socket = new WebSocket('ws://localhost:' + server.address().port + '/gun');
+				socket = new WebSocket('ws://127.0.0.1:' + server.address().port + '/gun');
 				socket.on('open', () => done());
 				socket.on('message', (raw) => {
 					[].concat(JSON.parse(raw)).forEach((msg) => {
@@ -44,7 +47,7 @@ describe('LEX queries to a relay', function () {
 	after(() => {
 		socket.close();
 		server.close();
-		require('../../lib/fsrm')(file);
+		fs.rmSync(folder, { recursive: true, force: true });
 	});
 
 	// Ask everything twice: the first round brings the node into memory.

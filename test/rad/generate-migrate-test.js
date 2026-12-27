@@ -8,9 +8,10 @@ let OLD2020_DIR;
 let OLD_DIR;
 let GITHUB_INDEX;
 let REPO_ROOT;
-let RadiskLib;
+let decode;
 let RadixLib;
 
+// A generator, not a test: it replaces the tracked fixtures of migrate.js.
 // Generates real historical RAD datasets in test/rad/old/, plus the ES5 bundle old/snapshots.js used by migrate.js,
 // by running the published npm releases 0.2019.627, 0.2019.1228, 0.2020.421 and 0.2020.1241 in child processes.
 //
@@ -27,7 +28,7 @@ const assert = require('assert');
 const childProcess = require('child_process');
 const execFileSync = childProcess.execFileSync;
 RadixLib = require(path.resolve(__dirname, '../../lib/radix'));
-RadiskLib = require(path.resolve(__dirname, '../../lib/radisk'));
+decode = require(path.resolve(__dirname, '../../lib/radmigtmp')).decode; // reads the old text format
 
 const RAD_TEST_DIR = __dirname;
 REPO_ROOT = path.resolve(RAD_TEST_DIR, '../..');
@@ -86,7 +87,9 @@ function resolvePeer(version) {
 				if (packageInfo && packageInfo.version === '0.2020.1241') {
 					return sibling;
 				}
-			} catch (e) {}
+			} catch (e) {
+				// not a usable copy: install the release instead
+			}
 		}
 	}
 	const installRoot = path.join(CACHE_DIR, 'gun_' + version);
@@ -259,7 +262,7 @@ function parseRadText(raw) {
 			return;
 		}
 		const decodeInfo = {};
-		const decoded = RadiskLib.decode(text.slice(separatorIndex), decodeInfo);
+		const decoded = decode(text.slice(separatorIndex), decodeInfo);
 		if (!decodeInfo.i) {
 			return;
 		}
@@ -398,7 +401,7 @@ function extractNameValue(value, esc) {
 	if (typeof value === 'string' && value.indexOf(esc) === 0) {
 		const stateMarkerIndex = value.lastIndexOf('>');
 		if (stateMarkerIndex >= 0) {
-			return RadiskLib.decode(value.slice(0, stateMarkerIndex), null, esc);
+			return decode(value.slice(0, stateMarkerIndex), null, esc);
 		}
 	}
 	return undefined;
@@ -424,7 +427,9 @@ function auditDirtyDir(dir) {
 			let decodedKey = key;
 			try {
 				decodedKey = decodeURIComponent(key);
-			} catch (e) {}
+			} catch (e) {
+				// not encoded: use the name as it is
+			}
 			dirEntries[decodedKey] = 1;
 			dirList.push(decodedKey);
 		});
@@ -451,7 +456,9 @@ function auditDirtyDir(dir) {
 		chunkName = fileName;
 		try {
 			chunkName = decodeURIComponent(fileName);
-		} catch (e) {}
+		} catch (e) {
+			// not encoded: use the name as it is
+		}
 		if (fileName !== '!' && !dirEntries[chunkName]) {
 			orphaned.push(fileName);
 		}
@@ -570,9 +577,7 @@ function writeDirtyEraWithPeer(spec, moduleDir, outputDir, workDir) {
 				}
 				sleepSync(15);
 			}
-			try {
-				child.kill('SIGKILL');
-			} catch (e) {}
+			child.kill('SIGKILL');
 			sleepSync(60);
 		} else {
 			try {
@@ -838,17 +843,18 @@ DIRTY_SPECS = [
 	}
 ];
 
-// Regenerates and verifies every dataset, then writes the snapshots.js bundle.
+// Generates and verifies every dataset in a temporary folder. Only when all of them are good are they copied to
+// test/rad/old, with the snapshots.js bundle, so a failure leaves the tracked fixtures as they are.
 function generateSnapshots() {
-	ensureDir(OLD_DIR);
-	rmDir(path.join(OLD_DIR, '0.2020.1241-burst'));
 	const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-gen-mig-'));
+	const newDir = path.join(workDir, 'old');
+	ensureDir(newDir);
 	const bundle = {};
 	try {
 		for (let i = 0; i < STANDARD_ERAS.length; i++) {
 			const version = STANDARD_ERAS[i];
 			const moduleDir = resolvePeer(version);
-			const eraDir = path.join(OLD_DIR, version);
+			const eraDir = path.join(newDir, version);
 			const genMeta = writeStandardEraWithPeer(version, moduleDir, eraDir, workDir);
 			const meta = {
 				era: version,
@@ -867,7 +873,7 @@ function generateSnapshots() {
 		for (let specIndex = 0; specIndex < DIRTY_SPECS.length; specIndex++) {
 			const spec = DIRTY_SPECS[specIndex];
 			const dirtyModDir = resolvePeer(spec.peer);
-			const dirtyDir = path.join(OLD_DIR, spec.era);
+			const dirtyDir = path.join(newDir, spec.era);
 			const dirtyAudit = writeDirtyEraWithPeer(spec, dirtyModDir, dirtyDir, workDir);
 			assert(
 				spec.accept(dirtyAudit),
@@ -910,6 +916,11 @@ function generateSnapshots() {
 			'}());',
 			''
 		].join('\n');
+		ensureDir(OLD_DIR);
+		fs.readdirSync(newDir).forEach((era) => {
+			rmDir(path.join(OLD_DIR, era));
+			copyDirFiles(path.join(newDir, era), path.join(OLD_DIR, era));
+		});
 		fs.writeFileSync(path.join(OLD_DIR, 'snapshots.js'), bundleSource, 'utf8');
 
 		const summary = {};
@@ -1191,9 +1202,7 @@ function spawnChildWithSignal(script, env, signal, killAfterGoMs, cwd) {
 		let armed = false;
 		let timer = null;
 		const safetyTimer = setTimeout(() => {
-			try {
-				child.kill('SIGKILL');
-			} catch (e) {}
+			child.kill('SIGKILL');
 		}, 8000);
 		child.stdout.on('data', (chunk) => {
 			stdout += chunk;
@@ -1205,9 +1214,7 @@ function spawnChildWithSignal(script, env, signal, killAfterGoMs, cwd) {
 			) {
 				armed = true;
 				timer = setTimeout(() => {
-					try {
-						child.kill(signal || 'SIGKILL');
-					} catch (e) {}
+					child.kill(signal || 'SIGKILL');
 				}, killAfterGoMs);
 			}
 		});

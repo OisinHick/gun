@@ -1,92 +1,43 @@
 // Regression test for issue 686: the string "null" must be stored as a string, not turned into null.
-// Run with mocha under Node, or in a browser page that already loaded Gun and SEA.
-describe('Gun', function () {
-	let root;
+// Run with `npx mocha --exit test/bug/686.js`.
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const expect = require('../expect');
+const Gun = require('../../gun');
+require('../../lib/store');
+require('../../lib/rfs');
+require('../../sea');
 
-	// Wipe storage left by earlier runs, then load Gun (an already loaded browser build is reused).
-	// Each step may fail in one of the environments (Node or browser), so errors are ignored.
-	(function () {
-		let env;
-		if (typeof global !== 'undefined') {
-			env = global;
-		}
-		if (typeof window !== 'undefined') {
-			env = window;
-		}
-		root = env.window ? env.window : global;
-		try {
-			if (env.window && root.localStorage) {
-				root.localStorage.clear();
-			}
-		} catch (e) {}
-		try {
-			localStorage.clear();
-		} catch (e) {}
-		try {
-			indexedDB.deleteDatabase('radatatest');
-		} catch (e) {}
-		try {
-			require('fs').unlinkSync('data.json');
-		} catch (e) {}
-		try {
-			require('../../lib/fsrm')('', 'radatatest');
-		} catch (e) {}
-		try {
-			global.expect = require('../expect');
-		} catch (e) {}
+describe('Issue 686', function () {
+	this.timeout(10000);
+	const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-686-'));
+	const options = { file: path.join(folder, 'data'), localStorage: false, multicast: false, axe: false };
+	after(() => fs.rmSync(folder, { recursive: true, force: true }));
 
-		if (root.Gun) {
-			root.Gun.TESTING = true;
-		} else {
-			root.Gun = require('../../gun');
-			root.Gun.TESTING = true;
-			Gun.serve = require('../../lib/serve');
-			require('../../lib/store');
-			require('../../lib/rfs');
-			require('../../sea.js');
-		}
-	})(this);
-	const opt = { file: 'radatatest' };
-	describe('SEA', () => {
-		it('put null string', (done) => {
-			const gun = Gun(opt);
-			gun
-				.get('test')
-				.get('key')
-				.put('null', (ack) => {
-					expect(ack.err).to.not.be.ok();
-					gun
-						.get('test')
-						.get('key')
-						.once((storedValue) => {
-							expect(storedValue === 'null').to.be(true);
-							done();
-						});
-				});
+	// Saves the string "null" below `chain` and reads it back.
+	function putAndRead(chain, done) {
+		const ref = chain.get('test').get('key');
+		ref.put('null', (ack) => {
+			expect(ack.err).to.not.be.ok();
+			ref.once((value) => {
+				expect(value).to.be('null');
+				done();
+			});
 		});
-		it('put null string in user land', (done) => {
-			const gun = Gun(opt);
-			const user = gun.user();
-			const credentials = { a: 'usr', p: 'password' };
-			const value = 'null';
-			user.create(credentials.a, credentials.p, (ack) => {
+	}
+
+	it('put null string', (done) => {
+		putAndRead(Gun(options), done);
+	});
+
+	it('put null string in user land', (done) => {
+		const user = Gun(options).user();
+		user.create('usr', 'password', (ack) => {
+			expect(ack.err).to.not.be.ok();
+			user.auth('usr', 'password', (ack) => {
 				expect(ack.err).to.not.be.ok();
-				const usr = user.auth(credentials.a, credentials.p, (ack) => {
-					expect(ack.err).to.not.be.ok();
-					usr
-						.get('test')
-						.get('key')
-						.put(value, (ack) => {
-							expect(ack.err).to.not.be.ok();
-							usr
-								.get('test')
-								.get('key')
-								.once((storedValue) => {
-									expect(storedValue === value).to.be(true); // must stay the string "null"
-									done();
-								});
-						});
-				});
+				putAndRead(user, done);
 			});
 		});
 	});

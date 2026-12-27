@@ -2,8 +2,8 @@
 // the middle of writes, and the temporary migration code in lib/radmigtmp.js.
 // Run with `mocha --exit test/rad/migrate.js`, or in a browser page that already loaded Gun and RAD.
 //
-// Fixtures come from test/rad/old/ and test/rad/old2020json/ (see generate-migrate-test.js); tests that need them
-// pass without checking anything when snapshots.js is missing. Data for the 'current' era is written by this run.
+// Fixtures come from test/rad/old/ and test/rad/old2020json/ (see generate-migrate-test.js); a browser
+// page that did not load snapshots.js skips the tests that need it. Data for the 'current' era is written by this run.
 // Terms: '%1C' is the file that lists all data files; a "tombstoned" file is listed there with a falsy value;
 // "mislocated" keys are stored in a file they do not belong in; "orphans" are files missing from the list.
 let Gun;
@@ -30,7 +30,9 @@ let root;
 
 	try {
 		global.expect = require('../expect');
-	} catch (e) {}
+	} catch (e) {
+		// a browser has no require: its page has loaded expect.js
+	}
 })(this);
 
 (function () {
@@ -117,7 +119,9 @@ let root;
 					if (Gun.window.localStorage) {
 						Gun.window.localStorage.removeItem(storageKey);
 					}
-				} catch (e) {}
+				} catch (e) {
+					// the browser blocks localStorage, so there is nothing to remove
+				}
 				dirKey = encodeURIComponent(String.fromCharCode(28));
 				rawFiles[dirKey] = JSON.stringify({ '!': { '': 1 }, p500: { '': 1 }, p800: { '': 1 } });
 				rawFiles['!'] = JSON.stringify({ a_1: { '': 'ok_a' } });
@@ -170,7 +174,9 @@ let root;
 									if (Gun.window.localStorage) {
 										Gun.window.localStorage.removeItem(storageKey);
 									}
-								} catch (e) {}
+								} catch (e) {
+									// the browser blocks localStorage, so there is nothing to remove
+								}
 								done();
 							});
 						});
@@ -189,17 +195,9 @@ let root;
 			quarantineDir = corruptPath + '.files';
 			function cleanUp() {
 				delete Radisk.has[dir];
-				try {
-					fs.rmSync(dir, { recursive: true, force: true });
-				} catch (e) {}
-				try {
-					fs.rmSync(quarantineDir, { recursive: true, force: true });
-				} catch (e) {}
-				try {
-					if (fs.existsSync(corruptPath)) {
-						fs.unlinkSync(corruptPath);
-					}
-				} catch (e) {}
+				fs.rmSync(dir, { recursive: true, force: true });
+				fs.rmSync(quarantineDir, { recursive: true, force: true });
+				fs.rmSync(corruptPath, { force: true });
 			}
 
 			try {
@@ -423,14 +421,8 @@ let root;
 			corruptPath = path.join(path.dirname(dir), 'old_' + path.basename(dir) + '_corrupted');
 			function cleanUp() {
 				delete Radisk.has[dir];
-				try {
-					fs.rmSync(dir, { recursive: true, force: true });
-				} catch (e) {}
-				try {
-					if (fs.existsSync(corruptPath)) {
-						fs.unlinkSync(corruptPath);
-					}
-				} catch (e) {}
+				fs.rmSync(dir, { recursive: true, force: true });
+				fs.rmSync(corruptPath, { force: true });
 			}
 
 			try {
@@ -668,14 +660,8 @@ let root;
 						corruptPath = path.join(path.dirname(tempDir), 'old_' + path.basename(tempDir) + '_corrupted');
 						function cleanUp() {
 							delete Radisk.has[tempDir];
-							try {
-								fs.rmSync(tempDir, { recursive: true, force: true });
-							} catch (e) {}
-							try {
-								if (fs.existsSync(corruptPath)) {
-									fs.unlinkSync(corruptPath);
-								}
-							} catch (e) {}
+							fs.rmSync(tempDir, { recursive: true, force: true });
+							fs.rmSync(corruptPath, { force: true });
 						}
 						try {
 							fs.writeFileSync(
@@ -714,12 +700,19 @@ let root;
 	});
 
 	isBrowser = !!Gun.window;
-	SNAPSHOTS = null;
-	try {
-		SNAPSHOTS = require('./old/snapshots');
-	} catch (e) {}
-	if (!SNAPSHOTS && isBrowser) {
-		SNAPSHOTS = Gun.window.RAD_OLD_SNAPSHOTS || null;
+	// In a browser the page has to load old/snapshots.js itself; in Node a missing file is an error.
+	SNAPSHOTS = isBrowser ? Gun.window.RAD_OLD_SNAPSHOTS : require('./old/snapshots');
+
+	// Skip a test (given its context) that cannot run here.
+	function needSnapshots(test) {
+		if (!SNAPSHOTS) {
+			test.skip();
+		}
+	}
+	function needNode(test) {
+		if (isBrowser) {
+			test.skip();
+		}
 	}
 
 	const HISTORICAL_ERAS = ['0.2019.627', '0.2019.1228', '0.2020.421', '0.2020.1241'];
@@ -741,30 +734,11 @@ let root;
 		return (number < 10 ? '0' : '') + number;
 	}
 
-	// Deletes a file or folder recursively; ignores errors and does nothing in browsers.
+	// Deletes a file or folder; does nothing in browsers. Retries, because a child process that was just killed may still
+	// be writing there.
 	function rmTree(targetPath) {
-		if (!targetPath || !fsModule || !fsModule.existsSync(targetPath)) {
-			return;
-		}
-		if (fsModule.rmSync) {
-			try {
-				fsModule.rmSync(targetPath, { recursive: true, force: true });
-				return;
-			} catch (e) {}
-		}
-		const stats = fsModule.statSync(targetPath);
-		if (stats.isDirectory()) {
-			const entries = fsModule.readdirSync(targetPath);
-			for (let i = 0; i < entries.length; i++) {
-				rmTree(pathModule.join(targetPath, entries[i]));
-			}
-			try {
-				fsModule.rmdirSync(targetPath);
-			} catch (e) {}
-		} else {
-			try {
-				fsModule.unlinkSync(targetPath);
-			} catch (e) {}
+		if (targetPath && fsModule) {
+			fsModule.rmSync(targetPath, { recursive: true, force: true, maxRetries: 5 });
 		}
 	}
 
@@ -1078,11 +1052,7 @@ let root;
 					resetInstanceCache(dir);
 					rmTree(dir);
 					rmTree(corruptPath + '.files');
-					try {
-						if (fsModule.existsSync(corruptPath)) {
-							fsModule.unlinkSync(corruptPath);
-						}
-					} catch (e) {}
+					fsModule.rmSync(corruptPath, { force: true });
 				}
 			};
 		}
@@ -1093,7 +1063,9 @@ let root;
 			if (Gun.window.localStorage) {
 				Gun.window.localStorage.removeItem(storageKey);
 			}
-		} catch (e) {}
+		} catch (e) {
+			// the browser blocks localStorage, so there is nothing to remove
+		}
 		const memFiles = cloneFiles(snapshot.files);
 		if (mutateFiles) {
 			mutateFiles(memFiles, storeName);
@@ -1138,7 +1110,9 @@ let root;
 					if (Gun.window.localStorage) {
 						Gun.window.localStorage.removeItem(storageKey);
 					}
-				} catch (e) {}
+				} catch (e) {
+					// the browser blocks localStorage, so there is nothing to remove
+				}
 			}
 		};
 	}
@@ -1347,7 +1321,9 @@ let root;
 				let decodedKey = key;
 				try {
 					decodedKey = decodeURIComponent(key);
-				} catch (e) {}
+				} catch (e) {
+					// not encoded: use the name as it is
+				}
 				dirKeys.push(decodedKey);
 				listed[decodedKey] = 1;
 			});
@@ -1376,7 +1352,9 @@ let root;
 			chunkName = fileName;
 			try {
 				chunkName = decodeURIComponent(fileName);
-			} catch (e) {}
+			} catch (e) {
+				// not encoded: use the name as it is
+			}
 			if (fileName !== '!' && !listed[chunkName]) {
 				orphans++;
 			}
@@ -1422,9 +1400,6 @@ let root;
 		function runStandardEraUpgradeTest(era, done) {
 			let finished;
 			let env;
-			if (era !== 'current' && !SNAPSHOTS) {
-				return done();
-			}
 			env = setupSnapshotEnv(era);
 			const meta = env.meta;
 			finished = false;
@@ -1500,19 +1475,23 @@ let root;
 				.catch(finish);
 		}
 
-		it('upgrades, writes splits, and cold-restarts real 0.2019.627 (.rad format + %1B %1C)', (done) => {
+		it('upgrades, writes splits, and cold-restarts real 0.2019.627 (.rad format + %1B %1C)', function (done) {
+			needSnapshots(this);
 			runStandardEraUpgradeTest('0.2019.627', done);
 		});
 
-		it('upgrades, writes splits, and cold-restarts real 0.2019.1228 (late-2019 JSON + %1B %1C + SEA)', (done) => {
+		it('upgrades, writes splits, and cold-restarts real 0.2019.1228 (late-2019 JSON + %1B %1C + SEA)', function (done) {
+			needSnapshots(this);
 			runStandardEraUpgradeTest('0.2019.1228', done);
 		});
 
-		it('upgrades, writes splits, and cold-restarts real 0.2020.421 (early-2020 JSON + SEA)', (done) => {
+		it('upgrades, writes splits, and cold-restarts real 0.2020.421 (early-2020 JSON + SEA)', function (done) {
+			needSnapshots(this);
 			runStandardEraUpgradeTest('0.2020.421', done);
 		});
 
-		it('upgrades, writes splits, and cold-restarts real 0.2020.1241 (npm release + SEA)', (done) => {
+		it('upgrades, writes splits, and cold-restarts real 0.2020.1241 (npm release + SEA)', function (done) {
+			needSnapshots(this);
 			runStandardEraUpgradeTest('0.2020.1241', done);
 		});
 
@@ -1524,9 +1503,6 @@ let root;
 		function runDirtyEraUpgradeTest(era, done) {
 			let finished;
 			let env;
-			if (!SNAPSHOTS) {
-				return done();
-			}
 			env = setupSnapshotEnv(era);
 			const meta = env.meta;
 			finished = false;
@@ -1619,19 +1595,23 @@ let root;
 				.catch(finish);
 		}
 
-		it('upgrades and fully self-heals organically dirty 0.2019.627-dirty (.rad mislocated & duplicates)', (done) => {
+		it('upgrades and fully self-heals organically dirty 0.2019.627-dirty (.rad mislocated & duplicates)', function (done) {
+			needSnapshots(this);
 			runDirtyEraUpgradeTest('0.2019.627-dirty', done);
 		});
 
-		it('upgrades and fully self-heals organically dirty 0.2019.1228-dirty (JSON mislocated & duplicates via chained salvage)', (done) => {
+		it('upgrades and fully self-heals organically dirty 0.2019.1228-dirty (JSON mislocated & duplicates via chained salvage)', function (done) {
+			needSnapshots(this);
 			runDirtyEraUpgradeTest('0.2019.1228-dirty', done);
 		});
 
-		it('upgrades and recovers organically SIGKILL-crashed 0.2020.421-dirty snapshot', (done) => {
+		it('upgrades and recovers organically SIGKILL-crashed 0.2020.421-dirty snapshot', function (done) {
+			needSnapshots(this);
 			runDirtyEraUpgradeTest('0.2020.421-dirty', done);
 		});
 
-		it('upgrades and reconciles organically burst-orphaned 0.2020.1241-dirty snapshot', (done) => {
+		it('upgrades and reconciles organically burst-orphaned 0.2020.1241-dirty snapshot', function (done) {
+			needSnapshots(this);
 			runDirtyEraUpgradeTest('0.2020.1241-dirty', done);
 		});
 
@@ -1663,7 +1643,9 @@ let root;
 					if (Gun.window.localStorage) {
 						Gun.window.localStorage.removeItem(corruptPath);
 					}
-				} catch (e) {}
+				} catch (e) {
+					// the browser blocks localStorage, so there is nothing to remove
+				}
 				const memStore = makeMemStore({});
 				options = {
 					file: dir,
@@ -1688,17 +1670,15 @@ let root;
 				if (!isBrowser) {
 					rmTree(dir);
 					rmTree(corruptPath + '.files');
-					try {
-						if (fsModule.existsSync(corruptPath)) {
-							fsModule.unlinkSync(corruptPath);
-						}
-					} catch (e) {}
+					fsModule.rmSync(corruptPath, { force: true });
 				} else {
 					try {
 						if (Gun.window.localStorage) {
 							Gun.window.localStorage.removeItem(corruptPath);
 						}
-					} catch (e) {}
+					} catch (e) {
+						// the browser blocks localStorage, so there is nothing to remove
+					}
 				}
 				done(err);
 			}
@@ -1788,12 +1768,10 @@ let root;
 				.catch(finish);
 		});
 
-		it('upgrades existing repo fixture test/rad/old2020json/ cleanly without modifying fixture', (done) => {
+		it('upgrades existing repo fixture test/rad/old2020json/ cleanly without modifying fixture', function (done) {
 			let finished;
 			let env;
-			if (!SNAPSHOTS) {
-				return done();
-			}
+			needSnapshots(this);
 			env = setupSnapshotEnv('old2020json');
 			finished = false;
 			function finish(err) {
@@ -1828,10 +1806,8 @@ let root;
 				.catch(finish);
 		});
 
-		it('authenticates and reads encrypted/signed SEA user profiles from 0.2019.1228, 0.2020.421, 0.2020.1241, and current in Node', (done) => {
-			if (isBrowser || !SNAPSHOTS) {
-				return done();
-			}
+		it('authenticates and reads encrypted/signed SEA user profiles from 0.2019.1228, 0.2020.421, 0.2020.1241, and current in Node', function (done) {
+			needNode(this);
 			const seaWorkDir = fsModule.mkdtempSync(pathModule.join(osModule.tmpdir(), 'rad-mig-sea-auth-'));
 			const eras = ['0.2019.1228', '0.2020.421', '0.2020.1241'];
 			const dirs = [];
@@ -1952,13 +1928,11 @@ let root;
 			}, done);
 		});
 
-		it('survives fuzzed real 0.2019.627 .rad files (targeted, dropped dir & 10 seeded mutations)', (done) => {
+		it('survives fuzzed real 0.2019.627 .rad files (targeted, dropped dir & 10 seeded mutations)', function (done) {
 			let idx;
 			let cases;
 			let dirKey;
-			if (!SNAPSHOTS) {
-				return done();
-			}
+			needSnapshots(this);
 			dirKey = encodeURIComponent(String.fromCharCode(28));
 			const targetFile = 'p08%1Blink';
 			const originalContent = SNAPSHOTS['0.2019.627'].files[targetFile];
@@ -2166,18 +2140,14 @@ let root;
 			nextCase();
 		});
 
-		it('survives fuzzed JSON chunks, hardened yson, and orphan reconciliation across 0.2019.1228, 0.2020.421, 0.2020.1241, and current', (done) => {
+		it('survives fuzzed JSON chunks, hardened yson, and orphan reconciliation across 0.2019.1228, 0.2020.421, 0.2020.1241, and current', function (done) {
 			let dirKey;
-			if (!SNAPSHOTS) {
-				return done();
-			}
+			needSnapshots(this);
 			dirKey = encodeURIComponent(String.fromCharCode(28));
 
 			function testYsonDirect() {
 				if (!isBrowser && !JSON.parseAsync) {
-					try {
-						require('../../lib/yson');
-					} catch (e) {}
+					require('../../lib/yson');
 				}
 				if (!JSON.parseAsync) {
 					return Promise.resolve();
@@ -2388,11 +2358,9 @@ let root;
 				.catch(done);
 		});
 
-		it('handles troublemaker payloads across all 5 versions (prototype-colliding keys, mixed HAM salvage, and bad leaf values)', (done) => {
+		it('handles troublemaker payloads across all 5 versions (prototype-colliding keys, mixed HAM salvage, and bad leaf values)', function (done) {
 			let ESCAPE;
-			if (!SNAPSHOTS) {
-				return done();
-			}
+			needSnapshots(this);
 			ESCAPE = String.fromCharCode(27);
 
 			// 3a: Prototype-colliding keys injected into chunk '!' across ALL 5 versions (with migrate on & off)
@@ -2681,11 +2649,9 @@ let root;
 			}, done);
 		});
 
-		it('handles corrupted SEA user auth, profile, and alias chunks without crashing while healthy users work across 2019, 2020, and current (Node SEA)', (done) => {
+		it('handles corrupted SEA user auth, profile, and alias chunks without crashing while healthy users work across 2019, 2020, and current (Node SEA)', function (done) {
 			let seaWorkDir;
-			if (isBrowser || !SNAPSHOTS) {
-				return done();
-			}
+			needNode(this);
 			seaWorkDir = fsModule.mkdtempSync(pathModule.join(osModule.tmpdir(), 'rad-mig-sea-corrupt-'));
 
 			// Writes a damaged copy of an era to disk for the child process, and returns its description.
@@ -2877,12 +2843,10 @@ let root;
 			);
 		});
 
-		it('isolates SEA chunk corruption in graph mode cleanly across 0.2019.1228, 0.2020.421, 0.2020.1241, and current (Node & Browser)', (done) => {
+		it('isolates SEA chunk corruption in graph mode cleanly across 0.2019.1228, 0.2020.421, 0.2020.1241, and current (Node & Browser)', function (done) {
 			let dirKey;
 			let seaEras;
-			if (!SNAPSHOTS) {
-				return done();
-			}
+			needSnapshots(this);
 			seaEras = ['0.2019.1228', '0.2020.421', '0.2020.1241', 'current'];
 			dirKey = encodeURIComponent(String.fromCharCode(28));
 
@@ -2978,10 +2942,8 @@ let root;
 			};
 		}
 
-		it('upgrades clean snapshots across all 5 versions without store.list (RindexedDB mode)', (done) => {
-			if (!SNAPSHOTS) {
-				return done();
-			}
+		it('upgrades clean snapshots across all 5 versions without store.list (RindexedDB mode)', function (done) {
+			needSnapshots(this);
 
 			function runEra(idx) {
 				if (idx >= ALL_ERAS.length) {
@@ -3066,11 +3028,9 @@ let root;
 			runEra(0);
 		});
 
-		it('survives corrupted %1C directory and corrupted chunk across all 5 versions without store.list (RindexedDB mode)', (done) => {
+		it('survives corrupted %1C directory and corrupted chunk across all 5 versions without store.list (RindexedDB mode)', function (done) {
 			let dirKey;
-			if (!SNAPSHOTS) {
-				return done();
-			}
+			needSnapshots(this);
 			dirKey = encodeURIComponent(String.fromCharCode(28));
 
 			function runCorruptNoList(idx) {
@@ -3143,10 +3103,8 @@ let root;
 			runCorruptNoList(0);
 		});
 
-		it('accumulates old_*_corrupted across 3 restarts and preserves tombstones across all 5 versions', (done) => {
-			if (!SNAPSHOTS) {
-				return done();
-			}
+		it('accumulates old_*_corrupted across 3 restarts and preserves tombstones across all 5 versions', function (done) {
+			needSnapshots(this);
 
 			function runLifecycle(era) {
 				const dirKey = encodeURIComponent(String.fromCharCode(28));
@@ -3286,10 +3244,8 @@ let root;
 			}, done);
 		});
 
-		it('mirrors corruption stats into lib/stats.js stay.old_radata_corrupted across all 5 versions in Node', (done) => {
-			if (isBrowser || !SNAPSHOTS) {
-				return done();
-			}
+		it('mirrors corruption stats into lib/stats.js stay.old_radata_corrupted across all 5 versions in Node', function (done) {
+			needNode(this);
 			const repoRoot = pathModule.resolve(__dirname, '../..');
 			const tempParent = fsModule.mkdtempSync(pathModule.join(osModule.tmpdir(), 'rad-stats-wrap-'));
 			const entries = [];
@@ -3379,11 +3335,7 @@ let root;
 				(err, stdout, stderr) => {
 					rmTree(tempParent);
 					for (let fileIndex = 0; fileIndex < cleanupFiles.length; fileIndex++) {
-						try {
-							if (fsModule.existsSync(cleanupFiles[fileIndex])) {
-								fsModule.unlinkSync(cleanupFiles[fileIndex]);
-							}
-						} catch (e) {}
+						fsModule.rmSync(cleanupFiles[fileIndex], { force: true });
 					}
 					if (err) {
 						done(new Error('Stats mirror child failed: ' + (stderr || stdout || err.message)));
@@ -3412,9 +3364,7 @@ let root;
 				let armed = false;
 				let timer = null;
 				const safetyTimer = setTimeout(() => {
-					try {
-						child.kill('SIGKILL');
-					} catch (e) {}
+					child.kill('SIGKILL');
 				}, 9000);
 				child.stdout.on('data', (chunk) => {
 					result += chunk;
@@ -3426,9 +3376,7 @@ let root;
 					) {
 						armed = true;
 						timer = setTimeout(() => {
-							try {
-								child.kill(signal || 'SIGKILL');
-							} catch (e) {}
+							child.kill(signal || 'SIGKILL');
 						}, killAfterGoMs);
 					}
 				});
@@ -3682,16 +3630,14 @@ let root;
 				.catch(finish);
 		});
 
-		it('survives mid-upgrade SIGKILL crashes across all 8 historical snapshots and old2020json', (done) => {
+		it('survives mid-upgrade SIGKILL crashes across all 8 historical snapshots and old2020json', function (done) {
 			let upgVerify;
 			let upgWriter;
 			let finished;
 			let snapNames;
 			let tempRoot;
 			let repoRoot;
-			if (isBrowser || !SNAPSHOTS) {
-				return done();
-			}
+			needNode(this);
 			repoRoot = pathModule.resolve(__dirname, '../..');
 			tempRoot = fsModule.mkdtempSync(pathModule.join(osModule.tmpdir(), 'rad-upg-sigkill-'));
 			snapNames = HISTORICAL_ERAS.concat(DIRTY_ERAS).concat(['old2020json']);

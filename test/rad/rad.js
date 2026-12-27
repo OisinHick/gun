@@ -332,6 +332,7 @@ var Gun;
 				Radix.map(
 					radix,
 					(value, key) => {
+						expect(all[key]).to.be(key); // nothing outside the range
 						delete all[key];
 					},
 					{ start, end }
@@ -358,6 +359,7 @@ var Gun;
 				Radix.map(
 					radix,
 					(value, key) => {
+						expect(all[key]).to.be(key); // nothing outside the range
 						delete all[key];
 					},
 					{ start, end }
@@ -367,16 +369,19 @@ var Gun;
 			});
 
 			it('radix reverse item', (done) => {
+				let found;
 				const opt = { reverse: 1, end: 'iesogon' };
 				Radix.map(
 					radix,
 					(value, key) => {
 						expect(key).to.be('ieso');
 						expect(value).to.be(96);
+						found = true;
 						return true;
 					},
 					opt
 				);
+				expect(found).to.be(true);
 				done();
 			});
 
@@ -819,45 +824,27 @@ var Gun;
 			});
 
 			it('read contacts fresh', (done) => {
-				let timer;
 				const gun = Gun({ chunk: chunkSize });
-				const all = {};
 				const find = 'b';
-				names.forEach((name) => {
-					name = name.toLowerCase();
-					if (name.indexOf(find) == 0) {
-						all[name] = true;
-					}
-				});
-				gun
-					.get('names')
-					.map()
-					.once((data, key) => {
+				const wanted = names.map((name) => name.toLowerCase()).filter((name) => name.startsWith(find));
+
+				// Reads the contacts that `chain` finds and calls next() once each wanted one was seen.
+				function readAll(chain, next) {
+					const missing = new Set(wanted);
+					chain.map().once((data, key) => {
 						expect(data.name).to.be.ok();
 						expect(data.age).to.be.ok();
-						delete all[key];
-						if (!Object.empty(all)) {
-							return;
+						if (missing.delete(key) && !missing.size) {
+							next();
 						}
-						clearTimeout(timer);
-						timer = setTimeout(() => {
-							expect(Object.empty(all)).to.be.ok();
-							done();
-							setTimeout(() => {
-								gun
-									.get('names')
-									.get({ '.': { '*': find }, '%': 1000 * 100 })
-									.once()
-									.map()
-									.once((data) => {
-										expect(data.name).to.be.ok();
-										expect(data.age).to.be.ok();
-									});
-							}, 500);
-						}, 100);
 					});
-			});
+				}
 
+				readAll(gun.get('names'), () => {
+					const range = gun.get('names').get({ '.': { '*': find }, '%': 1000 * 100 });
+					readAll(range.once(), done);
+				});
+			});
 			it('read contacts smaller than cursor', (done) => {
 				let timer;
 				const all = {};
@@ -1183,13 +1170,86 @@ var Gun;
 				);
 			});
 
+			// Saves `before`, then makes the store refuse the files for which isRefused(file, name of the first file) is
+			// true and saves enough keys to force a split. The new keys must report the error, and a new Radisk on the
+			// repaired store must still find everything that was saved before.
+			function runFailingSplit(isRefused, done) {
+				const dir = 'rad_mem_failing_split_' + ++seq;
+				const store = createMemAsyncStore(2);
+				const before = { b_1: 'one', b_2: 'two', b_3: 'three' };
+				const put = store.put;
+				let refusing = false;
+				let refused = 0;
+				let firstFile;
+				store.put = function (file, content, callback) {
+					firstFile = firstFile || file;
+					if (refusing && isRefused(file, firstFile)) {
+						refused++;
+						setTimeout(callback, 2, 'refused');
+						return;
+					}
+					put(file, content, callback);
+				};
+				const open = () => Radisk({ file: dir, chunk: 200, until: 1, store, corruptedFile: false });
+
+				function saveAll(rad, data, next) {
+					const errors = [];
+					let left = Object.keys(data).length;
+					Object.keys(data).forEach((key) => {
+						rad(key, data[key], (err) => {
+							if (err) {
+								errors.push(err);
+							}
+							if (--left === 0) {
+								next(errors);
+							}
+						});
+					});
+				}
+
+				const rad = open();
+				saveAll(rad, before, (errors) => {
+					expect(errors).to.be.eql([]);
+					refusing = true;
+					const after = {};
+					for (let i = 0; i < 20; i++) {
+						after['c_' + (10 + i)] = String.random(30, 'x');
+					}
+					saveAll(rad, after, (errors) => {
+						expect(refused).to.be.above(0);
+						expect(errors.length).to.be(20);
+						refusing = false;
+						delete Radisk.has[dir];
+						const fresh = open();
+						let left = Object.keys(before).length;
+						Object.keys(before).forEach((key) => {
+							fresh(key, (err, value) => {
+								expect(err).to.not.be.ok();
+								expect(value).to.be(before[key]);
+								if (--left === 0) {
+									done();
+								}
+							});
+						});
+					});
+				});
+			}
+
+			it('a split keeps the old file when a new file cannot be written', (done) => {
+				const directory = encodeURIComponent(String.fromCharCode(28));
+				runFailingSplit((file, firstFile) => file !== firstFile && file !== directory, done);
+			});
+
+			it('a split keeps the old file when the new files cannot be added to the directory', (done) => {
+				const directory = encodeURIComponent(String.fromCharCode(28));
+				runFailingSplit((file) => file === directory, done);
+			});
+
 			it('real storage adapter: keeps every write without a split (count=5) and during a split (count=100)', (done) => {
 				const createStore = (Gun.window && Gun.window.RindexedDB) || require('../../lib/rfs');
 				const cleanup = function (dir) {
 					if (!Gun.window) {
-						try {
-							require('../../lib/fsrm')(dir);
-						} catch (e) {}
+						require('fs').rmSync(dir, { recursive: true, force: true });
 					}
 				};
 

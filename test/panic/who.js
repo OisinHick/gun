@@ -3,134 +3,30 @@
 // Bob, who found her through ~@alice, must receive the new message.
 // Run with: mocha test/panic/who.js
 
-var config = {
-	IP: require('ip').address(),
-	port: 8765,
-	servers: 1,
-	browsers: 2,
-	route: {
-		'/': __dirname + '/index.html',
-		'/gun.js': __dirname + '/../../gun.js',
-		'/jquery.js': __dirname + '/../../examples/jquery.js',
-		'/sea.js': __dirname + '/../../sea.js'
-	}
-};
-
-var panic = require('panic-server');
-panic
-	.server()
-	.on('request', function (req, res) {
-		if (config.route[req.url]) {
-			require('fs').createReadStream(config.route[req.url]).pipe(res);
-		}
-	})
-	.listen(config.port);
-
-var clients = panic.clients;
-var manager = require('panic-manager')();
-
-manager.start({
-	clients: Array(config.servers)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + (i + 1)
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port
-});
-
-var servers = clients.filter('Node.js');
-var server = servers.pluck(1);
-var browsers = clients.excluding(servers);
-var alice = browsers.pluck(1);
-var bob = browsers.excluding(alice).pluck(1);
-var again = {};
+const setup = require('./util/setup')({ relays: 1, browsers: 2 });
+const { config, browsers } = setup;
+const alice = browsers.pluck(1);
+const bob = browsers.excluding(alice).pluck(1);
+const again = {};
 
 describe('Make sure SEA syncs correctly', function () {
-	this.timeout(10 * 60 * 1000);
+	this.timeout(5 * 60 * 1000);
 
-	it('Servers have joined!', function () {
-		return servers.atLeast(config.servers);
-	});
+	setup.startRelays();
 
-	it('GUN started!', function () {
-		return server.run(
-			function (test) {
-				const env = test.props;
-				test.async();
-				try {
-					require('gun/lib/fsrm')('', env.i + 'data');
-				} catch (e) {}
-				try {
-					require('gun/lib/fsrm')('', env.i + 1 + 'data');
-				} catch (e) {}
-				const port = env.config.port + env.i;
-				const server = require('http').createServer(function (req, res) {
-					res.end('I am ' + env.i + '!');
-				});
-				const Gun = require('gun');
-				require('gun/sea');
-				Gun({ file: env.i + 'data', web: server });
-				server.listen(port, function () {
-					test.done();
-				});
-			},
-			{ i: 1, config }
-		);
-	});
+	setup.openBrowsers();
 
-	it(config.browsers + ' browser(s) have joined!', function () {
-		// SEA needs WebCrypto, which browsers only offer on https or localhost.
-		require('./util/open').web(config.browsers, 'http://localhost:' + config.port);
-		return browsers.atLeast(config.browsers);
-	});
-
-	it('Browsers load SEA!', function () {
-		const tests = [];
-		let i = 0;
-		browsers.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						test.async();
-						function load(src, callback) {
-							const script = document.createElement('script');
-							script.onload = callback;
-							script.src = src;
-							document.head.appendChild(script);
-						}
-						load('sea.js', function () {
-							test.done();
-						});
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
-	});
-
-	it('Browsers initialized gun!', function () {
-		const tests = [];
-		let i = 0;
-		browsers.each(function (client) {
-			tests.push(
-				client.run(
-					function (test) {
-						localStorage.clear();
-						const env = test.props;
-						const gun = Gun('http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun');
-						window.gun = gun;
-						window.user = gun.user();
-					},
-					{ i: (i += 1), config }
-				)
-			);
-		});
-		return Promise.all(tests);
-	});
+	setup.startBrowsers(
+		function (test) {
+			localStorage.clear();
+			const env = test.props;
+			const gun = Gun(env.config.relayURL);
+			window.gun = gun;
+			window.user = gun.user();
+		},
+		{},
+		['/sea.js']
+	);
 
 	it('Create Alice', function () {
 		return alice.run(function (test) {
@@ -226,7 +122,7 @@ describe('Make sure SEA syncs correctly', function () {
 	});
 
 	it('Got Alice.', function () {
-		again.alice = browsers.excluding(new panic.ClientList([alice, bob])).pluck(1);
+		again.alice = browsers.excluding(new setup.ClientList([alice, bob])).pluck(1);
 		return again.alice.atLeast(1);
 	});
 
@@ -244,7 +140,7 @@ describe('Make sure SEA syncs correctly', function () {
 					test.done();
 				});
 			},
-			{ i: 1, config }
+			{ config }
 		);
 	});
 
@@ -254,7 +150,7 @@ describe('Make sure SEA syncs correctly', function () {
 				test.async();
 
 				const env = test.props;
-				const gun = Gun('http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun');
+				const gun = Gun(env.config.relayURL);
 				window.gun = gun;
 				const user = (window.user = gun.user());
 				user.auth('alice', 'xyzabcmnopq', function (ack) {
@@ -265,7 +161,7 @@ describe('Make sure SEA syncs correctly', function () {
 					test.done();
 				});
 			},
-			{ i: 1, config }
+			{ config }
 		);
 	});
 
@@ -294,27 +190,18 @@ describe('Make sure SEA syncs correctly', function () {
 	it('Bob got the new message', function () {
 		return bob.run(function (test) {
 			test.async();
-			setTimeout(function () {
-				if ((window.count[1] || '').what !== 'AAA') {
-					test.fail("Bob did not get Alice's second message.");
-					return;
+			const giveUpAt = Date.now() + 10 * 1000;
+			(function check() {
+				if ((window.count[1] || '').what === 'AAA') {
+					return test.done();
 				}
-				test.done();
-			}, 1200);
+				if (Date.now() > giveUpAt) {
+					return test.fail("Bob did not get Alice's second message.");
+				}
+				setTimeout(check, 50);
+			})();
 		});
 	});
 
-	it('All finished!', function (done) {
-		console.log('Done! Cleaning things up...');
-		setTimeout(function () {
-			done();
-		}, 1000);
-	});
-
-	after('Everything shut down.', function () {
-		require('./util/open').cleanup();
-		return servers.run(function () {
-			process.exit();
-		});
-	});
+	setup.finish();
 });

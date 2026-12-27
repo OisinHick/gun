@@ -473,12 +473,13 @@ var Gun;
 			it('is instantiable', (done) => {
 				user.leave();
 				user = gun.user();
+				expect(user.is).to.not.be.ok();
+				expect(user.create).to.be.a('function');
 				done();
 			});
 
 			it('register users', (done) => {
 				user.create('carl', 'testing123', (ack) => {
-					pub = '~' + ack.pub;
 					expect(ack.err).to.not.be.ok();
 					done();
 				});

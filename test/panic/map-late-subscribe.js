@@ -3,84 +3,20 @@
 // Two browser peers connect through one relay. Alice writes item records and their
 // dynamic index fields before Bob initializes GUN and subscribes. Bob must discover
 // every existing item; a browser reload or a second explicit get must not be required.
+// Run with: mocha test/panic/map-late-subscribe.js
 
-var config = {
-	IP: require('ip').address(),
-	port: 8765,
-	relays: 1,
-	browsers: 2,
-	items: Number(process.env.PANIC_ITEMS || 250),
-	gunRoot: process.env.PANIC_GUN_ROOT || __dirname + '/../..',
-	route: {
-		'/': __dirname + '/index.html',
-		'/gun.js': process.env.PANIC_GUN_BROWSER || __dirname + '/../../gun.js',
-		'/jquery.js': __dirname + '/../../examples/jquery.js'
-	}
-};
-
-var panic = require('panic-server');
-var panicServer = panic.server();
-panicServer
-	.on('request', function (req, res) {
-		const file = config.route[req.url];
-		if (file) {
-			require('fs').createReadStream(file).pipe(res);
-		}
-	})
-	.listen(config.port);
-
-var clients = panic.clients;
-var manager = require('panic-manager')();
-manager.start({
-	clients: Array(config.relays)
-		.fill()
-		.map(function (unused, i) {
-			return {
-				type: 'node',
-				port: config.port + i + 1
-			};
-		}),
-	panic: 'http://' + config.IP + ':' + config.port
-});
-
-var relays = clients.filter('Node.js');
-var browsers = clients.excluding(relays);
-var alice = browsers.pluck(1);
-var bob = browsers.excluding(alice).pluck(1);
-var run = Date.now();
+const setup = require('./util/setup')({ relays: 1, browsers: 2, config: { items: 250 } });
+const { config, browsers } = setup;
+const alice = browsers.pluck(1);
+const bob = browsers.excluding(alice).pluck(1);
+const run = Date.now();
 
 describe('map().on() discovers existing dynamic index entries without reload', function () {
-	this.timeout(2 * 60 * 1000);
+	this.timeout(5 * 60 * 1000);
 
-	it('relay joined', function () {
-		return relays.atLeast(config.relays);
-	});
+	setup.startRelays({ localStorage: false });
 
-	it('relay started GUN', function () {
-		return relays.run(
-			function (test) {
-				const env = test.props;
-				test.async();
-				const http = require('http');
-				const server = http.createServer(function (req, res) {
-					res.end('GUN relay');
-				});
-				const Gun = require(env.config.gunRoot);
-				Gun({ localStorage: false, web: server });
-				server.listen(env.config.port + 1, test.done);
-			},
-			{ config, dir: __dirname }
-		);
-	});
-
-	it('browser peers joined', function () {
-		require('./util/open').web(config.browsers, 'http://' + config.IP + ':' + config.port, {
-			headless: true,
-			executablePath: process.env.PANIC_CHROMIUM_EXECUTABLE || undefined,
-			args: ['--no-sandbox', '--disable-dev-shm-usage']
-		});
-		return browsers.atLeast(config.browsers);
-	});
+	setup.openBrowsers();
 
 	it('Alice initialized GUN', function () {
 		return alice.run(
@@ -90,7 +26,7 @@ describe('map().on() discovers existing dynamic index entries without reload', f
 				window.testRun = 'map-live-sync-' + env.run;
 				window.gun = Gun({
 					localStorage: false,
-					peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun']
+					peers: [env.config.relayURL]
 				});
 			},
 			{ config, run }
@@ -155,7 +91,7 @@ describe('map().on() discovers existing dynamic index entries without reload', f
 				window.testRun = 'map-live-sync-' + env.run;
 				window.gun = Gun({
 					localStorage: false,
-					peers: ['http://' + env.config.IP + ':' + (env.config.port + 1) + '/gun']
+					peers: [env.config.relayURL]
 				});
 				window.seen = {};
 				window.seenCount = 0;
@@ -209,15 +145,5 @@ describe('map().on() discovers existing dynamic index entries without reload', f
 		);
 	});
 
-	after('shut down browsers and relay', function () {
-		const browserCleanup = require('./util/open').cleanup() || Promise.resolve();
-		const relayCleanup = relays.run(function () {
-			process.exit();
-		});
-		return Promise.all([browserCleanup, relayCleanup]).then(function () {
-			return new Promise(function (resolve) {
-				panicServer.close(resolve);
-			});
-		});
-	});
+	setup.finish();
 });

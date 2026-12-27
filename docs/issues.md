@@ -4,10 +4,10 @@ All 273 issues that were open in [amark/gun](https://github.com/amark/gun/issues
 
 | Result | Issues |
 |---|---|
-| Fixed now | 21 |
+| Fixed now | 23 |
 | Documented | 8 |
 | To decide | 1 |
-| Known limit | 3 |
+| Known limit | 1 |
 | Not reproduced | 9 |
 | Works | 164 |
 | Feature request | 44 |
@@ -19,12 +19,14 @@ Real bugs that were fixed because of this check.
 
 | Issue | Title | Result |
 |---|---|---|
+| [1346](https://github.com/amark/gun/issues/1346) | load() issue | `load()` waits for linked nodes that are still on their way: all of 17,000 items arrive. It gives up when nothing has come for a second. |
 | [1330](https://github.com/amark/gun/issues/1330) | If you put data in a key with one gun instance, then change that data on another gun instance, the first instance will be unable to read the change | Two tabs no longer overwrite each other in localStorage. |
 | [1315](https://github.com/amark/gun/issues/1315) | Bugs with "map([cb])" and following once / on | `map(callback)` gives items that are already loaded. |
 | [1314](https://github.com/amark/gun/issues/1314) | Unable to remove listener created by .map() function | `off()` stops `map().once()`. |
 | [1267](https://github.com/amark/gun/issues/1267) | LEX with Content-Addressing in user's graph | Content-addressed data in a user graph reaches other peers: the hash is compared with the signed value. |
 | [1133](https://github.com/amark/gun/issues/1133) | ack.err is sometimes an empty object on a put() | Peers get a short text, and the relay logs the whole error. |
 | [1011](https://github.com/amark/gun/issues/1011) | Reverse ordering doesn't work | `-` also works for data in memory. |
+| [997](https://github.com/amark/gun/issues/997) | Slow callbacks with no peers on a temporary Gun instance | Without peers and storage the answer to a write comes after 0.1 s. When a plugin listens for writes, or a peer is there, GUN waits as before. |
 | [976](https://github.com/amark/gun/issues/976) | Confusing error when writing to other user's graph | When an own write to the graph of someone else is refused, the log says why. |
 | [953](https://github.com/amark/gun/issues/953) | Gun in browser is losing events when watching a timeGraph node | `gun.time()` goes on when the minute or hour changes. Was a fault of this fork. |
 | [912](https://github.com/amark/gun/issues/912) | user.create should be async, and it return { err: undefined } when user exist now | `await user.create()` and `await user.auth()` give the account, or undefined if that failed. |
@@ -70,8 +72,6 @@ Real, and left as it is.
 
 | Issue | Title | Result |
 |---|---|---|
-| [1346](https://github.com/amark/gun/issues/1346) | load() issue | `load()` answers after the default wait, which can be too early for a lot of data. Pass a longer `wait`. The wiki says so. |
-| [997](https://github.com/amark/gun/issues/997) | Slow callbacks with no peers on a temporary Gun instance | GUN waits for a peer that may still connect. It cannot answer sooner by itself: it does not know which storage and network plugins there are, and would report writes as failed that they save. The option `lack` makes the wait shorter: with `lack: 200` the answer comes after 0.2 s. |
 | [592](https://github.com/amark/gun/issues/592) | gun unable to handle writes in FOR / WHILE loops | Improved. The loop of the report (100,000 reads and writes at once) finishes with the default settings of Node, with about 3 GB of memory; with a limit of 3 GB or less it runs out. Plain writes in a loop kept far too much in memory, which is fixed. Write very large amounts in parts. |
 
 ## Not reproduced

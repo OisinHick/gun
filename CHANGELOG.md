@@ -51,6 +51,8 @@ Code cleanup, and many functions that did not work now do. The API and the forma
 - Fixed, SEA: `await user.create()` and `await user.auth()` work (issue 912). Content-addressed data (`#`) in a user graph reaches other peers (1267). The log says why a write to the graph of someone else is refused (976). The types match what the functions accept.
 - Security: `lib/verify.js` let every origin in when `allowOrigins` was an async function; it now refuses a promise. An async `check` is awaited, and a pattern with the flag `g` works for every client.
 - Fixed: `as.js` starts with any text in the hash of the URL, and fields update again after editing.
+- Fixed: `gun.load()` waits for linked nodes that are still on their way, so it gives all of a large list (issue 1346). When a linked node is empty or cannot be found, it calls back after about a second.
+- Fixed: a write is answered after 0.1 instead of 9 seconds (`No ACK yet`) when there are no peers and no storage (issue 997).
 - Removed: tests that nothing used or that repeated others. `test/README.md` describes the rest.
 
 ## 0.2020.x

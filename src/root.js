@@ -296,6 +296,8 @@ Gun.ask = require('./ask');
 		})();
 	}
 	Gun.on.put = put;
+	// These listen for writes, but neither save them nor acknowledge them. See isAlone() in put.
+	universe.savesNothing = map.savesNothing = true;
 	// Counts graph changes, so that map() can tell whether anything changed since ham() checked.
 	let graphGeneration = 0;
 	// HAM conflict resolution for one field (the CRDT core):

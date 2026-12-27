@@ -12,7 +12,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 | What | Result |
 |---|---|
 | Code | seven reviews: core, network and server, storage, plugins, examples, tests: merged. SEA: partly, see above |
-| Issues | [docs/issues.md](./docs/issues.md) has a result for each. 21 bugs were fixed |
+| Issues | [docs/issues.md](./docs/issues.md) has a result for each. 23 bugs were fixed |
 | Branches | 16 removed from the fork, see [docs/branches.md](./docs/branches.md) |
 | Documentation | new README, `docs/`, `lib/README.md`, `examples/README.md`, `test/README.md`; the wiki is sorted by subject |
 | Changes for users | [CHANGELOG.md](./CHANGELOG.md) |
@@ -57,8 +57,8 @@ Run on 27 December 2026 on commit `3204934`, the last one that changes code. (`2
 - **Relays:** two connections between the same relays can stay open when one of them runs an older version. There is no limit on the
   number of subscriptions of a client. Any client can make a relay try an address once; `fence: 'public'` blocks private ones.
 - **Crash reports:** the address is now in `.email`. A relay that has a file `email` should rename it, because that one is public.
-- **Known limits** from the issues: 592 (100,000 reads and writes at once need about 3 GB; it was improved, and the rest is what GUN keeps per
-  item), 997 and 1346 (waiting times that belong to the design, each with an option) in [docs/issues.md](./docs/issues.md).
+- **Known limit** from the issues: 592 (100,000 reads and writes at once need about 3 GB; it was improved, and the rest is what GUN keeps
+  per item) in [docs/issues.md](./docs/issues.md).
 
 ## Phases
 

@@ -188,8 +188,8 @@ describe('Plugins', function () {
 				.get('doc')
 				.get('not there')
 				.load((data) => seen.push(data));
-			await wait(400);
-			expect(seen).to.eql([{ empty: {}, missing: {}, value: 1 }, undefined, undefined]);
+			await wait(1500); // load() waits a second for the nodes that are not there
+			expect(seen).to.eql([undefined, undefined, { empty: {}, missing: {}, value: 1 }]);
 			expect(listeners()).to.eql([]);
 		});
 		it('loads each item of a map, also one that comes later', async () => {
@@ -304,6 +304,82 @@ describe('Plugins', function () {
 			await wait(200);
 			expect(both.sort()).to.eql(['late in its second', 'new', 'old']);
 			expect(past).to.eql(['late in its second', 'old']);
+		});
+	});
+
+	describe('load() with linked nodes that come later (1346)', () => {
+		// Answers reads from `graph`, each after `delay` ms, as a slow relay would.
+		function answerLate(graph, delay) {
+			gun._.on('get', function (msg) {
+				this.to.next(msg);
+				const node = graph[msg.get['#']];
+				if (node) {
+					setTimeout(() => {
+						gun._.on('in', { '@': msg['#'], put: { [node._['#']]: JSON.parse(JSON.stringify(node)) } });
+					}, delay);
+				}
+			});
+		}
+		const node = (soul, data) => {
+			const states = {};
+			Object.keys(data).forEach((key) => (states[key] = 1));
+			return { _: { '#': soul, '>': states }, ...data };
+		};
+		const load = (soul) => new Promise((resolve) => gun.get(soul).load(resolve));
+
+		it('waits for all of them', async () => {
+			const graph = { list: node('list', { a: { '#': 'a' }, b: { '#': 'b' } }) };
+			graph.a = node('a', { text: 'one', more: { '#': 'c' } });
+			graph.b = node('b', { text: 'two' });
+			graph.c = node('c', { text: 'three' });
+			answerLate(graph, 200);
+			expect(await load('list')).to.eql({ a: { text: 'one', more: { text: 'three' } }, b: { text: 'two' } });
+		});
+		it('gives up on a node that nobody has', async () => {
+			answerLate({ list: node('list', { a: { '#': 'nowhere' }, b: 1 }) }, 10);
+			const start = Date.now();
+			expect(await load('list')).to.eql({ a: {}, b: 1 });
+			expect(Date.now() - start).to.be.below(3000);
+		});
+	});
+
+	describe('the answer to a write when nobody can acknowledge it (997)', () => {
+		const put = (key) => {
+			const start = Date.now();
+			return new Promise((resolve) => {
+				gun.get('alone' + key).put({ a: 1 }, (ack) => resolve({ ack, time: Date.now() - start }));
+			});
+		};
+		it('comes soon', async () => {
+			const { ack, time } = await put(1);
+			expect(ack.lack).to.be(true);
+			expect(time).to.be.below(2000);
+		});
+		it('waits for a storage plugin', async () => {
+			gun._.on('put', function (msg) {
+				this.to.next(msg);
+				setTimeout(() => gun._.on('in', { '@': msg['#'], ok: 1 }), 600);
+			});
+			const { ack } = await put(2);
+			expect(ack.err).to.be(undefined);
+			expect(ack.ok).to.be.ok();
+		});
+		it('waits for a peer', async () => {
+			gun._.opt.peers.slow = { id: 'slow' };
+			const answer = await Promise.race([put(3), wait(1500).then(() => 'waiting')]);
+			expect(answer).to.be('waiting');
+		});
+		it('still names a real error', async () => {
+			const user = await Gun.SEA.pair();
+			const start = Date.now();
+			const ack = await new Promise((resolve) =>
+				gun
+					.get('~' + user.pub)
+					.get('a')
+					.put('b', resolve)
+			);
+			expect(ack.err).to.be('Unverified data.');
+			expect(Date.now() - start).to.be.below(2000);
 		});
 	});
 });

@@ -305,7 +305,17 @@ function ran(job) {
 	}
 	ackCount = 0;
 	let heldReads = job.stun;
+	let isChecked = false;
 	const finish = function () {
+		if (!isChecked && job.ack && isAlone(root)) {
+			// Do not wait for opt.lack (issue 997). A peer that joins meanwhile can still answer.
+			setTimeout(() => {
+				if (isAlone(root)) {
+					rootContext.ask(askId, { '@': askId, err: 'Error: No ACK yet.', lack: true });
+				}
+			}, ALONE_WAIT);
+		}
+		isChecked = true;
 		// Runs when the batch ends: release the reads that were held back.
 		if (!heldReads) {
 			return;
@@ -329,6 +339,24 @@ function ran(job) {
 		_: finish
 	});
 	root.pass = pass;
+}
+// True if nobody can save a write or acknowledge it: there are no peers, and only parts of gun itself listen.
+// Any other listener may be a storage or network plugin. Multicast can still find peers.
+const ALONE_WAIT = 99;
+function isAlone(root) {
+	if (!Object.empty(root.opt.peers) || (root.opt.multicast && !Gun.window)) {
+		return false;
+	}
+	return ['in', 'out', 'put'].every((event) => {
+		let listener = (root.tag[event] || '').to;
+		while (listener && listener.the) {
+			if (!listener.next.savesNothing) {
+				return false;
+			}
+			listener = listener.to;
+		}
+		return true;
+	});
 }
 // Runs held reads one after another. A read can finish the next put, which then has reads of its own
 // to resume. Those wait in the same queue: when nested, hundreds of puts overflow the stack.

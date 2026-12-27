@@ -2284,6 +2284,7 @@
 			if (!context.sea) {
 				// Only once per instance.
 				context.sea = { own: Object.create(null) };
+				check.savesNothing = true; // for gun.put(): it does not acknowledge writes
 				context.on('put', check, context); // only runs on accepted changes (HAM diffs), not on all traffic
 			}
 			this.to.next(context); // pass on to the next listener

@@ -747,6 +747,7 @@ function Mesh(root) {
 	root.on('create', function (createdRoot) {
 		createdRoot.opt.pid = createdRoot.opt.pid || String.random(9);
 		this.to.next(createdRoot);
+		mesh.say.savesNothing = true; // without peers
 		createdRoot.on('out', mesh.say);
 	});
 

@@ -17,7 +17,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
    [docs/development.md](./docs/development.md).
 3. Their reports, and the verdicts on the issues, are saved in `docs/review/` as they come in.
 4. Fix the issues with the verdict BUG, and write the result of every issue to `docs/issues.md`.
-5. Remove the 16 branches of [docs/branches.md](./docs/branches.md) from the fork, and all `wip/*` branches and worktrees (`git worktree list`).
+5. Remove all `wip/*` branches and worktrees (`git worktree list`).
 6. The wiki (`gun.wiki`, remote `fork`) is sorted by subject.
 7. Run `repowise update`, and finish this file.
 
@@ -25,10 +25,10 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 |---|---|
 | `repowise update` before the work | done |
 | README, `docs/`, `lib/README.md` | done; correct them for what the reviewers change |
-| Wiki | done, being published |
+| Wiki | published |
 | Review of the code (7 areas) | under way |
 | Issues (5 batches) | under way |
-| Branches | compared; not removed yet |
+| Branches | done: 16 removed from the fork, see `docs/branches.md` |
 | Merge, all tests, final documentation | to do |
 
 ## What was done before

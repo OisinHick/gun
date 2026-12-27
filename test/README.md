@@ -42,7 +42,7 @@ Regression tests, one file for each issue or area; the header of each says what 
 | `book.js`, `mocha.html` | Book and the Book based `rad.js`, in Node.js and in a browser |
 | `migrate.js` | reading, repairing and upgrading the data of older releases; uses the fixtures below |
 | `old/`, `old2020json/` | fixtures: data written by the releases in the folder names. `old/snapshots.js` holds all of `old/` as one script |
-| `generate-migrate-test.js` | makes the fixtures again, with the old releases from npm |
+| `generate-migrate-test.js` | **a generator, not a test**: `node test/rad/generate-migrate-test.js` replaces the tracked fixtures in `old/`, with data that it writes with the old releases from npm. It changes them only when everything has succeeded. Do not run it to test; `--live` checks upgrades without changing the fixtures |
 | `bench.js`, `browser.html` | write speed to a relay on port 8765, from Node.js or a browser |
 | `bench_splits.js` | speed and integrity while files are split |
 | `book.html` | page to try Book by hand |

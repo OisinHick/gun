@@ -12,7 +12,8 @@
 
 	form.onsubmit = (eve) => {
 		search(Date.now(), who.value + ') ' + what.value);
-		eve.preventDefault((what.value = ''));
+		eve.preventDefault();
+	what.value = '';
 	};
 
 	setInterval(async () => {

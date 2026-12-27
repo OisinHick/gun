@@ -51,7 +51,9 @@ module.exports = function (options) {
 		config.relayURLs.push('http://' + IP + ':' + (port + i) + '/gun');
 	}
 	config.relayURL = config.relayURLs[0];
-	const serveFile = serveRepository(Object.assign({ '/': options.page || 'test/panic/index.html' }, options.files));
+	const serveFile = serveRepository(
+		Object.assign({ '/': options.page || 'test/panic/index.html' }, options.files)
+	);
 
 	const server = http.createServer();
 	const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'gun-panic-'));

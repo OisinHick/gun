@@ -86,7 +86,9 @@ function resolvePeer(version) {
 				if (packageInfo && packageInfo.version === '0.2020.1241') {
 					return sibling;
 				}
-			} catch (e) {}
+			} catch (e) {
+				// not a usable copy: install the release instead
+			}
 		}
 	}
 	const installRoot = path.join(CACHE_DIR, 'gun_' + version);
@@ -424,7 +426,9 @@ function auditDirtyDir(dir) {
 			let decodedKey = key;
 			try {
 				decodedKey = decodeURIComponent(key);
-			} catch (e) {}
+			} catch (e) {
+				// not encoded: use the name as it is
+			}
 			dirEntries[decodedKey] = 1;
 			dirList.push(decodedKey);
 		});
@@ -451,7 +455,9 @@ function auditDirtyDir(dir) {
 		chunkName = fileName;
 		try {
 			chunkName = decodeURIComponent(fileName);
-		} catch (e) {}
+		} catch (e) {
+			// not encoded: use the name as it is
+		}
 		if (fileName !== '!' && !dirEntries[chunkName]) {
 			orphaned.push(fileName);
 		}
@@ -570,9 +576,7 @@ function writeDirtyEraWithPeer(spec, moduleDir, outputDir, workDir) {
 				}
 				sleepSync(15);
 			}
-			try {
-				child.kill('SIGKILL');
-			} catch (e) {}
+			child.kill('SIGKILL');
 			sleepSync(60);
 		} else {
 			try {
@@ -1191,9 +1195,7 @@ function spawnChildWithSignal(script, env, signal, killAfterGoMs, cwd) {
 		let armed = false;
 		let timer = null;
 		const safetyTimer = setTimeout(() => {
-			try {
-				child.kill('SIGKILL');
-			} catch (e) {}
+			child.kill('SIGKILL');
 		}, 8000);
 		child.stdout.on('data', (chunk) => {
 			stdout += chunk;
@@ -1205,9 +1207,7 @@ function spawnChildWithSignal(script, env, signal, killAfterGoMs, cwd) {
 			) {
 				armed = true;
 				timer = setTimeout(() => {
-					try {
-						child.kill(signal || 'SIGKILL');
-					} catch (e) {}
+					child.kill(signal || 'SIGKILL');
 				}, killAfterGoMs);
 			}
 		});

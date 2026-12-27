@@ -30,7 +30,9 @@ let root;
 
 	try {
 		global.expect = require('../expect');
-	} catch (e) {}
+	} catch (e) {
+		// a browser has no require: its page has loaded expect.js
+	}
 })(this);
 
 (function () {
@@ -117,7 +119,9 @@ let root;
 					if (Gun.window.localStorage) {
 						Gun.window.localStorage.removeItem(storageKey);
 					}
-				} catch (e) {}
+				} catch (e) {
+					// the browser blocks localStorage, so there is nothing to remove
+				}
 				dirKey = encodeURIComponent(String.fromCharCode(28));
 				rawFiles[dirKey] = JSON.stringify({ '!': { '': 1 }, p500: { '': 1 }, p800: { '': 1 } });
 				rawFiles['!'] = JSON.stringify({ a_1: { '': 'ok_a' } });
@@ -170,7 +174,9 @@ let root;
 									if (Gun.window.localStorage) {
 										Gun.window.localStorage.removeItem(storageKey);
 									}
-								} catch (e) {}
+								} catch (e) {
+									// the browser blocks localStorage, so there is nothing to remove
+								}
 								done();
 							});
 						});
@@ -189,17 +195,9 @@ let root;
 			quarantineDir = corruptPath + '.files';
 			function cleanUp() {
 				delete Radisk.has[dir];
-				try {
-					fs.rmSync(dir, { recursive: true, force: true });
-				} catch (e) {}
-				try {
-					fs.rmSync(quarantineDir, { recursive: true, force: true });
-				} catch (e) {}
-				try {
-					if (fs.existsSync(corruptPath)) {
-						fs.unlinkSync(corruptPath);
-					}
-				} catch (e) {}
+				fs.rmSync(dir, { recursive: true, force: true });
+				fs.rmSync(quarantineDir, { recursive: true, force: true });
+				fs.rmSync(corruptPath, { force: true });
 			}
 
 			try {
@@ -423,14 +421,8 @@ let root;
 			corruptPath = path.join(path.dirname(dir), 'old_' + path.basename(dir) + '_corrupted');
 			function cleanUp() {
 				delete Radisk.has[dir];
-				try {
-					fs.rmSync(dir, { recursive: true, force: true });
-				} catch (e) {}
-				try {
-					if (fs.existsSync(corruptPath)) {
-						fs.unlinkSync(corruptPath);
-					}
-				} catch (e) {}
+				fs.rmSync(dir, { recursive: true, force: true });
+				fs.rmSync(corruptPath, { force: true });
 			}
 
 			try {
@@ -668,14 +660,8 @@ let root;
 						corruptPath = path.join(path.dirname(tempDir), 'old_' + path.basename(tempDir) + '_corrupted');
 						function cleanUp() {
 							delete Radisk.has[tempDir];
-							try {
-								fs.rmSync(tempDir, { recursive: true, force: true });
-							} catch (e) {}
-							try {
-								if (fs.existsSync(corruptPath)) {
-									fs.unlinkSync(corruptPath);
-								}
-							} catch (e) {}
+							fs.rmSync(tempDir, { recursive: true, force: true });
+							fs.rmSync(corruptPath, { force: true });
 						}
 						try {
 							fs.writeFileSync(
@@ -748,30 +734,11 @@ let root;
 		return (number < 10 ? '0' : '') + number;
 	}
 
-	// Deletes a file or folder recursively; ignores errors and does nothing in browsers.
+	// Deletes a file or folder; does nothing in browsers. Retries, because a child process that was just killed may still
+	// be writing there.
 	function rmTree(targetPath) {
-		if (!targetPath || !fsModule || !fsModule.existsSync(targetPath)) {
-			return;
-		}
-		if (fsModule.rmSync) {
-			try {
-				fsModule.rmSync(targetPath, { recursive: true, force: true });
-				return;
-			} catch (e) {}
-		}
-		const stats = fsModule.statSync(targetPath);
-		if (stats.isDirectory()) {
-			const entries = fsModule.readdirSync(targetPath);
-			for (let i = 0; i < entries.length; i++) {
-				rmTree(pathModule.join(targetPath, entries[i]));
-			}
-			try {
-				fsModule.rmdirSync(targetPath);
-			} catch (e) {}
-		} else {
-			try {
-				fsModule.unlinkSync(targetPath);
-			} catch (e) {}
+		if (targetPath && fsModule) {
+			fsModule.rmSync(targetPath, { recursive: true, force: true, maxRetries: 5 });
 		}
 	}
 
@@ -1085,11 +1052,7 @@ let root;
 					resetInstanceCache(dir);
 					rmTree(dir);
 					rmTree(corruptPath + '.files');
-					try {
-						if (fsModule.existsSync(corruptPath)) {
-							fsModule.unlinkSync(corruptPath);
-						}
-					} catch (e) {}
+					fsModule.rmSync(corruptPath, { force: true });
 				}
 			};
 		}
@@ -1100,7 +1063,9 @@ let root;
 			if (Gun.window.localStorage) {
 				Gun.window.localStorage.removeItem(storageKey);
 			}
-		} catch (e) {}
+		} catch (e) {
+			// the browser blocks localStorage, so there is nothing to remove
+		}
 		const memFiles = cloneFiles(snapshot.files);
 		if (mutateFiles) {
 			mutateFiles(memFiles, storeName);
@@ -1145,7 +1110,9 @@ let root;
 					if (Gun.window.localStorage) {
 						Gun.window.localStorage.removeItem(storageKey);
 					}
-				} catch (e) {}
+				} catch (e) {
+					// the browser blocks localStorage, so there is nothing to remove
+				}
 			}
 		};
 	}
@@ -1354,7 +1321,9 @@ let root;
 				let decodedKey = key;
 				try {
 					decodedKey = decodeURIComponent(key);
-				} catch (e) {}
+				} catch (e) {
+					// not encoded: use the name as it is
+				}
 				dirKeys.push(decodedKey);
 				listed[decodedKey] = 1;
 			});
@@ -1383,7 +1352,9 @@ let root;
 			chunkName = fileName;
 			try {
 				chunkName = decodeURIComponent(fileName);
-			} catch (e) {}
+			} catch (e) {
+				// not encoded: use the name as it is
+			}
 			if (fileName !== '!' && !listed[chunkName]) {
 				orphans++;
 			}
@@ -1672,7 +1643,9 @@ let root;
 					if (Gun.window.localStorage) {
 						Gun.window.localStorage.removeItem(corruptPath);
 					}
-				} catch (e) {}
+				} catch (e) {
+					// the browser blocks localStorage, so there is nothing to remove
+				}
 				const memStore = makeMemStore({});
 				options = {
 					file: dir,
@@ -1697,17 +1670,15 @@ let root;
 				if (!isBrowser) {
 					rmTree(dir);
 					rmTree(corruptPath + '.files');
-					try {
-						if (fsModule.existsSync(corruptPath)) {
-							fsModule.unlinkSync(corruptPath);
-						}
-					} catch (e) {}
+					fsModule.rmSync(corruptPath, { force: true });
 				} else {
 					try {
 						if (Gun.window.localStorage) {
 							Gun.window.localStorage.removeItem(corruptPath);
 						}
-					} catch (e) {}
+					} catch (e) {
+						// the browser blocks localStorage, so there is nothing to remove
+					}
 				}
 				done(err);
 			}
@@ -2176,9 +2147,7 @@ let root;
 
 			function testYsonDirect() {
 				if (!isBrowser && !JSON.parseAsync) {
-					try {
-						require('../../lib/yson');
-					} catch (e) {}
+					require('../../lib/yson');
 				}
 				if (!JSON.parseAsync) {
 					return Promise.resolve();
@@ -3366,11 +3335,7 @@ let root;
 				(err, stdout, stderr) => {
 					rmTree(tempParent);
 					for (let fileIndex = 0; fileIndex < cleanupFiles.length; fileIndex++) {
-						try {
-							if (fsModule.existsSync(cleanupFiles[fileIndex])) {
-								fsModule.unlinkSync(cleanupFiles[fileIndex]);
-							}
-						} catch (e) {}
+						fsModule.rmSync(cleanupFiles[fileIndex], { force: true });
 					}
 					if (err) {
 						done(new Error('Stats mirror child failed: ' + (stderr || stdout || err.message)));
@@ -3399,9 +3364,7 @@ let root;
 				let armed = false;
 				let timer = null;
 				const safetyTimer = setTimeout(() => {
-					try {
-						child.kill('SIGKILL');
-					} catch (e) {}
+					child.kill('SIGKILL');
 				}, 9000);
 				child.stdout.on('data', (chunk) => {
 					result += chunk;
@@ -3413,9 +3376,7 @@ let root;
 					) {
 						armed = true;
 						timer = setTimeout(() => {
-							try {
-								child.kill(signal || 'SIGKILL');
-							} catch (e) {}
+							child.kill(signal || 'SIGKILL');
 						}, killAfterGoMs);
 					}
 				});

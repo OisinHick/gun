@@ -5,27 +5,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue';
 import { IonApp, IonRouterOutlet } from '@ionic/vue';
-
-const originalConsoleWarn = console.warn;
-
-// GUN repeats this warning for every use of an old helper.
-function filterGunWarnings(...args: any[]) {
-  const message = args[0]?.toString() || '';
-  if (message.includes('Deprecated internal utility will break in next version')) {
-    return;
-  }
-  originalConsoleWarn.apply(console, args);
-}
-
-onMounted(() => {
-  console.warn = filterGunWarnings;
-});
-
-onUnmounted(() => {
-  console.warn = originalConsoleWarn;
-});
 </script>
 
 <style scoped>

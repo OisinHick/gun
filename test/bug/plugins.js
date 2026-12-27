@@ -102,6 +102,24 @@ describe('Plugins', function () {
 				expect(doc).to.eql(expected);
 			}
 		});
+		it('shows the object that is written after null or a plain value (515, 364)', async () => {
+			for (const first of [null, 'text']) {
+				const node = gun.get('app').get('node of ' + first);
+				const opened = [];
+				const loaded = [];
+				node.put(first);
+				node.open((data) => opened.push(data));
+				await wait(100);
+				node.load((data) => loaded.push(data));
+				await wait(200);
+				node.put({ name: 'c' });
+				await wait(100);
+				node.load((data) => loaded.push(data));
+				await wait(200);
+				expect(opened).to.eql([first, { name: 'c' }]);
+				expect(loaded).to.eql([first, { name: 'c' }]);
+			}
+		});
 		it('replaces a link at the maximum depth', async () => {
 			let doc;
 			gun.get('doc').put({ link: { '#': 'a' }, was: 1 });

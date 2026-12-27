@@ -15,7 +15,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
    `git log --oneline cleanup/modernize-2026..wip/<area>` shows what is new.
 2. Merge them one at a time (each owns other files), then run `npm run unbuild`, `npm run unbuildSea` and all tests of
    [docs/development.md](./docs/development.md).
-3. Their reports, and the verdicts on the issues, are saved in `docs/review/` as they come in.
+3. The verdicts on the issues are saved in `docs/review/` as they come in. The reviewers' reports on the code are on the owner's machine.
 4. Fix the issues with the verdict BUG, and write the result of every issue to `docs/issues.md`.
 5. Remove all `wip/*` branches and worktrees (`git worktree list`).
 6. The wiki (`gun.wiki`, remote `fork`) is sorted by subject.
@@ -27,7 +27,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 | README, `docs/`, `lib/README.md` | done; correct them for what the reviewers change |
 | Wiki | published |
 | Review of the code (7 areas) | under way |
-| Issues (5 batches) | batch 2 of 5 done: 34 fixed, 3 bugs (1133, 1011, 997), 2 about documentation, 9 features, 5 not code, 2 undecided. Verdicts: `docs/review/issues-2.md`. 1133 went to `wip/storage` and 1011 to `wip/core`; 997 stays as it is |
+| Issues (5 batches) | batches 1 and 2 of 5 done. Batch 1: 26 fixed, 5 bugs (1330, 1267, 1315, 1314 assigned; 1346 stays, documented), 13 features, 7 not code, 3 undecided, 1 documentation. Batch 2: 34 fixed, 3 bugs (1133, 1011, 997), 2 about documentation, 9 features, 5 not code, 2 undecided. Verdicts: `docs/review/issues-2.md`. 1133 went to `wip/storage` and 1011 to `wip/core`; 997 stays as it is |
 | Branches | done: 16 removed from the fork, see `docs/branches.md` |
 | Merge, all tests, final documentation | to do |
 

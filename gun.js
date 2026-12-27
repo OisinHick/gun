@@ -3549,12 +3549,14 @@
 			const gun = this;
 			const context = gun._;
 			const root = context.root;
-			const onceId = String.random(7);
+			const listenerId = String.random(7);
 			gun.get(
 				function (data, key, msg, listener) {
 					const dataChain = this;
 					let dataContext = dataChain._;
 					const timers = dataContext.one || (dataContext.one = {});
+					// The items of map(fn) that are plain values all come from one chain.
+					const onceId = dataContext.has || dataContext.soul ? listenerId : listenerId + msg.get;
 					if (listener.stun) {
 						return;
 					}
@@ -3573,7 +3575,7 @@
 						timers[onceId] = setTimeout(fireOnce, wait);
 						return;
 					}
-					clearTimeout((context.one || '')[onceId]); // "not found" timers are only set on this context
+					clearTimeout((context.one || '')[listenerId]); // "not found" timers are only set on this context
 					clearTimeout(timers[onceId]);
 					timers[onceId] = setTimeout(fireOnce, wait);
 					function fireOnce(isRetry) {
@@ -3760,23 +3762,48 @@
 				'Map functions are experimental, their behavior and API may change moving forward. Please play with it and report bugs and ideas on how to improve it.'
 			);
 			chain = gun.chain();
+			const chainContext = chain._;
+			const items = new Map(); // the last message of each item, for listeners that are added later
+			chainContext.on = function (tag, message) {
+				const result = Gun.on.apply(this, arguments);
+				if (tag === 'out' && message && message.get) {
+					replay(chainContext, items);
+				}
+				return result;
+			};
 			gun.map().on(function (data, key, msg, eve) {
 				const mapped = (callbackOrLex || noop).call(this, data, key, msg, eve);
+				let message = msg;
 				if (mapped === undefined) {
+					items.delete(key);
 					return;
 				}
-				if (data === mapped) {
-					return chain._.on('in', msg);
-				}
 				if (Gun.is(mapped)) {
-					return chain._.on('in', mapped._);
+					message = mapped._;
+				} else if (data !== mapped) {
+					const update = Object.assign(Object.create(null), msg.put);
+					update['='] = mapped;
+					message = { get: key, put: update };
 				}
-				const update = Object.assign(Object.create(null), msg.put);
-				update['='] = mapped;
-				chain._.on('in', { get: key, put: update });
+				items.set(key, message);
+				chainContext.on('in', message);
 			});
 			return chain;
 		};
+		// Give the items that map(fn) has already to the listener that asks for them now. Only that one gets
+		// them: get() has put it in root.pass, which allows one call for each chain, so each item needs its own.
+		function replay(context, items) {
+			const { root } = context;
+			const { pass } = root;
+			items.forEach(({ $, $$, get, put }) => {
+				if (put === undefined) {
+					return; // a chain that map(fn) returned, without data yet
+				}
+				root.pass = Object.assign({}, pass);
+				context.on('in', $$ ? { $, $$, get, put } : { $, get, put });
+			});
+			root.pass = pass;
+		}
 		// The field a message is about. A message from a linked node has the key of the link in `get`.
 		function fieldOf(msg, context) {
 			const field = (msg.put || '')['.'];

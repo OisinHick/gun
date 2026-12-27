@@ -152,6 +152,55 @@ describe('Core engine', function () {
 		});
 	});
 
+	describe('off() and map()', () => {
+		const list = async (gun) => {
+			const people = () => gun.get('top').get('people');
+			['A', 'B', 'C'].forEach((name) => people().get(name).put({ name }));
+			await wait(100);
+			return people;
+		};
+		// Collects what a listener added with on() or once() gets.
+		const collect = (chain, how, pick) => {
+			const found = [];
+			chain[how]((data, key) => found.push(pick(data, key)));
+			return found;
+		};
+		const nameOf = (data) => data.name;
+
+		['on', 'once'].forEach((how) => {
+			// https://github.com/amark/gun/issues/1314
+			it('off() stops map().' + how + '(), and a new one gets all items', async () => {
+				const people = await list(create());
+				const before = collect(people().map(), how, nameOf);
+				await wait(200);
+				people().off();
+				const after = collect(people().map(), how, nameOf);
+				await wait(200);
+				people().get('D').put({ name: 'D' });
+				await wait(200);
+				expect(before.sort()).to.eql(['A', 'B', 'C']);
+				expect(after.sort()).to.eql(['A', 'B', 'C', 'D']);
+			});
+			// https://github.com/amark/gun/issues/1315
+			it('map(fn).' + how + '() gets the items that are there already, each time', async () => {
+				const people = await list(create());
+				const all = people().map((person) => person);
+				const names = people().map((person) => person.name);
+				const some = people().map((person) => (person.name === 'B' ? person : undefined));
+				const first = collect(all, how, nameOf);
+				await wait(200);
+				const second = collect(all, how, nameOf);
+				const texts = collect(names, how, (name) => name);
+				const filtered = collect(some, how, nameOf);
+				await wait(200);
+				expect(first.sort()).to.eql(['A', 'B', 'C']);
+				expect(second.sort()).to.eql(['A', 'B', 'C']);
+				expect(texts.sort()).to.eql(['A', 'B', 'C']);
+				expect(filtered).to.eql(['B']);
+			});
+		});
+	});
+
 	describe('back()', () => {
 		it('goes to the root for any negative number', () => {
 			const gun = create();

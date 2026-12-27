@@ -312,8 +312,6 @@ function ran(job) {
 		}
 		ran.end(heldReads, root);
 		heldReads = undefined;
-		// The job itself is kept until its acks are in or late. It no longer needs its notes for that.
-		job.stun = job.seen = job.todo = undefined;
 	};
 	finish.hatch = finish; // read by fire()
 	// How many acks to ask for, unless the options say so.

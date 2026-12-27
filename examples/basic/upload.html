@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<meta charset="utf-8">
+<title>Upload</title>
 
 <div class="model" style="display: none;">
   <video width="100%" controls autoplay></video>
@@ -16,7 +18,7 @@
 
 <script>
 	// Shares dropped videos, songs and images. Each upload takes one of 60 slots.
-	var gun = GUN(location.origin + '/gun');
+	const gun = GUN(location.origin + '/gun');
 
 	$('html, #upload').upload(function resize(eve, up) {
 		if (up) {
@@ -36,20 +38,12 @@
 			if (typeof data !== 'string') {
 				return;
 			}
-			const type = data.split(';')[0];
-			let ui;
-			if (type.indexOf('image') + 1) {
-				ui = $('img').get(0);
-			}
-			if (type.indexOf('video') + 1) {
-				ui = $('video').get(0);
-			}
-			if (type.indexOf('audio') + 1) {
-				ui = $('audio').get(0);
-			}
-			if (!ui) {
+			// Anyone can write here: only show data, do not load an address.
+			const type = (data.match(/^data:(image|video|audio)\//) || [])[1];
+			if (!type) {
 				return;
 			}
-			$(ui).clone().prependTo('center').get(0).src = data;
+			const tag = type === 'image' ? 'img' : type;
+			$($(tag).get(0)).clone().prependTo('center').get(0).src = data;
 		});
 </script>

@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<meta charset="utf-8">
+<title>Video</title>
 
 <video id="video" width="100%" controls autoplay></video>
 <center>
@@ -12,16 +14,17 @@
 
 <script>
 	// Records the camera or the screen and shares the video, encrypted if a password is filled in.
-	var gun = Gun(location.origin + '/gun');
-	var shared = gun.get('test').get('video');
-	var recorder;
+	const video = document.getElementById('video');
+	const gun = Gun(location.origin + '/gun');
+	const shared = gun.get('test').get('video');
+	let recorder;
 
 	shared.on(async (data) => {
 		if ($('#pass').val()) {
 			data = await SEA.decrypt(data, $('#pass').val());
 		}
 		// Anything else is encrypted with a password that we do not have.
-		if (typeof data === 'string' && data.startsWith('data:')) {
+		if (typeof data === 'string' && data.startsWith('data:video/')) {
 			video.src = data;
 		}
 	});
@@ -39,7 +42,7 @@
 		try {
 			stream = await (type === 'Camera' ? media.getUserMedia(wanted) : media.getDisplayMedia(wanted));
 		} catch (err) {
-			return console.log(err);
+			return console.log('Nothing to record:', err.message);
 		}
 		const chunks = [];
 		recorder = new MediaRecorder(stream);

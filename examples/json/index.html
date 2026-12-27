@@ -23,28 +23,33 @@
 		</li></ul>
 		<script>
 			// Shows one node as a list of fields that can be edited in place.
-			var gun = Gun(location.origin + '/gun');
-			var ref = gun.get('example/json/data');
-			var rows = {}; // field -> list item
-			form.onsubmit = function (event) {
+			const $ = (id) => document.getElementById(id);
+			const gun = Gun(location.origin + '/gun');
+			const ref = gun.get('example/json/data');
+			const rows = new Map(); // field -> list item
+
+			$('form').onsubmit = (event) => {
 				event.preventDefault();
-				if (field.value) {
-					ref.get(field.value).put('value');
+				if ($('field').value) {
+					ref.get($('field').value).put('value');
 				}
 			};
+
 			// The list item of a field, made when there is none yet.
 			function rowOf(name) {
-				if (!rows[name]) {
-					const row = (rows[name] = model.cloneNode(true));
+				if (!rows.has(name)) {
+					const row = $('model').cloneNode(true);
 					row.removeAttribute('id');
 					row.querySelector('b').innerText = name;
-					row.querySelector('span').onkeyup = function () {
+					row.querySelector('span').oninput = function () {
 						ref.get(name).put(this.innerText);
 					};
-					data.appendChild(row);
+					$('data').appendChild(row);
+					rows.set(name, row);
 				}
-				return rows[name];
+				return rows.get(name);
 			}
+
 			ref.on((node) => {
 				Object.keys(node).forEach((name) => {
 					if (name === '_') {

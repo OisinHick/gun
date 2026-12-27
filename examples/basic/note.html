@@ -1,13 +1,19 @@
 <!DOCTYPE html>
+<meta charset="utf-8">
+<title>Note</title>
 <style>html, body, textarea { width: 100%; height: 100%; padding: 0; margin: 0; }</style>
 <textarea id="view" placeholder="write here..."></textarea>
-<script src="../../../gun/gun.js"></script><script>
-	var gun = GUN(location.origin + '/gun');
-	var note = gun.get('note').get(location.hash.replace('#', '') || 1);
+<script src="../../../gun/gun.js"></script>
+<script>
+	// The smallest example: one text, shared by everyone who has the page open.
+	// The part after # in the address names the note.
+	const view = document.getElementById('view');
+	const gun = GUN(location.origin + '/gun');
+	const note = gun.get('note').get(location.hash.replace('#', '') || 1);
 	view.oninput = () => {
 		note.put(view.value);
 	};
-	note.on((data) => {
-		view.value = data;
+	note.on((text) => {
+		view.value = text;
 	});
 </script>

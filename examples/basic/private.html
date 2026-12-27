@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<meta charset="utf-8">
+<title>Private profile</title>
 <style>
   html, body {
     background: rgb(245, 245, 245);
@@ -129,10 +131,10 @@
 		return this;
 	};
 
-	var gun = Gun(location.origin + '/gun');
-	var user = gun.user();
-	var busyField; // the profile field with the cursor in it
-	var searched; // the public key that is looked up now
+	const gun = Gun(location.origin + '/gun');
+	const user = gun.user();
+	let busyField; // the profile field with the cursor in it
+	let shownPub; // the public key of the profile that is shown
 
 	$('#up').on('click', () => {
 		user.create($('#alias').val(), $('#pass').val(), login);
@@ -149,6 +151,7 @@
 		$('#sign').hide();
 		$('#profile').show();
 		$('#pub').val(user._.sea.pub);
+		showProfile(user._.sea.pub);
 	});
 	user.recall({ sessionStorage: true });
 
@@ -187,38 +190,51 @@
 	});
 
 	$('#search').on('blur', function () {
-		const search = (searched = $(this).val());
-		if (!search || !user.is) {
+		if (user.is) {
+			showProfile($(this).val() || user._.sea.pub);
+		}
+	});
+
+	// Fill the form with the profile of a user, as far as we have access to it.
+	function showProfile(pub) {
+		if (pub === shownPub) {
 			return;
 		}
-		const owner = gun.user(search);
+		shownPub = pub;
+		const pair = user._.sea;
+		const isOwn = pub === pair.pub;
+		const owner = gun.user(pub);
+		$('#profile input').val('').prop('readOnly', !isOwn);
+		$('#profile button').toggle(isOwn);
 		owner.get('profile').on((data, key, msg, listener) => {
-			if (search !== searched) {
+			if (pub !== shownPub) {
 				listener.off();
 				return;
 			}
-			Object.keys(data).forEach(async (field) => {
-				if (field === '_' || field === busyField) {
+			// Only the fields of the form: a profile can have any field, also the ids of this page.
+			$('#profile input').each(async function () {
+				const encrypted = (data || {})[this.id];
+				if (!encrypted || this.id === busyField) {
 					return;
 				}
-				const pair = user._.sea;
 				let secret = await owner
 					.get('trust')
 					.get(pair.pub)
-					.get(field + 'profile')
+					.get(this.id + 'profile')
 					.then();
 				if (secret) {
 					// Our own secrets are encrypted with our pair, those of others with the shared secret.
-					const isOwn = search === pair.pub;
 					secret = await SEA.decrypt(
 						secret,
 						isOwn ? pair : await SEA.secret(await owner.get('epub').then(), pair)
 					);
 				}
-				const value = secret && (await SEA.decrypt(data[field], secret));
-				// No access: show the encrypted data.
-				$(document.getElementById(field)).val(value || data[field]);
+				const value = secret && (await SEA.decrypt(encrypted, secret));
+				if (pub === shownPub && this.id !== busyField) {
+					// No access: show the encrypted data.
+					$(this).val(value || encrypted);
+				}
 			});
 		});
-	});
+	}
 </script>

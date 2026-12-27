@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+  <title>Poll</title>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width">
 
@@ -9,6 +10,7 @@
 	<script src="../../../gun/sea.js"></script>
 	<script>
 		// Polls: a list of questions that a signed in user makes and shares by its address.
+		// This shows how to make and share the list; answering the questions is not part of it.
 		var app = {
 			view: $,
 			data: GUN(location.origin + '/gun')
@@ -81,7 +83,8 @@
 					return;
 				}
 				element
-					.find("[name='" + field + "']")
+					.find('[name]')
+					.filter((index, part) => part.getAttribute('name') === field)
 					.val(value)
 					.text(value);
 			});

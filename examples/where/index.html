@@ -4,8 +4,8 @@
     <title>Where</title>
     <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport" />
 		<meta charset="utf-8">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.0.3/dist/leaflet.css"/>
-    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.0.3/dist/leaflet.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
   </head>
   <body>
     <div id="map"></div>
@@ -122,6 +122,7 @@
     	}
     </script>
     <script>
+    	// Shares a live position on a map, as ../move does for a ride.
     	// With a #hash in the address: follow that device. Without: share our own position under a random id.
     	(function () {
     		const gun = Gun(location.origin + '/gun');
@@ -151,7 +152,8 @@
     				if (id !== following) {
     					return listener.off();
     				}
-    				if (latlng && latlng.lat !== undefined && latlng.lng !== undefined) {
+    				// Anyone can write here, and Leaflet throws on anything but numbers.
+    				if (latlng && Number.isFinite(latlng.lat) && Number.isFinite(latlng.lng)) {
     					where.update({ lat: latlng.lat, lng: latlng.lng });
     				}
     			});

@@ -1,4 +1,6 @@
 <!DOCTYPE html>
+<meta charset="utf-8">
+<title>Posts</title>
 
 <h1>Posts</h1>
 
@@ -19,12 +21,11 @@
 <script src="../jquery.js"></script>
 <script src="../../../gun/gun.js"></script>
 <script src="../../../gun/sea.js"></script>
-<script src="../../../gun/axe.js"></script>
 
 <script>
 	// Public posts of one user, stored under user.get('said').
-	var gun = GUN();
-	var user = gun.user().recall({ sessionStorage: true });
+	const gun = GUN(location.origin + '/gun');
+	const user = gun.user().recall({ sessionStorage: true });
 
 	$('#sign').on('submit', login);
 	$('#up').on('click', () => {
@@ -39,7 +40,8 @@
 		user.get('said').map().on(show);
 	});
 	function show(data, id) {
-		const item = document.getElementById(id) || $('<li>').attr('id', id).prependTo('ul');
+		const itemId = 'post-' + id;
+		const item = document.getElementById(itemId) || $('<li>').attr('id', itemId).prependTo('ul');
 		$(item).text(data);
 	}
 

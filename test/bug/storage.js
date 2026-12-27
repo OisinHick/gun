@@ -574,6 +574,27 @@ describe('Storage', function () {
 		});
 	});
 
+	// Issue 692: jsdom and Jest make a global `window` in Node.
+	[
+		['works in memory', '', 'RAD is off', false],
+		['stores files with `rfs: true`', 'rfs: true,', '', true]
+	].forEach(([title, option, message, hasFiles], index) => {
+		it('Node with a global `window` ' + title, () => {
+			const file = 'window' + index;
+			const code = `
+				global.window = {};
+				const Gun = require(${JSON.stringify(path.resolve(__dirname, '../..'))});
+				const gun = Gun({ file: '${file}', ${option} service: false, multicast: false, axe: false });
+				gun.get('a').put({ b: 1 });
+				gun.get('a').get('b').once((data) => console.log('read ' + data));
+				setTimeout(() => process.exit(), 1000);`;
+			const output = execFileSync(process.execPath, ['-e', code], { cwd: folder, encoding: 'utf8' });
+			expect(output).to.contain('read 1');
+			expect(output).to.contain(message);
+			expect(fs.existsSync(path.join(folder, file, '!'))).to.be(hasFiles);
+		});
+	});
+
 	it('Lex.match has the same rules as String.match', () => {
 		require('../../lib/lex');
 		const match = Gun.Lex.match;

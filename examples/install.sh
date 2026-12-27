@@ -44,7 +44,9 @@ pkg install -y git nodejs npm -y
 
 # gun!
 echo "installing/updating gun"
-git status || git clone https://github.com/amark/gun . || { git clone https://github.com/amark/gun && cd gun; }
+# Use this folder if it already is GUN, else clone into it, or into ./gun when it has other files. Never go
+# on in another repository: the checkout below throws away local changes.
+{ [ -f gun.js ] && git status; } || git clone https://github.com/amark/gun . || { { [ -f gun/gun.js ] || git clone https://github.com/amark/gun; } && cd gun; } || exit 1
 git checkout .
 git checkout master
 git checkout "$VERSION"
@@ -53,5 +55,6 @@ git pull
 mkdir -p node_modules
 node -v || { git clone https://github.com/isaacs/nave; . ./nave/nave.sh usemain stable; }
 npm install . || { echo "failed, try reinstall after running: rm -rf '$(command -v node)' '$(command -v npm)'"; exit 1; }
+[ "1" = "$EXIT" ] && exit 0 # an update by lib/service.js, which restarts the relay itself
 npm start &
 echo 'if the "hello" message DOES NOT print then try again replacing `| sh` with `| sudo sh`'

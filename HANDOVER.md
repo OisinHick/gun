@@ -19,7 +19,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 
 ## Tests
 
-Run on 27 December 2026 on commit `557d6eb`, the last one that changes code. How to run them: [docs/development.md](./docs/development.md).
+Run on 27 December 2026 on commit `22abaf2`, the last one that changes code. How to run them: [docs/development.md](./docs/development.md).
 
 | Suite | Result |
 |---|---|
@@ -27,8 +27,8 @@ Run on 27 December 2026 on commit `557d6eb`, the last one that changes code. How
 | `test/sea/sea.js` | 43 pass |
 | `test/rad/`: `rad.js`, `book.js`, `migrate.js` | 42, 42 and 31 pass |
 | 30 regression files in `test/bug/` | all pass (`1243.js` was not run) |
-| `test/mocha.html` and `test/rad/mocha.html` in Chromium and Firefox | 237 and 42 pass in each |
-| 26 tests with several relays and browsers in `test/panic/` | all pass; run on the merged code just before the fix of issue 371 |
+| `test/mocha.html` and `test/rad/mocha.html` in Chromium and Firefox | 237 and 42 pass in each; run before the fixes of issues 371, 592 and 804 |
+| 26 tests with several relays and browsers in `test/panic/` | all pass |
 | `local/sea-ready` on top of this | all suites pass, with 2 more files of its own |
 
 - Not run on the final code: seven of the multi-process tests, among them `livestream`, `scale`, and two that need a real network

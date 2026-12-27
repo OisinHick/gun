@@ -3629,12 +3629,21 @@
 			return chain;
 		}
 
-		// Not those of once(): they end by themselves, and `once(callback).off()` still calls back.
+		// Not those of once() on one value: they end by themselves, and `once(callback).off()` still calls
+		// back. Below a map() they go on, for new items.
 		function stopListening(context) {
+			const endsItself = context.soul || context.has;
 			Object.keys(context.any || '').forEach((id) => {
-				if (context.any[id] && !context.any[id].once) {
+				if (context.any[id] && !(endsItself && context.any[id].once)) {
 					context.any[id].off();
 				}
+			});
+		}
+		// The listeners of a map() chain and of all chains below it.
+		function stopBelow(context) {
+			stopListening(context);
+			[context.each, context.next].forEach((chains) => {
+				Object.keys(chains || '').forEach((id) => stopBelow(chains[id]._ || chains[id]));
 			});
 		}
 		// Unsubscribe aggressively: remove this chain from its parent, clear listeners, asks and cached
@@ -3653,7 +3662,7 @@
 			}
 			context.link = undefined;
 			delete (context.echo || '')[context.id]; // or link() takes it for linked already when it is used again
-			Object.keys(context.each || '').forEach((id) => stopListening(context.each[id]._));
+			Object.keys(context.each || '').forEach((id) => stopBelow(context.each[id]._));
 			context.each = undefined;
 			let field = parentContext.next;
 			if (field && field[context.get] === context) {

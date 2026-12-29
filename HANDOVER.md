@@ -5,8 +5,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 ## State
 
 - **Phase 9 is finished**, apart from the review of SEA: every file was reviewed, all 273 open issues of amark/gun were checked, and the branches were cleaned up.
-- **Part of the SEA review waits for you.** Its fixes of issues are merged. The rest is finished and tested, on the local branch `local/sea-ready`. See
-  `~/Documents/gun-private/README.md` on this machine.
+- **SEA:** the fixes of issues are merged. The rest of the review is not finished.
 - All test suites pass, see "Tests" below.
 
 | What | Result |
@@ -19,7 +18,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 
 ## Tests
 
-Run on 27 December 2026 on commit `0c51ab0`, the last one that changes code. (`22abaf2` to `4058594` are broken: a change of
+Run on 27 December 2026 on commit `f68ffd4`, the last one that changes code. (`631a187` to `6f66c87` are broken: a change of
 `put()` that was taken back.) How to run them: [docs/development.md](./docs/development.md).
 
 | Suite | Result |
@@ -30,7 +29,6 @@ Run on 27 December 2026 on commit `0c51ab0`, the last one that changes code. (`2
 | 32 regression files in `test/bug/` | all pass (`1243.js` was not run) |
 | `test/mocha.html` and `test/rad/mocha.html` in Chromium and Firefox | 237 and 42 pass in each |
 | 26 tests with several relays and browsers in `test/panic/` | all pass |
-| `local/sea-ready` on top of this | all suites pass, with 1 more file of its own |
 
 - Not run on the final code: seven of the multi-process tests, among them `livestream`, `scale`, and two that need a real network
   (`axe/data_balance`, `axe/data_balance_webrtc`). `livestream` was not run at all.

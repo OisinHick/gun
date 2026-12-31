@@ -69,5 +69,35 @@ Run on 27 December 2026 on commit `f68ffd4`, the last one that changes code. (`6
 | 7 | 26 Dec | Azure storage; the known limits and skipped tests; finished the relay features (AXE) |
 | 8 | 26 Dec | Level with amark/gun `e66754c`; checked every file; types, CI |
 | 9 | 27 Dec | Second review of every file, all open issues, branches, documentation and wiki |
+| 10 | 31 Dec | Re-reviewed amark/gun master + every branch vs this branch; added React Native entry; recorded what not to pull in |
 
 Details are in [docs/history/cleanup-log-2026-12.md](./docs/history/cleanup-log-2026-12.md).
+
+## Upstream re-review — 31 Dec 2026 (amark/gun master `db3f0a39`)
+
+Compared current upstream (master + all branches) against this branch. Sync point remains `e66754c`.
+
+**Applied:**
+- `browser.native.js` — React Native / Expo entry point (exports Gun + SEA). This branch's `browser.js`
+  had been reduced to `require('./gun.js')`, removing all RN handling; this restores a RN path.
+
+**Deliberately NOT pulled in (would regress this branch's modernisation, or unsafe):**
+- `lib/cya.js` removal (upstream `5015f329`) — upstream can drop it because it keeps `lib/bye.js`
+  (`onDisconnect = bye`). This branch has no `bye.js`; `cya` is the canonical implementation
+  `onDisconnect` depends on. Removing it here breaks `onDisconnect`.
+- `lib/yson.js` sync (upstream `c26b8a51`, `29c85fa1`) — upstream removed validation ("not a validator",
+  for speed). This branch's `yson.js` is a stricter 514-line rewrite; taking upstream's would drop validation.
+- `lib/rs3.js` sync + `test/rad/cloud.js` — the test is hard-coupled to upstream adapter internals
+  (manual paged-iterator `.next()`, list-coalescing, `RS3.wrapV3`); it fails against this branch's
+  adapters, which are correct but different. Azure is already covered by `test/bug/azure-storage.js`.
+- radisk file hashing (branch `radisk-file-hash`, 2020, unmerged) — registers `process.exit()` on
+  SIGINT/SIGTERM/uncaughtException and changes the on-disk storage format (needs migration). Unsafe.
+- Deterministic-salt change (branch `1052_fix_random_salt`) — weakens PBKDF2; this branch intentionally
+  uses a random salt and documents why. Rejected.
+- Experimental/infra-only branches: `manhattan`, `deploys`, `debug`, `rs3-bug-fix`, `wire-ws-fix`,
+  `sea-once-tothen-amark`, `browser-fix`, `iris-chat-example` — no clean, non-regressing fixes.
+
+**Deferred to the SEA track (not this public branch):**
+- `sea-webauthn` (#1400, Mar 2025) — WebAuthn/passkey support + seed-based pairs + ECC point validation.
+  Real new functionality, but it predates the post-quantum SEA rewrite now in this branch, so it is a
+  from-scratch re-implementation against a different SEA, not a mergeable delta. Belongs with the SEA work.

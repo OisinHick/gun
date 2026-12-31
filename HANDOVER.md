@@ -70,6 +70,7 @@ Run on 27 December 2026 on commit `f68ffd4`, the last one that changes code. (`6
 | 8 | 26 Dec | Level with amark/gun `e66754c`; checked every file; types, CI |
 | 9 | 27 Dec | Second review of every file, all open issues, branches, documentation and wiki |
 | 10 | 31 Dec | Re-reviewed amark/gun master + every branch vs this branch; added React Native entry; recorded what not to pull in |
+| 11 | 31 Dec | Added WebAuthn passkey module (lib/webauthn.js) with tests + example; verified interop with old builds |
 
 Details are in [docs/history/cleanup-log-2026-12.md](./docs/history/cleanup-log-2026-12.md).
 
@@ -97,7 +98,30 @@ Compared current upstream (master + all branches) against this branch. Sync poin
 - Experimental/infra-only branches: `manhattan`, `deploys`, `debug`, `rs3-bug-fix`, `wire-ws-fix`,
   `sea-once-tothen-amark`, `browser-fix`, `iris-chat-example` — no clean, non-regressing fixes.
 
-**Deferred to the SEA track (not this public branch):**
-- `sea-webauthn` (#1400, Mar 2025) — WebAuthn/passkey support + seed-based pairs + ECC point validation.
-  Real new functionality, but it predates the post-quantum SEA rewrite now in this branch, so it is a
-  from-scratch re-implementation against a different SEA, not a mergeable delta. Belongs with the SEA work.
+**WebAuthn (#1400) — re-implemented from scratch, not merged:**
+- Upstream `sea-webauthn` (#1400, Mar 2025) predates the post-quantum SEA rewrite in this branch, so
+  it was unmergeable as a delta (test-merge: 22 conflicted files, every `sea/*` a whole-file rewrite,
+  merge-base `ff4bf929` is pre-postquantum). Re-implemented cleanly instead — see below.
+
+## WebAuthn passkey support + old-build interop — 31 Dec 2026
+
+**WebAuthn (`lib/webauthn.js`, Phase 11):** opt-in module (`require('gun/lib/webauthn')` after gun + sea)
+letting a user sign SEA data with a hardware/platform passkey instead of a stored keypair. WebAuthn is
+ECDSA P-256 = SEA's default curve, so a passkey pubkey maps straight to a SEA pub (`x.y`).
+- `SEA.webauthn.register()` / `SEA.webauthn.sign()` (browser) + a `SEA.verify` wrapper that handles
+  passkey signatures `{m,s,w}`; all non-passkey sigs delegate to the original verify unchanged.
+- Verify is strict: binds the signature to the message via `clientData.challenge` (anti-replay),
+  requires `clientData.type === "webauthn.get"`, DER→raw converts the authenticator signature, and
+  **requires canonical low-S** signatures.
+- `test/sea/webauthn.js` — 6 headless cases (synthetic P-256 assertion), all green. Browser demo in
+  `examples/webauthn.html` + `examples/webauthn.js`.
+- Core `sea.js` is untouched; purely additive. Not yet wired into the `check.pub` put-path (a passkey
+  user writing to their own graph without a local pair needs a `check.pub` hook) — that is the one
+  remaining integration step, deferred because it touches core SEA.
+
+**Interop with older GUN (verified):** modern (this branch) ↔ old published `gun@0.2020.1241`.
+- Wire/graph sync is bidirectional (modern relay ↔ old client, and modern client ↔ old, both ways).
+  Old clients must be given `WebSocket: require('ws')` explicitly (they ignore the Node 22 global).
+- SEA signatures cross-verify both directions: old→modern and modern→old both PASS. Modern `SEA.pair()`
+  still defaults to **P-256** (pub length 87, no `c` curve marker); post-quantum is opt-in. So the
+  modernised build is signature-compatible with old builds, and WebAuthn's P-256 aligns with that path.

@@ -13,7 +13,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 2 Jan
   [CHANGELOG.md](./CHANGELOG.md), and `SEA.opt.auto = null` there to switch the move off.
 - **SEA:** the whole review is merged since 2 January 2027 (phase 14), with a fix of a serious hole in the check of
   signed values: see the first line of [CHANGELOG.md](./CHANGELOG.md). The tag `sea-fix-2027-01` marks it. Tests: `test/bug/sea-firewall.js`.
-- All test suites pass, see "Tests" below.
+- All test suites pass except one test with browsers, `test/panic/axe/data_balance_webrtc.js`, see "Tests" and "Open" below.
 
 | What | Result |
 |---|---|
@@ -52,6 +52,18 @@ Run on 2 January 2027 on the code of phase 15. How to run them: [docs/developmen
 - `put map simple after` in `test/common.js` failed twice in about 45 runs in December. The likely cause is fixed: a clock that is
   corrected backwards made the second write look older. That this was the cause is not proven.
 - The packages for `test/panic/` are not kept on this machine: install them as `test/panic/util/README.md` says.
+
+## Open
+
+Nothing is missing from the branch. What is left:
+
+- **Run `test/panic/axe/data_balance_webrtc.js` again on a quiet machine** (see "Tests").
+- **Try in a real browser:** `lib/ropfs.js` and the new `kit/`, Safari above all; passkeys on a real device, in Safari and in Firefox.
+- **Try on Node.js 24:** the post-quantum keys (7 tests of `test/sea/pq.js` are skipped on Node.js 22).
+- **Try between two machines:** the move of a P-256 account to a new key.
+- **For the owner, about the hole that phase 14 closed:** the advisory on GitHub is a draft, and upstream and CERT/CC
+  have not been told that the fix is public here. The private folder has the state.
+- **For the owner:** look for a new release of `gun` on npm on 8 or 10 January 2027.
 
 ## Decided on 2 January 2027
 

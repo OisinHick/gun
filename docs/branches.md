@@ -4,6 +4,10 @@ State of 27 December 2026. Every branch was compared with `cleanup/modernize-202
 16 branches that were removed from the fork had been copied from [amark/gun](https://github.com/amark/gun/branches) when it was forked. At the time of
 removal each commit of them was still in a branch of that repository, so nothing is lost: `git fetch origin <branch>` gets one back.
 
+Checked again on 2 January 2027, after amark/gun moved to `c8044c44`: none of its other 17 branches has a new commit, and
+`cleanup/modernize-2026` has the change of every commit of the fork's three branches and of amark/gun's master, or a
+reason for leaving it out (the "Upstream" tables in [HANDOVER.md](../HANDOVER.md)).
+
 ## Kept
 
 | Branch | Why |

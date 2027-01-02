@@ -1401,9 +1401,9 @@
 							continue;
 						}
 						if (!isValid(value)) {
+							// The value is not quoted: turning one that is not valid into text can throw.
 							firstError =
-								firstError ||
-								INVALID_GRAPH + excerpt(key) + 'on' + excerpt(soul) + 'bad ' + typeof value + excerpt(value);
+								firstError || INVALID_GRAPH + excerpt(key) + 'on' + excerpt(soul) + 'bad ' + typeof value;
 							delete node[key];
 							delete states[key];
 							continue;
@@ -4935,7 +4935,8 @@
 			mesh.wire = opt.wire = open;
 			// Open a WebSocket to peer.url (http->ws) and connect it to mesh.hi/hear/bye. On close or error,
 			// reconnect() retries every ~2s and counts down peer.retry. wake() reconnects when the page
-			// becomes visible, gains focus, comes back online or is restored from the back/forward cache.
+			// becomes visible, gains focus, comes back online or is restored from the back/forward cache, and
+			// checks that a socket that looks open still answers.
 			function open(peer) {
 				try {
 					if (!peer || !peer.url) {
@@ -4960,6 +4961,7 @@
 						opt.mesh.hi(peer);
 					};
 					wire.onmessage = function (msg) {
+						clearTimeout(peer.ping); // it is alive, see wake()
 						if (!msg) {
 							return;
 						}
@@ -5021,8 +5023,35 @@
 					}
 					if (event && event.persisted && wire) {
 						wire.onclose = wire.onerror = wire.onopen = wire.onmessage = null;
+						clearTimeout(peer.ping);
+						try {
+							wire.close();
+						} catch (e) {
+							// A socket that the browser froze may refuse; a new one is opened below.
+						}
 						opt.mesh.bye(peer);
 					} else if (wire && wire.readyState < 2) {
+						// A socket can look open while the browser has dropped it (Safari, after the page was in the
+						// background). Ask the peer for an answer. When none comes, close the socket and connect
+						// again, without waiting for the browser to report the close.
+						if (wire.readyState === 1) {
+							clearTimeout(peer.ping);
+							peer.ping = setTimeout(() => {
+								if (peer.wire !== wire) {
+									return;
+								}
+								const closed = wire.onclose;
+								try {
+									wire.close();
+								} catch (e) {
+									// The socket is gone already.
+								}
+								if (wire.onclose === closed && closed) {
+									closed();
+								}
+							}, RETRY_MS);
+							opt.mesh.say({ dam: '?', pid: root.opt.pid }, peer);
+						}
 						return;
 					}
 					delete peer.retry;

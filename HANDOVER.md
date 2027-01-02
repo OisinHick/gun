@@ -1,10 +1,11 @@
 # Handover
 
-What was done to this fork, how it stands, and how to go on. Last updated: 27 December 2026.
+What was done to this fork, how it stands, and how to go on. Last updated: 2 January 2027.
 
 ## State
 
-- **Phase 9 is finished**, apart from the review of SEA: every file was reviewed, all 273 open issues of amark/gun were checked, and the branches were cleaned up.
+- **Phases 1 to 12 are finished.** Every file was reviewed, all 273 open issues of amark/gun were checked, the branches were
+  cleaned up, and the fork has what amark/gun added up to `57212bd7` (31 December 2026), see "Upstream" below.
 - **SEA:** the fixes of issues are merged. The rest of the review is not finished.
 - All test suites pass, see "Tests" below.
 
@@ -18,29 +19,35 @@ What was done to this fork, how it stands, and how to go on. Last updated: 27 De
 
 ## Tests
 
-Run on 27 December 2026 on commit `f68ffd4`, the last one that changes code. (`631a187` to `6f66c87` are broken: a change of
-`put()` that was taken back.) How to run them: [docs/development.md](./docs/development.md).
+Run on 2 January 2027 on the code of phase 12. How to run them: [docs/development.md](./docs/development.md).
 
 | Suite | Result |
 |---|---|
 | `test/common.js`, the engine | 237 pass |
-| `test/sea/sea.js` | 43 pass |
+| `test/sea/sea.js`, `test/sea/webauthn.js` | 43 and 6 pass |
 | `test/rad/`: `rad.js`, `book.js`, `migrate.js` | 42, 42 and 31 pass |
 | 32 regression files in `test/bug/` | all pass (`1243.js` was not run) |
-| `test/mocha.html` and `test/rad/mocha.html` in Chromium and Firefox | 237 and 42 pass in each |
-| 26 tests with several relays and browsers in `test/panic/` | all pass |
+| `test/mocha.html` and `test/rad/mocha.html` in Chromium | 237 and 42 pass |
+| `test/panic/`: `holy-grail`, `on-recovery`, `1putackget`, `b2s2s2b` | all pass |
+| `lib/rs3.js` with `@aws-sdk/client-s3` 3 and a local stand-in for S3 | put, get, list over pages, delete, missing file |
 
-- Not run on the final code: seven of the multi-process tests, among them `livestream`, `scale`, and two that need a real network
-  (`axe/data_balance`, `axe/data_balance_webrtc`). `livestream` was not run at all.
-- `put map simple after` in `test/common.js` failed twice in about 45 runs. The likely cause is fixed: a clock that is corrected backwards
-  made the second write look older. That this was the cause is not proven.
+- The other multi-process tests in `test/panic/` last ran on 27 December 2026 (`f68ffd4`): 26 passed. Firefox was last used then too.
+- Never run, with the reason: `livestream` (needs a camera and a script from a CDN), `scale` and `speak` (`panic-client` did not
+  connect over HTTPS), `level` and `curl-server` (more packages), `axe/data_balance` and `axe/data_balance_webrtc` (a real
+  network), `bug/1243` (deploys an app to Heroku).
+- `put map simple after` in `test/common.js` failed twice in about 45 runs in December. The likely cause is fixed: a clock that is
+  corrected backwards made the second write look older. That this was the cause is not proven.
+- The packages for `test/panic/` are not kept on this machine: install them as `test/panic/util/README.md` says.
 
 ## For you to decide
 
 - **Reporting vulnerabilities (issue 1162).** `SECURITY.md` asks for reports but names no address. The simplest way is to turn on "Private
   vulnerability reporting" in the settings of the fork (Security); it is off. The file can then point to it.
-- **GitHub Actions** has never run on the fork. Turn it on once in the "Actions" tab.
-- **`sea-webauthn`** of amark/gun has new features that are merged nowhere: see [docs/branches.md](./docs/branches.md).
+- **Passkeys in the write path.** `lib/webauthn.js` signs and verifies, but a user with only a passkey cannot yet write to their
+  own graph: the check of writes in `sea.js` (`check.pub`) signs with a stored pair and refuses extra fields in signed values,
+  and a passkey signature has one (`w`). This needs a decision on the stored format before code, because old peers will refuse
+  such values.
+- **`.github/workflows/ci.yml`** describes the test run, but GitHub Actions is off on the fork and has never run.
 
 ## Good to know
 
@@ -71,8 +78,29 @@ Run on 27 December 2026 on commit `f68ffd4`, the last one that changes code. (`6
 | 9 | 27 Dec | Second review of every file, all open issues, branches, documentation and wiki |
 | 10 | 31 Dec | Re-reviewed amark/gun master + every branch vs this branch; added React Native entry; recorded what not to pull in |
 | 11 | 31 Dec | Added WebAuthn passkey module (lib/webauthn.js) with tests + example; verified interop with old builds |
+| 12 | 2 Jan 2027 | Reviewed amark/gun again (master `57212bd7`, all branches); AWS SDK 3 for S3, two fixes of `gun.js`, a check in the Azure adapter |
 
 Details are in [docs/history/cleanup-log-2026-12.md](./docs/history/cleanup-log-2026-12.md).
+
+## Upstream — 2 Jan 2027 (amark/gun master `57212bd7`)
+
+All 18 branches of amark/gun and the six commits on its master since `e66754c` were compared with this branch. No branch
+has moved since 24 December 2026; only master has. SEA is left out of this table, it has its own review. Per commit:
+
+| Commit | What it does | Here |
+|---|---|---|
+| `6f6a9cdf` Safari zombie websocket | a browser asks the peer for an answer when the page comes back, and drops a socket that gives none | **added** to `gun.js`; it also connects again without waiting for the browser to report the close |
+| `6f6a9cdf`, part in `lib/axe.js` | one timer for each key, so that two keys of a node do not share one | was already so here |
+| `c26b8a51`, `29c85fa1` yson | makes the parser faster by dropping checks | not taken: the parser here keeps its checks. The new test cases of upstream were run against it: all 105 give the right result |
+| `5015f329` removes `lib/cya.js` | | not taken: `onDisconnect` uses it here |
+| `db3f0a39` Azure adapter (pull request 1366, merged) | upstream's own version of the adapter | `lib/azure.js` here stays. **Added** from it: the check of the account name, and `AZURE_STORAGE_PREFIX` |
+| `db3f0a39` `lib/rs3.js` | works with version 3 of the AWS SDK | **added**, written for the adapter here, and tried with the real package |
+| `db3f0a39` `test/rad/cloud.js` | test of upstream's adapters | not taken: it tests internals that differ here. `test/bug/storage.js` and `azure-storage.js` cover the same |
+| `db3f0a39` removes `aws-sdk` from `devDependencies` | | not taken: `lib/aws.js` still uses version 2 |
+| `57212bd7` `gun.js` | the error for a value that is not valid no longer quotes the value | **added**: quoting it threw for some values, and the valid fields next to it were lost |
+| `57212bd7` `lib/serve.js` | `Gun.serve` has three parameters, for Express | was already so here |
+
+The decisions of 31 December below still hold.
 
 ## Upstream re-review — 31 Dec 2026 (amark/gun master `db3f0a39`)
 

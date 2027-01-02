@@ -4,6 +4,11 @@
 
 Code cleanup, and many functions that did not work now do. The API and the format of the default storage are unchanged, and old and new peers work together. Details are in [the cleanup log](./docs/history/cleanup-log-2026-12.md).
 
+ - New: `lib/rs3.js` works with version 3 of the AWS SDK (`@aws-sdk/client-s3`). Version 2 (`aws-sdk`), which Amazon no longer maintains, is used when version 3 is not installed.
+ - Fixed: a message with a value that cannot be turned into text (such as `{"toString": null}`) made the check of incoming data throw, and the valid fields next to it were lost.
+ - Fixed: a browser reconnects when its WebSocket looks open but is dead, as Safari leaves it after the page was in the background. On return the peer is asked for an answer; without one within 2 seconds the socket is replaced.
+ - Changed: `lib/azure.js` refuses an account name that Azure would not allow, and also reads `AZURE_STORAGE_PREFIX`.
+ - New: `lib/webauthn.js` signs and verifies SEA data with a passkey, and `browser.native.js` is the entry for React Native and Expo.
  - Fixed: `lib/reboot.js` could replace an existing crontab; `lib/shunt.js` mixed up folders that start with the same name; `lib/rs3.js` now reports a missing AWS SDK clearly.
  - Fixed, these only threw or did nothing: `user.alive()`, `user.trust()`, the callback of `user.leave()`, and `lib/fork.js`, `lib/level.js`, `lib/list.js`, `lib/mix.js`, `lib/forget.js`, `lib/radix2.js`, `lib/time.js`, `lib/space.js`.
  - Security: `lib/verify.js` checks clients also when it is loaded after `gun`. SEA refuses old-format signatures over objects, encryption with a pair that lacks `epriv`, and certificates with an unusable expiry. `lib/normalize.js` no longer lets scripts through. `gun stop <number>` only stops relays.

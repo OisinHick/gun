@@ -66,6 +66,75 @@ describe('Core engine', function () {
 		});
 	});
 
+	describe('a message from a peer with a value that cannot be text', () => {
+		it('is refused without an exception, and its other fields are kept', async () => {
+			const gun = create();
+			const state = Date.now();
+			const put = { a: { _: { '#': 'a', '>': { x: state, y: state } }, x: { toString: null }, y: 'fine' } };
+			gun._.opt.mesh.hear(JSON.stringify({ '#': 'notext', put }), fakePeer('x'));
+			await wait(100);
+			expect(gun._.graph.a.y).to.be('fine');
+			expect('x' in gun._.graph.a).to.be(false);
+		});
+	});
+
+	describe('a socket that looks open when the page comes back', () => {
+		const sockets = [];
+		function OpenSocket() {
+			sockets.push(this);
+			this.readyState = 1;
+			this.sent = [];
+			this.send = (text) => this.sent.push(text);
+			this.close = () => {
+				this.readyState = 3;
+				this.closed = true;
+			};
+		}
+		let listeners;
+		const hadDocument = 'document' in global;
+		const oldDocument = global.document;
+		const oldWindow = Gun.window;
+		beforeEach(() => {
+			sockets.length = 0;
+			listeners = {};
+			global.document = { hidden: false, addEventListener: () => {} };
+			Gun.window = { addEventListener: (name, listener) => (listeners[name] = listener) };
+		});
+		afterEach(() => {
+			if (hadDocument) {
+				global.document = oldDocument;
+			} else {
+				delete global.document;
+			}
+			Gun.window = oldWindow;
+		});
+		const connect = async () => {
+			const gun = create({ WebSocket: OpenSocket, peers: ['http://relay.invalid/gun'] });
+			await wait(50);
+			sockets[0].onopen();
+			sockets[0].sent.length = 0;
+			return gun;
+		};
+
+		it('is asked for an answer, and replaced when none comes', async () => {
+			await connect();
+			listeners.focus();
+			expect(sockets[0].sent.join('')).to.contain('"dam":"?"');
+			await wait(2500);
+			expect(sockets[0].closed).to.be(true);
+			await wait(2500);
+			expect(sockets.length).to.be(2);
+		});
+		it('is kept when it answers', async () => {
+			await connect();
+			listeners.focus();
+			sockets[0].onmessage({ data: JSON.stringify({ dam: '?', pid: 'other', '@': 'x' }) });
+			await wait(2500);
+			expect(sockets[0].closed).to.be(undefined);
+			expect(sockets.length).to.be(1);
+		});
+	});
+
 	describe('put()', () => {
 		it('refuses an empty key instead of losing the other fields', async () => {
 			const gun = create();

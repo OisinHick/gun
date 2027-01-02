@@ -98,6 +98,20 @@ describe('Azure Blob storage', function () {
 		expect(container.blobs.get('a').toString()).to.be('three');
 	});
 
+	it('refuses an account name that is not one of Azure', () => {
+		const log = console.log;
+		const said = [];
+		console.log = (text) => said.push(text);
+		let store;
+		try {
+			store = Azure({ file: 'badname', azure: { accountName: 'evil.example/x', accountKey: 'a2V5' } });
+		} finally {
+			console.log = log;
+		}
+		expect(store).to.be(undefined);
+		expect(said.join(' ')).to.contain('account name');
+	});
+
 	it('reports errors of Azure', async () => {
 		const container = fakeContainer();
 		const store = Azure({ rfs: false, azure: { containerClient: container } });

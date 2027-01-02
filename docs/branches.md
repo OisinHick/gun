@@ -33,6 +33,8 @@ removal each commit of them was still in a branch of that repository, so nothing
 | `debug` | 2022-03 | `012d2ed` | a test that connected users to somebody else's server | must not be used |
 | `iris-chat-example` | 2020-01 | `c74ac11` | a chat with a copy of the library iris-lib (15,000 lines) | not useful: that library is abandoned, and `examples/` has chats |
 
+On 2 January 2027 the branches of amark/gun were compared again: none has changed since this list was made.
+
 ## Upstream only
 
 `sea-webauthn` of amark/gun (`f0cce07`, March 2025) was never in this fork, and is not merged upstream either. It is the only old branch with **new features**: key

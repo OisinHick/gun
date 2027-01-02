@@ -325,6 +325,75 @@ describe('Storage', function () {
 			});
 		});
 
+		it('rs3 works with version 3 of the AWS SDK', async () => {
+			const objects = { 'v3/a': 'one' };
+			const configs = [];
+			const command = (name) =>
+				function (input) {
+					this.name = name;
+					this.input = input;
+				};
+			const missing = () =>
+				Object.assign(new Error('The specified key does not exist.'), { name: 'NoSuchKey' });
+			const sdk = {
+				S3Client: function (config) {
+					configs.push(config);
+					this.send = async ({ name, input }) => {
+						if (name === 'get') {
+							if (!(input.Key in objects)) {
+								throw missing();
+							}
+							return {
+								Body: { transformToByteArray: async () => new Uint8Array(Buffer.from(objects[input.Key])) }
+							};
+						}
+						if (name === 'put') {
+							objects[input.Key] = input.Body;
+						}
+						if (name === 'del') {
+							delete objects[input.Key];
+						}
+						if (name === 'list') {
+							return { Contents: Object.keys(objects).map((Key) => ({ Key })) };
+						}
+						return {};
+					};
+				},
+				GetObjectCommand: command('get'),
+				PutObjectCommand: command('put'),
+				DeleteObjectCommand: command('del'),
+				ListObjectsV2Command: command('list')
+			};
+			const RS3 = require('../../lib/rs3');
+			const options = {
+				endpoint: 'storage.example:9000',
+				sslEnabled: false,
+				accessKeyId: 'id',
+				secretAccessKey: 'secret'
+			};
+			const client = RS3.wrapV3(sdk, options);
+			expect(configs[0].endpoint).to.be('http://storage.example:9000');
+			expect(configs[0].region).to.be('us-east-1');
+			expect(configs[0].credentials).to.eql({ accessKeyId: 'id', secretAccessKey: 'secret' });
+			expect(() => RS3.wrapV3(sdk, { endpoint: 'file:///etc' })).to.throwError();
+
+			const store = RS3({ file: 'v3', rfs: false, s3: { s3: client, bucket: 'b' } });
+			const call = (run) => new Promise((resolve) => run((err, data) => resolve({ err, data })));
+			const read = await call((done) => store.get('a', done));
+			expect(Buffer.isBuffer(read.data)).to.be(true);
+			expect(String(read.data)).to.be('one');
+			const none = await call((done) => store.get('none', done));
+			expect(none.err).to.be(undefined);
+			expect(none.data).to.be(undefined);
+			expect((await call((done) => store.put('b', 'two', done))).err).to.be(undefined);
+			expect(objects['v3/b']).to.be('two');
+			const names = [];
+			await new Promise((resolve) => store.list((name) => (name ? void names.push(name) : resolve())));
+			expect(names.sort()).to.eql(['a', 'b']);
+			expect((await call((done) => store.del('a', done))).err).to.be(undefined);
+			expect('v3/a' in objects).to.be(false);
+		});
+
 		it('rls and ras report a failure', async () => {
 			global.localStorage = {
 				setItem() {

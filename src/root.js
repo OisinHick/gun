@@ -275,9 +275,9 @@ Gun.ask = require('./ask');
 					continue;
 				}
 				if (!isValid(value)) {
+					// The value is not quoted: turning one that is not valid into text can throw.
 					firstError =
-						firstError ||
-						INVALID_GRAPH + excerpt(key) + 'on' + excerpt(soul) + 'bad ' + typeof value + excerpt(value);
+						firstError || INVALID_GRAPH + excerpt(key) + 'on' + excerpt(soul) + 'bad ' + typeof value;
 					delete node[key];
 					delete states[key];
 					continue;

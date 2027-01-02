@@ -81,7 +81,7 @@ Pass these to `GUN({...})`. All are optional.
 | `WWW` or `PUBLIC_DIR` | folder to serve |
 | `HTTPS_KEY`, `HTTPS_CERT` | files for HTTPS on port 443; `TLS_MIN` and `TLS_CURVE` tune it |
 | `AWS_S3_BUCKET`, `AWS_REGION`, `AWS_S3_PREFIX`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | storage in S3 |
-| `AZURE_STORAGE_CONNECTION_STRING`, `AZURE_STORAGE_CONTAINER_NAME`, `AZURE_BLOB_PREFIX` | storage in Azure |
+| `AZURE_STORAGE_CONNECTION_STRING`, `AZURE_STORAGE_CONTAINER_NAME`, `AZURE_BLOB_PREFIX` (or `AZURE_STORAGE_PREFIX`) | storage in Azure |
 | `AXE=false`, `MULTICAST=false` | the same as the options |
 | `MOB`, `DIALBACK=1` | the same as the options |
 | `PASS` | the admin password, or the file that holds it (default `~/.pass`) |
@@ -92,8 +92,8 @@ Pass these to `GUN({...})`. All are optional.
 
 ## Storage
 
-Data goes to the folder `radata`. For **S3**, run `npm install aws-sdk` and set the `AWS_*` variables, or pass
-`s3: {bucket, region, key, secret}`. For **Azure Blob Storage**, run `npm install @azure/storage-blob`, load
+Data goes to the folder `radata`. For **S3**, run `npm install @aws-sdk/client-s3` and set the `AWS_*` variables, or pass
+`s3: {bucket, region, key, secret}`. The older `aws-sdk` package (version 2) still works when the new one is not installed. For **Azure Blob Storage**, run `npm install @azure/storage-blob`, load
 `gun/lib/azure`, and set the `AZURE_*` variables: see [examples/azure.js](../examples/azure.js). Both keep a copy on the
 local disk, unless you pass `rfs: false`. The wiki has a page on each:
 [S3](https://github.com/OisinHick/gun/wiki/Using-Amazon-S3-for-Storage),

@@ -53,6 +53,7 @@ The camera, microphone, screen and location only work on `localhost` or over HTT
 | [stats.html](stats.html) | Live statistics of the relay; `stats.html?address` reads another source |
 | [axe.html](axe.html) | Peer id with AXE. It looks for more relays by itself, also public ones |
 | [wave.html](wave.html) | Plays notes with `lib/wave.js` |
+| [webauthn.html](webauthn.html) | Registers a passkey, signs and verifies with it, and writes to its graph (`lib/webauthn.js`); needs https or localhost |
 | [infinite-scroll/index.html](infinite-scroll/index.html) | Long list of which only the visible part is in the page |
 | [game/furball.html](game/furball.html), [game/win.html](game/win.html) | Games made with `lib/fun.js` |
 

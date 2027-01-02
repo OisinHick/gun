@@ -427,6 +427,10 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 					}
 					msg.put[':'] = { ':': (unpacked = SEA.opt.unpack(data.m, key, msg.put, true)), '~': data.s };
 					msg.put['='] = unpacked;
+					const envelope = envelopeOf(data);
+					if (envelope) {
+						msg.put[':'].w = envelope;
+					}
 
 					// Our own graph. Remember which nodes we link to (`unpacked` now holds the link).
 					if (pub === myPub) {
@@ -628,7 +632,12 @@ function onlyChecked(raw, text) {
 	}
 	const isCertified = Boolean(get(raw, '*'));
 	const result = {};
+	const envelope = envelopeOf(raw);
 	for (const field of Object.keys(raw)) {
+		if (field === 'w' && envelope) {
+			result.w = envelope; // part of the signature, and checked with it
+			continue;
+		}
 		if (!SIGNED_FIELDS.includes(field) || (!isCertified && (field === '+' || field === '*'))) {
 			continue;
 		}
@@ -636,6 +645,18 @@ function onlyChecked(raw, text) {
 			field === '~' ? plainSignature(raw[field]) : field === '+' ? onlySigned(raw[field]) : raw[field];
 	}
 	return JSON.stringify(result);
+}
+// Some signatures need more than `s` to be checked, such as those of a passkey (lib/webauthn.js).
+// The module that checks them sets SEA.opt.envelope: it gives a clean copy of that extra part, or
+// undefined when it is not one. Without such a module there is no extra part, and `w` is ignored
+// and not stored, as any unknown field.
+function envelopeOf(signed) {
+	const clean = SEA.opt.envelope;
+	if (typeof clean !== 'function' || !hasOwn.call(SEA.opt, 'envelope')) {
+		return;
+	}
+	const extra = signed && typeof signed === 'object' && hasOwn.call(signed, 'w') ? signed.w : undefined;
+	return extra === undefined ? undefined : clean(extra) || undefined;
 }
 // A certificate with only its message and signature.
 function onlySigned(certificate) {
@@ -721,7 +742,7 @@ SEA.opt.pack = function (data, callback, key, node, soul) {
 			callback(data);
 			return;
 		}
-		callback({
+		const packed = {
 			m: {
 				'#': soul || get(data, '#'),
 				'.': key || get(data, '.'),
@@ -729,7 +750,12 @@ SEA.opt.pack = function (data, callback, key, node, soul) {
 				'>': get(data, '>') || Gun.state.is(node, key)
 			},
 			s: sig
-		});
+		};
+		const envelope = envelopeOf(meta);
+		if (envelope) {
+			packed.w = envelope;
+		}
+		callback(packed);
 	});
 };
 const seaOpt = SEA.opt;

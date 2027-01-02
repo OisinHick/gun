@@ -7,11 +7,19 @@
 	<body>
 		<h1>SEA + WebAuthn passkey</h1>
 		<p>Sign GUN/SEA data with a passkey (no password, no stored keypair). Needs https or localhost.</p>
+		<p>
+			Steps 4 and 5 write to the graph of the passkey, as <code>gun.user()</code>. The browser asks for the passkey for
+			every field that is written. A relay has to load <code>gun/lib/webauthn</code> too, or it refuses these values.
+		</p>
 		<p><input id="data" value="hello from my passkey" size="40" /></p>
 		<p>
 			<button id="register">1. Register passkey</button>
 			<button id="sign">2. Sign data</button>
 			<button id="verify">3. Verify signature</button>
+		</p>
+		<p>
+			<button id="write">4. Write it to my graph</button>
+			<button id="read">5. Read it back</button>
 		</p>
 		<pre id="out"></pre>
 		<script src="../gun.js"></script>

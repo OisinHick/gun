@@ -60,6 +60,7 @@ In a browser, load `radix.js`, `radisk.js`, `store.js` and `rindexed.js`, in thi
 | `resync.js` ● | sends writes again that a peer missed |
 | `fence.js` ● | which addresses a relay may connect to |
 | `verify.js` | refuse clients by origin, token or your own check |
+| `webauthn.js` | passkeys: sign, verify, and write to a user graph with a passkey in place of a key pair (load it on relays too) |
 | `webrtc.js` | direct connections between browsers |
 | `fork.js` | links instances in one process |
 | `ws.js` | the older WebSocket transport |

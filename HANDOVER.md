@@ -4,7 +4,7 @@ What was done to this fork, how it stands, and how to go on. Last updated: 2 Jan
 
 ## State
 
-- **Phases 1 to 12 are finished.** Every file was reviewed, all 273 open issues of amark/gun were checked, the branches were
+- **Phases 1 to 13 are finished.** Every file was reviewed, all 273 open issues of amark/gun were checked, the branches were
   cleaned up, and the fork has what amark/gun added up to `57212bd7` (31 December 2026), see "Upstream" below.
 - **SEA:** the fixes of issues are merged. The rest of the review is not finished.
 - All test suites pass, see "Tests" below.
@@ -19,22 +19,24 @@ What was done to this fork, how it stands, and how to go on. Last updated: 2 Jan
 
 ## Tests
 
-Run on 2 January 2027 on the code of phase 12. How to run them: [docs/development.md](./docs/development.md).
+Run on 2 January 2027 on the code of phase 13. How to run them: [docs/development.md](./docs/development.md).
 
 | Suite | Result |
 |---|---|
 | `test/common.js`, the engine | 237 pass |
-| `test/sea/sea.js`, `test/sea/webauthn.js` | 43 and 6 pass |
+| `test/sea/sea.js`, `test/sea/webauthn.js` | 43 and 21 pass |
 | `test/rad/`: `rad.js`, `book.js`, `migrate.js` | 42, 42 and 31 pass |
 | 32 regression files in `test/bug/` | all pass (`1243.js` was not run) |
 | `test/mocha.html` and `test/rad/mocha.html` in Chromium | 237 and 42 pass |
-| `test/panic/`: `holy-grail`, `on-recovery`, `1putackget`, `b2s2s2b` | all pass |
+| 36 tests with several relays and browsers in `test/panic/` | all pass; `level`, `curl-server`, `scale`, `speak`, `axe/data_balance` and `axe/data_balance_webrtc` for the first time on final code |
 | `lib/rs3.js` with `@aws-sdk/client-s3` 3 and a local stand-in for S3 | put, get, list over pages, delete, missing file |
+| `examples/webauthn.html` in Chromium with its virtual authenticator | register, sign, verify, write, read |
 
-- The other multi-process tests in `test/panic/` last ran on 27 December 2026 (`f68ffd4`): 26 passed. Firefox was last used then too.
-- Never run, with the reason: `livestream` (needs a camera and a script from a CDN), `scale` and `speak` (`panic-client` did not
-  connect over HTTPS), `level` and `curl-server` (more packages), `axe/data_balance` and `axe/data_balance_webrtc` (a real
-  network), `bug/1243` (deploys an app to Heroku).
+- `test/panic/axe/load_balance.js` failed at first, for two reasons. The relay asked up to 5 peers in a turn (fixed in
+  `lib/axe.js`), and the test also counted requests that browsers pass to each other over WebRTC, which only connects on a
+  machine with a network. It now counts those of the relay, and fails on the old `lib/axe.js`.
+- Never run, with the reason: `test/panic/livestream.js` (needs a camera and a script from a CDN) and `bug/1243` (deploys an app to Heroku).
+- Firefox was last used on 27 December 2026.
 - `put map simple after` in `test/common.js` failed twice in about 45 runs in December. The likely cause is fixed: a clock that is
   corrected backwards made the second write look older. That this was the cause is not proven.
 - The packages for `test/panic/` are not kept on this machine: install them as `test/panic/util/README.md` says.
@@ -43,10 +45,6 @@ Run on 2 January 2027 on the code of phase 12. How to run them: [docs/developmen
 
 - **Reporting vulnerabilities (issue 1162).** `SECURITY.md` asks for reports but names no address. The simplest way is to turn on "Private
   vulnerability reporting" in the settings of the fork (Security); it is off. The file can then point to it.
-- **Passkeys in the write path.** `lib/webauthn.js` signs and verifies, but a user with only a passkey cannot yet write to their
-  own graph: the check of writes in `sea.js` (`check.pub`) signs with a stored pair and refuses extra fields in signed values,
-  and a passkey signature has one (`w`). This needs a decision on the stored format before code, because old peers will refuse
-  such values.
 - **`.github/workflows/ci.yml`** describes the test run, but GitHub Actions is off on the fork and has never run.
 
 ## Good to know
@@ -79,6 +77,7 @@ Run on 2 January 2027 on the code of phase 12. How to run them: [docs/developmen
 | 10 | 31 Dec | Re-reviewed amark/gun master + every branch vs this branch; added React Native entry; recorded what not to pull in |
 | 11 | 31 Dec | Added WebAuthn passkey module (lib/webauthn.js) with tests + example; verified interop with old builds |
 | 12 | 2 Jan 2027 | Reviewed amark/gun again (master `57212bd7`, all branches); AWS SDK 3 for S3, two fixes of `gun.js`, a check in the Azure adapter |
+| 13 | 2 Jan 2027 | A passkey can write to its own graph (`lib/webauthn.js`, three hooks in `sea.js`); `aws-sdk` 2 no longer a dev dependency; all tests run again |
 
 Details are in [docs/history/cleanup-log-2026-12.md](./docs/history/cleanup-log-2026-12.md).
 
@@ -96,7 +95,7 @@ has moved since 24 December 2026; only master has. SEA is left out of this table
 | `db3f0a39` Azure adapter (pull request 1366, merged) | upstream's own version of the adapter | `lib/azure.js` here stays. **Added** from it: the check of the account name, and `AZURE_STORAGE_PREFIX` |
 | `db3f0a39` `lib/rs3.js` | works with version 3 of the AWS SDK | **added**, written for the adapter here, and tried with the real package |
 | `db3f0a39` `test/rad/cloud.js` | test of upstream's adapters | not taken: it tests internals that differ here. `test/bug/storage.js` and `azure-storage.js` cover the same |
-| `db3f0a39` removes `aws-sdk` from `devDependencies` | | not taken: `lib/aws.js` still uses version 2 |
+| `db3f0a39` removes `aws-sdk` from `devDependencies` | | **done** in phase 13; `lib/aws.js` says how to install it |
 | `57212bd7` `gun.js` | the error for a value that is not valid no longer quotes the value | **added**: quoting it threw for some values, and the valid fields next to it were lost |
 | `57212bd7` `lib/serve.js` | `Gun.serve` has three parameters, for Express | was already so here |
 
@@ -133,19 +132,25 @@ Compared current upstream (master + all branches) against this branch. Sync poin
 
 ## WebAuthn passkey support + old-build interop — 31 Dec 2026
 
-**WebAuthn (`lib/webauthn.js`, Phase 11):** opt-in module (`require('gun/lib/webauthn')` after gun + sea)
-letting a user sign SEA data with a hardware/platform passkey instead of a stored keypair. WebAuthn is
-ECDSA P-256 = SEA's default curve, so a passkey pubkey maps straight to a SEA pub (`x.y`).
-- `SEA.webauthn.register()` / `SEA.webauthn.sign()` (browser) + a `SEA.verify` wrapper that handles
-  passkey signatures `{m,s,w}`; all non-passkey sigs delegate to the original verify unchanged.
-- Verify is strict: binds the signature to the message via `clientData.challenge` (anti-replay),
-  requires `clientData.type === "webauthn.get"`, DER→raw converts the authenticator signature, and
-  **requires canonical low-S** signatures.
-- `test/sea/webauthn.js` — 6 headless cases (synthetic P-256 assertion), all green. Browser demo in
-  `examples/webauthn.html` + `examples/webauthn.js`.
-- Core `sea.js` is untouched; purely additive. Not yet wired into the `check.pub` put-path (a passkey
-  user writing to their own graph without a local pair needs a `check.pub` hook) — that is the one
-  remaining integration step, deferred because it touches core SEA.
+**WebAuthn (`lib/webauthn.js`, phases 11 and 13):** opt-in module (`require('gun/lib/webauthn')` after gun + sea)
+that lets a passkey (hardware or platform authenticator) be a SEA identity. WebAuthn is ECDSA P-256 = SEA's default
+curve, so a passkey public key is a SEA pub (`x.y`).
+- `SEA.webauthn.register()`, `.sign()`, and a wrapper of `SEA.verify` for passkey signatures `{m, s, w}`.
+- **Writing as a passkey (phase 13):** `SEA.webauthn.login(gun, {pub, credentialId})` makes the passkey the user of the
+  instance. Every field that is written is signed by the authenticator itself: the browser asks once for each field, and
+  no private key or stand-in key exists in the page. This was chosen over a session key that the passkey certifies once,
+  which asks less often but puts a key in memory that can write until it expires.
+- **Stored format:** `{":": value, "~": signature, "w": {"a": authenticator data, "c": client data}}`. Peers without
+  the module, older ones included, refuse it as unsigned, so relays of such an app have to load the module.
+- **Checks:** the signature counts for one soul, key, value and state only; the user was present and verified
+  (`SEA.webauthn.opt.uv = false` also takes a touch); it was not asked for inside another site; low-S, and one
+  spelling of each part; `opt.origins` and `opt.rpId` limit the sites. A signature with `w` never counts as an ordinary one.
+- **In `sea.js`:** three places ask `SEA.opt.envelope`, which only this module sets: where a write is signed, where a
+  stored value is turned back into `{m, s}`, and where the text to store is cleaned. Without the module nothing changes.
+- `test/sea/webauthn.js`: 21 cases with an authenticator written in JavaScript, among them a peer in a process of its
+  own without the module. Tried in Chromium with its virtual authenticator through `examples/webauthn.html`:
+  register, sign, verify, write, read. **Not tried on a real device or in Safari and Firefox.**
+- Not done: certificates that a passkey issues (`SEA.certify`), and encryption for a passkey account (it has no `epub`).
 
 **Interop with older GUN (verified):** modern (this branch) ↔ old published `gun@0.2020.1241`.
 - Wire/graph sync is bidirectional (modern relay ↔ old client, and modern client ↔ old, both ways).

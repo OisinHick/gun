@@ -38,8 +38,8 @@ Run on 2 January 2027 on the code of phase 15. How to run them: [docs/developmen
 | 38 tests with several relays and browsers in `test/panic/` | 37 pass, among them the two new ones from amark/gun. `axe/data_balance_webrtc` fails one step of 26, see below |
 
 - **`test/panic/axe/data_balance_webrtc.js` fails on this machine since the afternoon of 2 January**, in the step
-  "Bob receive what Alice change via WebRTC": 14 of 15 runs. It fails the same way on the commit of phase 14 (`97fb0d24`,
-  8 of 8 runs), where it passed twice that morning, so phase 15 is not the cause. The other direction (Alice receives
+  "Bob receive what Alice change via WebRTC": 12 of 13 runs. It fails the same way on the commit of phase 14 (`97fb0d24`,
+  5 of 5 runs), where it passed twice that morning, so phase 15 is not the cause. The other direction (Alice receives
   from Bob) passes, and two pages of this Chromium do connect over WebRTC. The machine was busy with other work
   (load about 7) and the step waits 4 seconds; that this is the cause is not proven. **Run it again on a quiet machine.**
 - Not tried in phase 15: `lib/ropfs.js` and the new `kit/` in a real browser (Safari above all, which the fix of

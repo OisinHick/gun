@@ -8,6 +8,7 @@ write to `radata*` folders in the current folder or to temporary folders, and re
 | `npm test` | `common.js`, with `rad/rad.js` and `sea/sea.js` in the same process | 1 min |
 | `npm run testsea` | `sea/sea.js` alone | 15 s |
 | `npx mocha --exit test/sea/nodeauth.js` | accounts over a relay | 1 s |
+| `npx mocha --exit test/sea/pq.js`, or `upstream.js`, `webauthn.js` | kinds of keys and the move of accounts to a new key; the SEA tests of amark/gun; passkeys | 5 s to 1 min |
 | `npx mocha --exit test/rad/rad.js`, or `book.js`, `migrate.js` | storage | 1 to 30 s |
 | `npx mocha --exit test/bug/<name>.js` | one regression test | seconds |
 | see [panic/util](./panic/util/README.md) | one test with real relays and browsers | seconds to minutes |
@@ -50,7 +51,12 @@ Regression tests, one file for each issue or area; the header of each says what 
 ### `sea/`: security and accounts
 
 `sea.js` is the suite, `nodeauth.js` tests accounts between Node.js clients and a relay, and `sea.html` is a page
-that prints the steps of an account to the console.
+that prints the steps of an account to the console. `webauthn.js` tests passkeys.
+
+Two files are the tests of amark/gun, as they are there (January 2027): `pq.js` (kinds of keys, post-quantum
+encryption, and the move of P-256 accounts to a new key; 7 of its tests need Node.js 24) and `upstream.js` (its
+`test/sea/sea.js`; two tests are skipped, each with the reason). `sea.old.js` is the SEA from before those
+changes, which `pq.js` starts as an old peer.
 
 ### `panic/`: real relays and browsers
 
@@ -62,6 +68,8 @@ These need packages that are not in `package.json`; see [panic/util/README.md](.
 | `axe/1no_self` to `axe/5mob` | routing: no useless connections, who is asked, who is subscribed, spreading browsers over relays |
 | `axe/data_balance`, `axe/data_balance_webrtc`, `axe/load_balance` | only the requested data is sent, recovery after a crash of the relay, limited requests |
 | `holy-grail`, `on-recovery` | recovery after the relay has crashed |
+| `holy-basic` | a browser catches up after a 404 page and Back, after a reload, and after its socket closed (from amark/gun; also needs `panic-manager`) |
+| `security/proto-faith` | raw attack messages over a WebSocket change neither a user's signed data nor `Object.prototype`, on the relay and in the browser (from amark/gun; also needs `panic-manager`) |
 | `s2s-all`, `b2s2s2b`, `curl-server` | sync between relays |
 | `no-override`, `set`, `map-late-subscribe`, `large-nodes`, `bulkimport`, `lexical` | reading and writing through a relay |
 | `users`, `who`, `thread`, `user-paste`, `shocknet` | SEA accounts and encrypted messages |

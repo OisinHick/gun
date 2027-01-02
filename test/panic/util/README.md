@@ -14,8 +14,9 @@ Then run one test at a time, from the repository:
 NODE_PATH=~/panic/node_modules PANIC_BROWSER=/path/to/chrome npx mocha --exit test/panic/axe/5mob.js
 ```
 
-- Two tests need more packages: `level.js` needs `level leveldown levelup encoding-down`, and `curl-server.js`
-  needs `express`.
+- Some tests need more packages: `level.js` needs `level leveldown levelup encoding-down`, `curl-server.js`
+  needs `express`, and `holy-basic.js` and `security/proto-faith.js` (the two that come from amark/gun as they
+  are) need `panic-manager`.
 - The tests use the ports 8765 and up, so two tests cannot run at the same time.
 - Everything listens on 127.0.0.1. Relays keep their data in a temporary folder, which is removed at the end.
 - `axe/data_balance.js` and `axe/data_balance_webrtc.js` need a machine with a network connection: without one,

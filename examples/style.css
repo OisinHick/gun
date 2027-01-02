@@ -1,9 +1,11 @@
 html, body {
 	margin: 0;
 	padding: 0;
+	min-height: 100vh;
 	position: relative;
   line-height: 1.5;
   font-size: 18pt;
+  overscroll-behavior-y: contain;
 }
 
 div, ul, ol, li, p, span, form, button, input, textarea, img {

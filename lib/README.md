@@ -101,7 +101,7 @@ when loaded; run as a script, it installs a systemd unit or a cron entry), `rest
 |---|---|
 | `yson.js` ● | JSON for large messages, without blocking |
 | `ison.js` | another version of this, from the package `yieldable-json` |
-| `pq.js` | encryption that also resists quantum computers, as a plugin for SEA |
+| `pq.js` | gives `SEA.pq` back: encryption that also resists quantum computers is part of `sea.js` since January 2027 |
 | `text-encoding/` | `TextEncoder` for old platforms |
 | `mobile.js` | sets up React Native: import it first |
 | `esm.mjs`, `bundled.cjs` | make `import` work in bundles for Node.js |

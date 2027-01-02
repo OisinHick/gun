@@ -16,3 +16,25 @@ AGENTS.md
 /*data
 /*dataaxe
 /stats.*
+# Never publish what a machine leaves behind (as upstream, January 2027)
+node_modules
+npm-debug.log
+yarn.lock
+*data.json
+*.db
+.idea/
+*.bak
+*.bak-*
+*.new
+*.log
+v8.json
+.DS_Store
+.esm-cache
+.sessionStorage
+.localStorage
+.relay.pid
+.relay.lock
+.crash
+.email
+old_*_corrupted*
+*.prompt

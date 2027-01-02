@@ -27,5 +27,9 @@ isolate*.log
 .migrate
 .migrate.*
 *.bak-*
+stats.*
+old_*_corrupted*
+.DS_Store
+*.prompt
 
 azuretet.js

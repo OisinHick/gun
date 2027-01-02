@@ -53,11 +53,16 @@ Run on 2 January 2027 on the code of phase 15. How to run them: [docs/developmen
   corrected backwards made the second write look older. That this was the cause is not proven.
 - The packages for `test/panic/` are not kept on this machine: install them as `test/panic/util/README.md` says.
 
-## For you to decide
+## Decided on 2 January 2027
 
-- **Reporting vulnerabilities (issue 1162).** `SECURITY.md` asks for reports but names no address. The simplest way is to turn on "Private
-  vulnerability reporting" in the settings of the fork (Security); it is off. The file can then point to it.
-- **`.github/workflows/ci.yml`** describes the test run, but GitHub Actions is off on the fork and has never run.
+The owner asked for the most secure choice in each of these:
+
+- **Reporting vulnerabilities (issue 1162):** "Private vulnerability reporting" is on for the fork, and `SECURITY.md`
+  points to it.
+- **`.github/workflows/ci.yml` is removed.** It never ran (GitHub Actions is off), and on a tag it could publish to npm.
+  [docs/releasing.md](./docs/releasing.md) describes a release by hand.
+- **The move of P-256 accounts to a P-384 key stays on**, as upstream has it: the stronger key is the safer one.
+  Update relays before apps, because peers with an older SEA refuse the new keys. `SEA.opt.auto = null` switches it off.
 
 ## Good to know
 

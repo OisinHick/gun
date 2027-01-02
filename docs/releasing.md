@@ -1,10 +1,10 @@
 # Releasing
 
-`.github/workflows/ci.yml` runs the tests on every push and pull request. A tag that starts with `v` also:
+A release is made by hand. There is no workflow that tests or publishes: GitHub Actions is off on this fork, and the
+workflow file that could publish to npm on a tag was removed on 2 January 2027, so that turning Actions on by
+accident cannot publish anything. The last version of it is in the history: `git show c2800d53:.github/workflows/ci.yml`.
 
-- creates a GitHub release, and
-- publishes the package to npm. This needs the secret `NPM_AUTH_TOKEN`, and the right to publish under the name in
-  `package.json`. The name `gun` belongs to the original project, so a fork has to choose its own name first.
+The name `gun` on npm belongs to the original project, so a fork has to choose its own name before it publishes.
 
 Steps:
 
@@ -17,3 +17,4 @@ Steps:
    git tag v0.2020.1250
    git push fork v0.2020.1250
    ```
+5. Make the release on GitHub from the tag, and publish to npm by hand (`npm publish`) under the fork's own name.

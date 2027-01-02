@@ -17,6 +17,12 @@ We provide security updates for the following versions of our project:
 
 If you discover a vulnerability, we would like to know about it so we can take steps to address it as quickly as possible.
 
+**Report it in private:** open the [Security tab of this repository](https://github.com/OisinHick/gun/security/advisories/new)
+and choose "Report a vulnerability". Only the maintainers see the report. Please do not open a public issue or pull
+request for a security problem, and do not post it in a chat.
+
+For a problem that is also in the original project, [amark/gun](https://github.com/amark/gun), tell its maintainer too.
+
 ### Report Format
 
 When reporting vulnerabilities, please include the following details:

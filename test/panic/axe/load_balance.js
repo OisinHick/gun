@@ -35,7 +35,9 @@ describe('AXE Test: LOADBALANCE', function () {
 				this.to.next(msg);
 				// Report the GETs for the test data that come from the relay, not those of this browser itself.
 				// WebRTC announcements ("/RTC/...") are GETs too, but they are meant for every browser.
-				if (msg.get && msg.get['#'] === 'ref_soul' && msg._.via) {
+				// The relay is the peer with an address: browsers that found each other over WebRTC pass
+				// requests on as well, and those are not what the relay limits.
+				if (msg.get && msg.get['#'] === 'ref_soul' && msg._.via && msg._.via.url) {
 					gun.get('balance').set(gun._.opt.pid + ' ' + msg['#']);
 				}
 			});

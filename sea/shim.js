@@ -20,20 +20,27 @@ api.get = function (object, key) {
 JSON.parseAsync =
 	JSON.parseAsync ||
 	function (text, callback, reviver) {
+		let parsed;
 		try {
-			callback(undefined, JSON.parse(text, reviver));
+			parsed = JSON.parse(text, reviver);
 		} catch (error) {
 			callback(error);
+			return;
 		}
+		// Outside the try, or an error thrown by the callback would run it a second time.
+		callback(undefined, parsed);
 	};
 JSON.stringifyAsync =
 	JSON.stringifyAsync ||
 	function (value, callback, replacer, space) {
+		let text;
 		try {
-			callback(undefined, JSON.stringify(value, replacer, space));
+			text = JSON.stringify(value, replacer, space);
 		} catch (error) {
 			callback(error);
+			return;
 		}
+		callback(undefined, text);
 	};
 
 // Promise versions of the two functions above.

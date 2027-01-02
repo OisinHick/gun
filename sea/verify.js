@@ -154,13 +154,17 @@ SEA.opt.slow_leak = (pub) => {
 };
 
 const seaOpt = SEA.opt;
-// Verifies data written by old SEA versions. The signature is tried as base64 (or opt.encode),
-// then as utf8. Throws if nothing matches.
+// Verifies data written by old SEA versions, 'SEA{"m": message, "s": signature}'. The signature
+// is tried as base64 (or opt.encode), then as utf8. Throws if nothing matches.
 // Also leaves soul, key, value and state of the last message in SEA.opt.fall_*, which
 // SEA.opt.unpack reads when it is called without a node.
 SEA.opt.fall_verify = async function (data, pair, callback, opt) {
 	const original = data || '';
 	data = SEA.opt.unpack(data) || data;
+	// Values in a user's graph need the prefix 'SEA' to be read as old data.
+	if (data !== original && !SEA.opt.check(data)) {
+		throw 'Signature did not match.';
+	}
 	const json = await settings.parse(data);
 	const pub = typeof pair === 'string' ? pair : get(pair, 'pub');
 	if (
@@ -182,6 +186,7 @@ SEA.opt.fall_verify = async function (data, pair, callback, opt) {
 	// for every object, and old accounts published a signature of it with their `auth` record
 	// ({ek: encrypted keys, s: salt}). So it proves nothing, and is never accepted. The login
 	// checks such a record in another way: the keys in it must belong to the account.
+	// Early in 2019 the message was a list, [soul, key, value, state]. That is still read.
 	if (parsed + '' === '[object Object]') {
 		throw 'Signature did not match.';
 	}
@@ -212,12 +217,13 @@ SEA.opt.fall_verify = async function (data, pair, callback, opt) {
 				new Uint8Array(hash)
 			);
 		} catch (error) {
-			if (!isValid) {
-				throw 'Signature did not match.';
-			}
+			isValid = false; // cannot be read as a signature
+		}
+		if (!isValid) {
+			throw 'Signature did not match.';
 		}
 	}
-	const message = isValid ? await settings.parse(json.m) : undefined;
+	const message = await settings.parse(json.m);
 	seaOpt.fall_soul = original['#'];
 	seaOpt.fall_key = original['.'];
 	seaOpt.fall_val = data;

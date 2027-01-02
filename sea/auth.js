@@ -93,7 +93,8 @@ User.prototype.auth = function (...args) {
 			return act.c(parseObject(auth));
 		}
 		const actSalt = get((act.auth = auth), 's');
-		SEA.work(pass, actSalt, act.d, act.enc);
+		// With SEA.throw set, SEA's functions reject and do not call back: go on without a value.
+		SEA.work(pass, actSalt, act.d, act.enc).catch(() => act.d());
 	};
 	act.d = function (proof) {
 		const decrypted = SEA.decrypt(get(act.auth, 'ek'), proof, undefined, act.enc);
@@ -165,7 +166,9 @@ User.prototype.auth = function (...args) {
 			if (pass && get(parseObject(get(context.root.graph['~' + pair.pub], 'auth')), ':') == undefined) {
 				opt.shuffle = opt.change = pass;
 			}
-		} catch (error) {}
+		} catch (error) {
+			// The record cannot be read: leave it as it is.
+		}
 		if (get(opt, 'change')) {
 			act.z();
 		} else {
@@ -177,7 +180,9 @@ User.prototype.auth = function (...args) {
 				session.recall = true;
 				session.alias = user.is.alias;
 				session.pair = JSON.stringify(pair); // auth using pair is more reliable than alias/pass
-			} catch (error) {}
+			} catch (error) {
+				// The browser denies access to sessionStorage: logged in, but not remembered.
+			}
 		}
 		try {
 			if (root._.tag.auth) {
@@ -206,14 +211,14 @@ User.prototype.auth = function (...args) {
 	// z, y, x, w: encrypt the private keys with the new password and save them.
 	act.z = function () {
 		act.salt = SEA.random(48).toString('base64'); // 64 characters
-		SEA.work(get(opt, 'change'), act.salt, act.y);
+		SEA.work(get(opt, 'change'), act.salt, act.y).catch(() => act.y());
 	};
 	act.y = function (proof) {
 		const secretKeys = { priv: act.pair.priv, epriv: act.pair.epriv };
 		if (get(act.pair, 'kpriv')) {
 			secretKeys.kpriv = get(act.pair, 'kpriv');
 		}
-		SEA.encrypt(secretKeys, proof, act.x, { raw: 1 });
+		SEA.encrypt(secretKeys, proof, act.x, { raw: 1 }).catch(() => act.x());
 	};
 	act.x = function (auth) {
 		// Without this check the keys on the account would be overwritten with nothing.

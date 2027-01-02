@@ -101,9 +101,10 @@ function check(msg) {
 		SEA.opt.pack(put, (raw) => {
 			SEA.verify(raw, false, (data) => {
 				put['='] = SEA.opt.unpack(data, key, put, true);
-				if (put['='] === undefined && state < SEA.opt.shuffle_attack) {
-					// Stored by a version from before 2019, as 'SEA{"m": value, "s": signature}'.
-					put['='] = oldMessage(value);
+				if (put['='] === undefined) {
+					// Stored by an old version as 'SEA{"m": message, "s": signature}'. The message is the
+					// value, or since early 2019 the list [soul, key, value, state].
+					put['='] = SEA.opt.unpack(oldMessage(value), key, put, true);
 				}
 				eve.to.next(msg);
 			});
@@ -234,11 +235,6 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 			(soul === '~' + pub || soul.slice(0, pub.length + 2) === '~' + pub + '/')
 		) {
 			return SEA.verify({ m: certMessage, s: certSignature }, pub, (data) => {
-				let timer;
-				let settled;
-				let graph;
-				let writeBlockSoul;
-				let writeBlock;
 				// No data: the graph's owner did not issue this certificate.
 				if (!data || typeof data !== 'object') {
 					return reject('Certificate verification fail.');
@@ -308,86 +304,21 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 								return reject('Certificate invalid.');
 							}
 							// The path is allowed; now check the write block list, if there is one.
-							// Deprecated: refuses when the list cannot be loaded, and allows at most
-							// 64 lookups at a time.
-							writeBlock = get(data, 'wb');
-							writeBlockSoul = get(writeBlock, '#');
-							if (writeBlock && (typeof writeBlock === 'string' || typeof writeBlockSoul === 'string')) {
-								if (SEA.opt.wb === false) {
-									return reject('Write blocklist (wb) deprecated.');
-								}
-								graph = eve.as.root.graph;
-								const blockStatus = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
-								if (blockStatus === -1) {
-									return reject(`Certificant ${certificant} blocked.`);
-								}
-								if (blockStatus === 1) {
-									return callback(data);
-								}
-								if (pendingBlockLookups >= 64) {
-									return reject('Write blocklist (wb) busy or deprecated.');
-								}
-								pendingBlockLookups++;
-								const rootChain = eve.as.root.$.back(-1);
-								const blockTarget = typeof writeBlock === 'string' ? writeBlock : writeBlockSoul;
-								const writeBlockChain =
-									typeof writeBlock === 'string' && writeBlock.slice(0, 1) !== '~'
-										? rootChain.get('~' + pub).get(blockTarget)
-										: rootChain.get(blockTarget);
-								// Load the list from the network; whichever of the timeout and once() comes
-								// first decides.
-								settled = false;
-								timer = setTimeout(() => {
-									if (settled) {
-										return;
+							const writeBlock = get(data, 'wb');
+							if (writeBlock) {
+								return checkBlockList(eve.as.root, pub, writeBlock, certificant, (reason) => {
+									if (reason) {
+										return reject(reason);
 									}
-									settled = true;
-									pendingBlockLookups--;
-									const status = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
-									if (status === -1) {
-										return reject(`Certificant ${certificant} blocked.`);
-									}
-									if (status === 1) {
-										return callback(data);
-									}
-									reject('Write blocklist (wb) unavailable or deprecated.');
-								}, 99);
-								if (timer && timer.unref) {
-									timer.unref();
-								}
-								return writeBlockChain.once(
-									(node) => {
-										if (settled) {
-											return;
-										}
-										settled = true;
-										clearTimeout(timer);
-										pendingBlockLookups--;
-										const status = checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant);
-										if (status === -1) {
-											return reject(`Certificant ${certificant} blocked.`);
-										}
-										if (status === 1) {
-											return callback(data);
-										}
-										if (!node || typeof node !== 'object' || !get(get(node, '_'), '#')) {
-											return reject('Write blocklist (wb) unavailable or deprecated.');
-										}
-										const entry = unpackGraphVal(get(node, certificant));
-										if (entry === 1 || entry === true) {
-											return reject(`Certificant ${certificant} blocked.`);
-										}
-										return callback(data);
-									},
-									{ wait: 40 }
-								);
+									callback(data);
+								});
 							}
 							return callback(data);
 						}
 					}
 				}
 				return reject('Certificate verification fail.');
-			});
+			}).catch(() => reject('Certificate verification fail.')); // only rejects if SEA.throw is set
 		}
 		return reject('Certificate invalid.');
 	};
@@ -418,8 +349,10 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 		(pub === myPub || (pub !== myPub && certOption))
 	) {
 		SEA.opt.pack(msg.put, (packed) => {
+			// Signs the message itself, unless the value has a valid signature for this place already
+			// (`check`). A text that only looks like a signed value is signed like any other.
 			SEA.sign(
-				packed,
+				msg.put,
 				myPair,
 				async (data) => {
 					if (data === undefined) {
@@ -469,8 +402,8 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 						}
 					}
 				},
-				{ raw: 1 }
-			);
+				{ raw: 1, check: packed }
+			).catch((error) => reject(error || 'Signature fail.')); // only rejects if SEA.throw is set
 		});
 		return;
 	}
@@ -520,7 +453,7 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 				msg.put['='] = data;
 				msg.put[':'] = onlyChecked(raw, value);
 				return eve.to.next(msg);
-			});
+			}).catch(() => reject('Unverified data.')); // only rejects if SEA.throw is set
 		});
 	};
 
@@ -582,7 +515,9 @@ function storedAuth(soul, context) {
 		let builtIn;
 		try {
 			builtIn = localStorage;
-		} catch (e) {}
+		} catch (error) {
+			// Not in Node, or denied by the browser.
+		}
 		waiting += builtIn || (opt.localStorage || '').setItem || Gun.window ? 1 : 0;
 	}
 	if (!waiting) {
@@ -618,7 +553,9 @@ function oldMessage(value) {
 		} catch (error) {
 			return signed.m;
 		}
-	} catch (error) {}
+	} catch (error) {
+		// Not JSON, so not a signed message: undefined.
+	}
 }
 
 // The text to store for a verified value: only the fields that were checked, in the order they
@@ -896,7 +833,84 @@ function isCertShape(data, lex) {
 	}
 	return true;
 }
+// Checks the write block list of a certificate: `writeBlock` is a path in the graph of `pub`, a soul,
+// or {'#': soul}. Calls done() if `certificant` is not on it, otherwise done(reason).
+// Deprecated: refuses when the list cannot be loaded in time, and does at most 64 lookups at once.
+function checkBlockList(root, pub, writeBlock, certificant, done) {
+	const isPath = typeof writeBlock === 'string' && writeBlock.slice(0, 1) !== '~';
+	const target = typeof writeBlock === 'string' ? writeBlock : get(writeBlock, '#');
+	if (typeof target !== 'string') {
+		return done('Certificate invalid.');
+	}
+	if (SEA.opt.wb === false) {
+		return done('Write blocklist (wb) deprecated.');
+	}
+	const blocked = `Certificant ${certificant} blocked.`;
+	const list = blockListInGraph(root.graph, pub, target, isPath);
+	const entry = list && get(list, certificant);
+	if (isBlocked(entry)) {
+		return done(blocked);
+	}
+	if (
+		entry !== undefined ||
+		(list && absentEntries.has(list) && absentEntries.get(list).has(certificant))
+	) {
+		return done();
+	}
+	if (pendingBlockLookups >= 64) {
+		return done('Write blocklist (wb) busy or deprecated.');
+	}
+	pendingBlockLookups++;
+	let settled = false;
+	// Whichever of the timeout and once() comes first decides. For an entry that does not exist that is
+	// usually the timeout, so an entry that did not arrive counts as absent when the list is there.
+	const finish = function () {
+		if (settled) {
+			return;
+		}
+		settled = true;
+		clearTimeout(timer);
+		pendingBlockLookups--;
+		const list = blockListInGraph(root.graph, pub, target, isPath);
+		const entry = list && get(list, certificant);
+		if (isBlocked(entry)) {
+			return done(blocked);
+		}
+		if (!list) {
+			return done('Write blocklist (wb) unavailable or deprecated.');
+		}
+		if (entry === undefined) {
+			// Do not ask again: from now on, a change of the list arrives in memory.
+			absentEntries.set(list, (absentEntries.get(list) || new Set()).add(certificant));
+		}
+		done();
+	};
+	const timer = setTimeout(finish, 99);
+	if (timer.unref) {
+		timer.unref();
+	}
+	const root$ = root.$.back(-1);
+	const listChain = isPath ? root$.get('~' + pub).get(target) : root$.get(target);
+	// A list in memory can be incomplete, when only some of its entries were asked for. Then ask for
+	// this entry; otherwise load the whole list.
+	(list ? listChain.get(certificant) : listChain).once(finish, { wait: 40 });
+}
 let pendingBlockLookups = 0;
+// Block list node -> Set of the public keys that were looked up and are not on it.
+const absentEntries = new WeakMap();
+function isBlocked(entry) {
+	entry = unpackGraphVal(entry);
+	return entry === 1 || entry === true;
+}
+// The node of a block list, if it is in memory. A path can be a link to a node elsewhere.
+function blockListInGraph(graph, pub, target, isPath) {
+	let soul = target;
+	if (isPath) {
+		soul = linkOf(unpackGraphVal(get(get(graph, '~' + pub), target))) || '~' + pub + '/' + target;
+	}
+	const node = get(graph, soul);
+	return node && typeof node === 'object' && get(get(node, '_'), '#') ? node : undefined;
+}
 // The plain value of a signed value ('{":":value,"~":signature}') from the graph.
 function unpackGraphVal(value) {
 	if (typeof value === 'string' && value[0] === '{') {
@@ -905,39 +919,11 @@ function unpackGraphVal(value) {
 			if (parsed && typeof parsed === 'object' && hasOwn.call(parsed, ':')) {
 				return parsed[':'];
 			}
-		} catch (error) {}
+		} catch (error) {
+			// Plain text that starts with '{'.
+		}
 	}
 	return value;
-}
-// Looks for the certificant in the write block list, in memory only.
-// Returns -1 if blocked, 1 if the list is there and does not block, 0 if it is not loaded.
-function checkWbInGraph(graph, pub, writeBlock, writeBlockSoul, certificant) {
-	if (!graph || typeof graph !== 'object') {
-		return 0;
-	}
-	let targetSoul;
-	if (typeof writeBlock === 'string' && writeBlock.slice(0, 1) !== '~') {
-		const pubNode = get(graph, '~' + pub);
-		const rawLink = pubNode && get(pubNode, writeBlock);
-		if (rawLink !== undefined) {
-			targetSoul = linkOf(unpackGraphVal(rawLink));
-		}
-		if (!targetSoul) {
-			targetSoul = '~' + pub + '/' + writeBlock;
-		}
-	} else {
-		targetSoul = typeof writeBlock === 'string' ? writeBlock : writeBlockSoul;
-	}
-	const blockNode = targetSoul && get(graph, targetSoul);
-	if (!blockNode || typeof blockNode !== 'object' || !get(get(blockNode, '_'), '#')) {
-		return 0;
-	}
-	const rawEntry = get(blockNode, certificant);
-	if (rawEntry === undefined) {
-		return 1;
-	}
-	const entry = unpackGraphVal(rawEntry);
-	return entry === 1 || entry === true ? -1 : 1;
 }
 	
 }());

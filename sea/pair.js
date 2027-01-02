@@ -145,7 +145,9 @@ SEA.pair.pq = async function (pair) {
 			pair.kpub = pqKeys.kpub;
 			pair.kpriv = pqKeys.kpriv;
 		}
-	} catch (error) {}
+	} catch (error) {
+		// Not supported here. The pair works without these keys.
+	}
 };
 
 module.exports = SEA.pair;

@@ -31,12 +31,13 @@ SEA.sign =
 			const json = await settings.parse(data);
 			let check = get(opt, 'check');
 			if (check === undefined) {
-				opt.check = check = json;
+				check = json;
 			}
 			if (
 				SEA.verify &&
 				(SEA.opt.check(check) || (get(check, 's') && get(check, 'm') !== undefined)) &&
-				(await SEA.verify(check, pair)) !== undefined
+				// With SEA.throw set it rejects if somebody else signed this: then sign it as well.
+				(await SEA.verify(check, pair).catch(() => undefined)) !== undefined
 			) {
 				// Already signed by this pair.
 				signed = await settings.parse(check);

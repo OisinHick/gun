@@ -23,12 +23,14 @@ SEA.keyid =
 	SEA.keyid ||
 	(async (pub) => {
 		try {
-			// 'x.y' in base64url -> the raw bytes of x followed by y
+			// 'x.y' in base64url -> the raw bytes of x followed by y. The name in front of a key that
+			// is not P-256 is left out.
 			const pubBytes = shim.Buffer.concat(
 				pub
 					.replace(/-/g, '+')
 					.replace(/_/g, '/')
 					.split('.')
+					.slice(pub.indexOf('.') < 33 ? 1 : 0)
 					.map((part) => shim.Buffer.from(part, 'base64'))
 			);
 			// PGPv4 raw key packet

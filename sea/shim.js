@@ -102,8 +102,16 @@ if (!api.crypto) {
 			throw new Error('No Node crypto.');
 		}
 		Object.assign(api, { crypto, random: (length) => api.Buffer.from(crypto.randomBytes(length)) });
-		const { Crypto: WebCrypto } = require('@peculiar/webcrypto');
-		api.ossl = api.subtle = new WebCrypto({ directory: 'ossl' }).subtle;
+		// The WebCrypto built into Node (15 and later) knows all the curves. The package is only for
+		// older versions.
+		const builtIn =
+			(crypto || empty).webcrypto || (typeof globalThis !== 'undefined' && globalThis.crypto) || empty;
+		if (builtIn.subtle) {
+			api.ossl = api.subtle = builtIn.subtle;
+		} else {
+			const { Crypto: WebCrypto } = require('@peculiar/webcrypto');
+			api.ossl = api.subtle = new WebCrypto({ directory: 'ossl' }).subtle;
+		}
 	} catch (error) {
 		// The package is optional: fall back to the WebCrypto built into Node or globalThis.
 		const webcrypto =

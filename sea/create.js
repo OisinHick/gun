@@ -117,6 +117,19 @@ User.prototype.create = function (...args) {
 		if (kpriv) {
 			secretKeys.kpriv = kpriv;
 		}
+		// opt.p256: the P-256 pairs that this account replaces (see ./rot). They are kept with the
+		// private keys, each once and in a fixed order.
+		if (opt.p256 && opt.p256.length) {
+			const seen = Object.create(null);
+			secretKeys.p256 = act.pair.p256 = opt.p256
+				.filter((old) => {
+					if (!old || !old.pub || seen[old.pub]) {
+						return false;
+					}
+					return (seen[old.pub] = true);
+				})
+				.sort((a, b) => (a.pub < b.pub ? -1 : a.pub > b.pub ? 1 : 0));
+		}
 		// The private keys are only stored encrypted with the stretched password.
 		SEA.encrypt(secretKeys, act.proof, act.f, { raw: 1 }).catch((error) => act.err('' + error));
 	};
@@ -189,6 +202,7 @@ User.prototype.leave = function (opt, callback) {
 		delete user.is;
 		delete user._.is;
 		delete user._.sea;
+		delete user._.old;
 	}
 	if (SEA.window) {
 		try {

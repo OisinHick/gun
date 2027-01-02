@@ -52,14 +52,19 @@ User.prototype.auth = function (...args) {
 			return act.b();
 		}
 		if (!get(data, 'pub')) {
+			// The accounts of an alias. Those with a P-256 key are tried last: such an account may have
+			// been replaced by one of the others (see ./rot).
 			const links = [];
+			const oldLinks = [];
 			Object.keys(data).forEach((key) => {
 				if (key == '_') {
 					return;
 				}
-				links.push(data[key]);
+				const link = data[key];
+				const linkPub = SEA.opt.pub(link && link['#']);
+				(linkPub && SEA.opt.old && SEA.opt.old(linkPub) ? oldLinks : links).push(link);
 			});
-			return act.b(links);
+			return act.b(links.concat(oldLinks));
 		}
 		if (act.name) {
 			return act.f(data);
@@ -141,6 +146,10 @@ User.prototype.auth = function (...args) {
 		if (kpriv) {
 			fullPair.kpriv = kpriv;
 		}
+		const p256 = get(pair, 'p256') || get(half, 'p256');
+		if (p256 && p256.length) {
+			fullPair.p256 = p256;
+		}
 		act.g(fullPair);
 	};
 	// g: logged in; point the user chain at the account and tell everyone.
@@ -161,6 +170,12 @@ User.prototype.auth = function (...args) {
 		}
 		userContext.sea = act.pair;
 		User.finish(context);
+		const isOldKind = Boolean(SEA.opt.old && SEA.opt.old(pair.pub));
+		if (!pass && isOldKind) {
+			Gun.log(
+				'Warning: P-256 account authenticated without password; cannot auto-migrate to P-384/.rot.'
+			);
+		}
 		// Accounts in the old format are saved again, by "changing" to the same password.
 		try {
 			if (pass && get(parseObject(get(context.root.graph['~' + pair.pub], 'auth')), ':') == undefined) {
@@ -169,10 +184,21 @@ User.prototype.auth = function (...args) {
 		} catch (error) {
 			// The record cannot be read: leave it as it is.
 		}
+		// A P-256 account moves to a new key when its owner logs in with the password (see ./rot).
+		// SEA.opt.auto tells the app and the listeners itself, with the new account.
+		if (pass && alias && !get(opt, 'change') && isOldKind && SEA.opt.auto) {
+			return SEA.opt.auto(gun, root, alias, pass, pair, act.data, opt, callback);
+		}
 		if (get(opt, 'change')) {
 			act.z();
 		} else {
 			callback(userContext);
+		}
+		// Go on copying what the replaced P-256 accounts hold, if that was not finished.
+		if (!get(opt, 'change') && pair.p256 && pair.p256.length && SEA.opt.move) {
+			pair.p256.forEach((oldPair) => {
+				SEA.opt.move(root, oldPair, pair);
+			});
 		}
 		if (SEA.window && (gun.back('user')._.opt || opt).remember) {
 			try {
@@ -217,6 +243,9 @@ User.prototype.auth = function (...args) {
 		const secretKeys = { priv: act.pair.priv, epriv: act.pair.epriv };
 		if (get(act.pair, 'kpriv')) {
 			secretKeys.kpriv = get(act.pair, 'kpriv');
+		}
+		if (get(act.pair, 'p256')) {
+			secretKeys.p256 = get(act.pair, 'p256');
 		}
 		SEA.encrypt(secretKeys, proof, act.x, { raw: 1 }).catch(() => act.x());
 	};

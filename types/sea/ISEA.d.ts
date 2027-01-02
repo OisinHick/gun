@@ -61,13 +61,14 @@ export interface ISEA {
    * You will need this for most of SEA's API, see those method's examples.
    * The default cryptographic primitives for the asymmetric keys are ECDSA for signing and ECDH for encryption.
    *
-   * @param options `pq: false` leaves out the post-quantum keys
+   * @param options `pq: false` leaves out the post-quantum keys. `curve` is the kind of key: `'P-384'`
+   * (the default), `'P-256'` (the only kind before 2027), or an algorithm of the platform such as `'Ed25519'`
    */
   pair(
     callback?: ((data: ISEAPair) => void) | null,
-    options?: { pq?: boolean }
+    options?: { pq?: boolean; curve?: string }
   ): Promise<ISEAPair>;
-  pair(options: { pq?: boolean }): Promise<ISEAPair>;
+  pair(options: { pq?: boolean; curve?: string }): Promise<ISEAPair>;
 
   /**
    * Adds a signature to a message, for data that you want to

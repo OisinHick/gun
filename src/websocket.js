@@ -110,6 +110,7 @@ Gun.on('opt', function (root) {
 			const url = peer.url.replace(/^http/, 'ws');
 			const wire = (peer.wire = new opt.WebSocket(url));
 			wire.onclose = function () {
+				clearTimeout(peer.ping); // no answer is expected from a closed socket, see wake()
 				wire.onclose = wire.onerror = wire.onopen = wire.onmessage = null;
 				if (peer.wire === wire) {
 					peer.wire = null;
@@ -121,6 +122,7 @@ Gun.on('opt', function (root) {
 				reconnect(peer);
 			};
 			wire.onopen = function () {
+				clearTimeout(peer.ping); // a check of the socket before this one must not close this one
 				delete peer.retry;
 				opt.mesh.hi(peer);
 			};
@@ -214,7 +216,11 @@ Gun.on('opt', function (root) {
 							closed();
 						}
 					}, RETRY_MS);
-					opt.mesh.say({ dam: '?', pid: root.opt.pid }, peer);
+					try {
+						opt.mesh.say({ dam: '?', pid: root.opt.pid }, peer);
+					} catch (e) {
+						// It cannot even be asked: the timer above replaces it.
+					}
 				}
 				return;
 			}

@@ -151,6 +151,11 @@ function check(msg) {
 		check.pub(eve, msg, value, key, soul, context, reject, context.user || '', pub);
 		return;
 	}
+	// A soul with '~' that holds no public key is not a public soul: one that is malformed, cut
+	// short or too long must not get around the check of the signature.
+	if (soul.indexOf('~') >= 0) {
+		return reject('Invalid public key soul.');
+	}
 	check.any(eve, msg, value, key, soul, context, reject, context.user || '');
 }
 // Content addressing: the last '#' part of the key must be the SHA-256 of the value, in
@@ -181,6 +186,9 @@ check.hash = function (eve, msg, value, key, soul, context, reject) {
 	};
 	const pub = SEA.opt.pub(soul);
 	if (!pub) {
+		if (soul.indexOf('~') >= 0) {
+			return reject('Invalid public key soul.');
+		}
 		return checkHash(value);
 	}
 	// In a user graph, other peers send the value with its signature around it. So the signature or
@@ -331,6 +339,9 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 		return reject('Account not same!');
 	}
 
+	// `rot` on an account names the key that replaces its own (see ./rot). Only the owner can
+	// write it, and only a key that can replace this one.
+	const isRotation = key === 'rot' && '~' + pub === soul;
 	const rawStar = get(raw, '*');
 	const rawPlus = get(raw, '+');
 	const meta = msg._ || 0;
@@ -348,6 +359,9 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 		!rawPlus &&
 		(pub === myPub || (pub !== myPub && certOption))
 	) {
+		if (isRotation && (pub !== myPub || !(await SEA.opt.rot(value, pub)))) {
+			return reject('Invalid rotation public key!');
+		}
 		SEA.opt.pack(msg.put, (packed) => {
 			// Signs the message itself, unless the value has a valid signature for this place already
 			// (`check`). A text that only looks like a signed value is signed like any other.
@@ -410,7 +424,7 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 
 	// Checks the value's signature against keyPub and passes the plain value on. The old
 	// format is only allowed for trusted messages or with SEA.opt.legacy.
-	const verifyMsg = (keyPub) => {
+	const verifyMsg = (keyPub, isCertified) => {
 		const meta = msg._;
 		// Read from our own storage or memory.
 		const isTrusted = Boolean(
@@ -446,6 +460,9 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 					}
 					return reject('Unverified data.');
 				}
+				if (isRotation && (isCertified || !(await SEA.opt.rot(data, pub)))) {
+					return reject('Invalid rotation public key!');
+				}
 				const link = linkOf(data);
 				if (link && pub === SEA.opt.pub(link)) {
 					(context.sea.own[link] = context.sea.own[link] || Object.create(null))[pub] = 1;
@@ -461,7 +478,7 @@ check.pub = async function (eve, msg, value, key, soul, context, reject, user, p
 		// The certificate must be checked before the signature of its holder counts
 		// (thanks @MiniTurtle).
 		verify(rawPlus || '', rawStar, get(raw, ':'), () => {
-			verifyMsg(rawStar);
+			verifyMsg(rawStar, true);
 		});
 		return;
 	}
@@ -613,6 +630,13 @@ function plainSignature(signature) {
 	if (typeof signature !== 'string') {
 		return signature;
 	}
+	// Signatures of keys other than P-256 begin with the name of their algorithm.
+	const dot = signature.slice(0, 33).indexOf('.');
+	if (dot > 0) {
+		const body = signature.slice(dot + 1);
+		const bodyBytes = shim.Buffer.from(body, 'base64');
+		return bodyBytes.length ? signature.slice(0, dot + 1) + bodyBytes.toString('base64') : signature;
+	}
 	const bytes = shim.Buffer.from(signature, 'base64');
 	return bytes.length === 64 ? bytes.toString('base64') : signature; // 64: P-256
 }
@@ -623,25 +647,66 @@ function linkOf(value) {
 	return typeof link === 'string' && link;
 }
 
-const PUB_DELIMITER = /[^\w_-]/; // anything not alphanumeric or _ -
-// The public key ('x.y') in a soul such as '~x.y/path' or 'a~x.y', or undefined.
+const AFTER_KEY = /[^A-Za-z0-9_-]/g;
+// The public key in a soul such as '~x.y/path' or 'a~P-384.x.y', or undefined: 'x.y' (P-256),
+// 'P-<bits>.x.y' (another curve) or '<Name>.<key>' (a raw key), see settings.ecc. A key that
+// is too long gives undefined, it is not cut short. SEA.opt.len, when set, limits the length
+// of any key.
 SEA.opt.pub = function (soul) {
 	if (typeof soul !== 'string' || !soul) {
 		return;
 	}
-	soul = soul.split('~');
-	if (!soul || !(soul = soul[1])) {
-		return;
+	const tilde = soul.indexOf('~');
+	if (tilde < 0 || tilde + 1 >= soul.length || soul[tilde + 1] === '@') {
+		return; // no '~', or an alias ('~@...')
 	}
-	soul = soul.split(PUB_DELIMITER).slice(0, 2);
-	if (!soul || soul.length != 2) {
-		return;
+	const cap = SEA.opt.len || 0;
+	const length = soul.length;
+	let index = tilde + 1;
+	let limit = cap ? Math.min(length, index + cap) : length;
+	const parts = [];
+	let wanted = 2;
+	let start = index;
+	while (index <= limit) {
+		const code = index < length ? soul.charCodeAt(index) : 0;
+		const isKeyCharacter =
+			(code >= 48 && code <= 57) ||
+			(code >= 65 && code <= 90) ||
+			(code >= 97 && code <= 122) ||
+			code === 95 ||
+			code === 45;
+		if (isKeyCharacter) {
+			if (index >= limit || (parts.length === 0 && index - start >= 48)) {
+				return; // too long, or no dot where the first part must have ended
+			}
+			index++;
+			continue;
+		}
+		if (index === start) {
+			return; // an empty part
+		}
+		parts.push(soul.slice(start, index));
+		if (parts.length === 1 && parts[0].length <= 32 && /^P-\d+$/.test(parts[0])) {
+			wanted = 3;
+			limit = Math.min(limit, tilde + 1 + 512);
+		} else if (parts.length === 1 && parts[0].length >= 33) {
+			limit = Math.min(limit, tilde + 1 + 128);
+		}
+		if (parts.length === wanted) {
+			return parts.join('.');
+		}
+		if (code !== 46) {
+			return; // the parts of a key are joined by '.'
+		}
+		start = ++index;
+		if (!cap && parts.length === 1 && wanted === 2 && parts[0].length < 33) {
+			// A raw key, which can be long (post-quantum keys are): find its end in one step.
+			AFTER_KEY.lastIndex = start;
+			const match = AFTER_KEY.exec(soul);
+			const end = match ? match.index : length;
+			return end > start ? parts[0] + '.' + soul.slice(start, end) : undefined;
+		}
 	}
-	if ((soul[0] || '')[0] === '@') {
-		return;
-	}
-	soul = soul.slice(0, 2).join('.');
-	return soul;
 };
 // Turns a stored value back into the {m, s} form that SEA.sign and SEA.verify use. The
 // signed message holds soul, key, value and state, so a signature cannot be moved to

@@ -66,33 +66,43 @@ SEA.verify =
 				}
 				return;
 			}
-			const key = SEA.opt.slow_leak
-				? await SEA.opt.slow_leak(pub)
-				: await (shim.ossl || shim.subtle).importKey(
-						'jwk',
-						settings.jwk(pub),
-						{ name: 'ECDSA', namedCurve: 'P-256' },
-						false,
-						['verify']
-					);
+			const kind = settings.ecc(pub);
+			if (!kind) {
+				throw 'Unsupported SEA curve or invalid public key.';
+			}
+			// The signature must name the algorithm of the key.
+			if (kind.alg && json.s.slice(0, kind.alg.length + 1) !== kind.alg + '.') {
+				throw 'Signature algorithm does not match key.';
+			}
+			const key = SEA.opt.slow_leak ? await SEA.opt.slow_leak(pub, kind) : await settings.vkey(pub, kind);
 			if (!key) {
 				throw 'Invalid public key.';
 			}
 			let isValid = false;
 			try {
-				const hash = await sha256(json.m);
-				const buffer = shim.Buffer.from(json.s, opt.encode || 'base64');
-				const signature = new Uint8Array(buffer);
-				isValid = await (shim.ossl || shim.subtle).verify(
-					{ name: 'ECDSA', hash: { name: 'SHA-256' } },
-					key,
-					signature,
-					new Uint8Array(hash)
+				const signedBytes = kind.alg
+					? settings.enc(typeof json.m === 'string' ? json.m : await shim.stringify(json.m))
+					: await sha256(json.m);
+				const buffer = shim.Buffer.from(
+					kind.alg ? json.s.slice(kind.alg.length + 1) : json.s,
+					opt.encode || 'base64'
 				);
+				const signature = new Uint8Array(buffer);
+				isValid = await settings
+					.sub(kind)
+					.verify(
+						kind.ver || { name: 'ECDSA', hash: { name: 'SHA-256' } },
+						key,
+						signature,
+						new Uint8Array(signedBytes)
+					);
 				if (!isValid) {
 					throw 'Signature did not match.';
 				}
 			} catch (error) {
+				if (kind.alg) {
+					throw error; // only P-256 has an older format to try
+				}
 				if (SEA.opt.fallback && hasOwn.call(SEA.opt, 'fallback')) {
 					return await SEA.opt.fall_verify(data, pair, callback, opt);
 				}
@@ -122,9 +132,9 @@ SEA.verify =
 module.exports = SEA.verify;
 
 // Caches imported public keys, because importing one for every check leaks memory in the
-// native (ossl) crypto. Holds promises for up to 64 keys, then starts over.
+// native (ossl) crypto. Holds promises for up to 64 keys; the oldest makes room for a new one.
 const knownKeys = new Map();
-SEA.opt.slow_leak = (pub) => {
+SEA.opt.slow_leak = (pub, kind) => {
 	if (typeof pub !== 'string') {
 		return;
 	}
@@ -132,18 +142,14 @@ SEA.opt.slow_leak = (pub) => {
 	if (hit) {
 		return hit;
 	}
-	const jwk = settings.jwk(pub);
-	if (!jwk.x || !jwk.y) {
+	kind = kind || settings.ecc(pub);
+	if (!kind) {
 		return;
 	}
 	if (knownKeys.size >= 64) {
-		knownKeys.clear();
+		knownKeys.delete(knownKeys.keys().next().value);
 	}
-	const pending = Promise.resolve().then(() =>
-		(shim.ossl || shim.subtle).importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, [
-			'verify'
-		])
-	);
+	const pending = Promise.resolve().then(() => settings.vkey(pub, kind));
 	knownKeys.set(pub, pending);
 	pending.catch(() => {
 		if (knownKeys.get(pub) === pending) {

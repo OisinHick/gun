@@ -54,18 +54,42 @@ SEA.sign =
 				return signed;
 			}
 			const pub = get(pair, 'pub');
-			const jwk = settings.jwk(pub, priv);
-			const hash = await sha256(json);
-			const signature = await (shim.ossl || shim.subtle)
-				.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign'])
-				.then((key) =>
-					(shim.ossl || shim.subtle).sign(
-						{ name: 'ECDSA', hash: { name: 'SHA-256' } },
-						key,
-						new Uint8Array(hash)
-					)
-				);
-			signed = { m: json, s: shim.Buffer.from(signature, 'binary').toString(opt.encode || 'base64') };
+			const kind = settings.ecc(pub) || {};
+			const jwk = settings.jwk(pub, priv, kind);
+			// P-256 signs the SHA-256 hash of the message, as it always did. The other kinds sign the
+			// message itself, with the hash that belongs to them.
+			const toSign = kind.alg
+				? settings.enc(typeof json === 'string' ? json : await shim.stringify(json))
+				: await sha256(json);
+			if (kind.raw) {
+				jwk.d = priv;
+				delete jwk.key_ops;
+			}
+			const signSubtle = settings.sub(kind);
+			const importParams = kind.imp || { name: 'ECDSA', namedCurve: 'P-256' };
+			let signingKey;
+			try {
+				signingKey = await signSubtle.importKey('jwk', jwk, importParams, false, ['sign']);
+			} catch (error) {
+				if (!kind.raw) {
+					throw error;
+				}
+				// Algorithms without a JWK form (ML-DSA) keep their private key as PKCS 8.
+				signingKey = await signSubtle.importKey('pkcs8', settings.raw(priv), importParams, false, [
+					'sign'
+				]);
+			}
+			const signature = await signSubtle.sign(
+				kind.ver || { name: 'ECDSA', hash: { name: 'SHA-256' } },
+				signingKey,
+				new Uint8Array(toSign)
+			);
+			signed = {
+				m: json,
+				s:
+					(kind.alg ? kind.alg + '.' : '') +
+					shim.Buffer.from(signature, 'binary').toString(opt.encode || 'base64')
+			};
 			if (!opt.raw) {
 				signed = 'SEA' + (await shim.stringify(signed));
 			}

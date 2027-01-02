@@ -2,7 +2,7 @@
 
 const SEA = require('./root');
 const shim = require('./shim');
-require('./settings');
+const settings = require('./settings');
 
 // Placeholder that only calls back without a value. user.auth() uses it to ask for a name
 // when it gets no credentials; an extension may define SEA.name first.
@@ -32,30 +32,71 @@ SEA.pair =
 			}
 			opt = opt || {};
 
-			const ecdhSubtle = shim.ossl || shim.subtle;
-			// ECDSA keys for signing and verifying. The CryptoKey objects stay in this scope.
-			const signingKeys = await shim.subtle
-				.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+			// opt.curve: 'P-256' (the kind from before 2027), another curve, or an algorithm of the
+			// platform such as 'Ed25519' or 'ML-DSA-65'.
+			const curve = opt.curve || settings.curve;
+			const tag = curve === 'P-256' ? '' : curve + '.';
+			const isCurve = /^P-\d+$/.test(curve);
+			// The keys for encryption are of the same family.
+			const ecdhCurve = { Ed25519: 'X25519', Ed448: 'X448' }[curve] || (isCurve ? curve : settings.curve);
+			const ecdhIsCurve = /^P-\d+$/.test(ecdhCurve);
+			const signSubtle = isCurve ? shim.subtle : settings.native;
+			const base64url = (bytes) =>
+				shim.Buffer.from(new Uint8Array(bytes))
+					.toString('base64')
+					.replace(/\+/g, '-')
+					.replace(/\//g, '_')
+					.replace(/=+$/, '');
+			// Keys for signing and verifying. The CryptoKey objects stay in this scope.
+			const signingKeys = await signSubtle
+				.generateKey(isCurve ? { name: 'ECDSA', namedCurve: curve } : { name: curve }, true, [
+					'sign',
+					'verify'
+				])
 				.then(async (keys) => {
 					const key = {};
-					key.priv = (await shim.subtle.exportKey('jwk', keys.privateKey)).d;
-					const pub = await shim.subtle.exportKey('jwk', keys.publicKey);
-					key.pub = pub.x + '.' + pub.y;
+					try {
+						const priv = await signSubtle.exportKey('jwk', keys.privateKey);
+						const pub = await signSubtle.exportKey('jwk', keys.publicKey);
+						if (!priv.d || !pub.x) {
+							throw new Error('No JWK for this algorithm.');
+						}
+						key.priv = priv.d;
+						key.pub = tag + pub.x + (pub.y ? '.' + pub.y : '');
+					} catch (error) {
+						// Algorithms without a JWK form (ML-DSA): the raw public key, and PKCS 8.
+						key.priv = base64url(await signSubtle.exportKey('pkcs8', keys.privateKey));
+						key.pub = tag + base64url(await signSubtle.exportKey('raw-public', keys.publicKey));
+					}
 					return key;
 				});
 
 			// ECDH keys for encryption. Outside browsers, a platform without ECDH still gets a
 			// pair, just without epub/epriv.
 			try {
-				ecdhKeys = await ecdhSubtle
-					.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey'])
-					.then(async (keys) => {
-						const key = {};
-						key.epriv = (await ecdhSubtle.exportKey('jwk', keys.privateKey)).d;
-						const pub = await ecdhSubtle.exportKey('jwk', keys.publicKey);
-						key.epub = pub.x + '.' + pub.y;
-						return key;
-					});
+				const makeEcdh = async (name, nameIsCurve) => {
+					const ecdhSubtle = nameIsCurve ? shim.ossl || shim.subtle : settings.native;
+					const keys = await ecdhSubtle.generateKey(
+						nameIsCurve ? { name: 'ECDH', namedCurve: name } : { name },
+						true,
+						['deriveKey']
+					);
+					const key = {};
+					key.epriv = (await ecdhSubtle.exportKey('jwk', keys.privateKey)).d;
+					const pub = await ecdhSubtle.exportKey('jwk', keys.publicKey);
+					key.epub =
+						(nameIsCurve && name === 'P-256' ? '' : name + '.') + pub.x + (pub.y ? '.' + pub.y : '');
+					return key;
+				};
+				try {
+					ecdhKeys = await makeEcdh(ecdhCurve, ecdhIsCurve);
+				} catch (error) {
+					if (ecdhIsCurve) {
+						throw error;
+					}
+					// Some platforms have Ed25519 without X25519 (older Safari and Android).
+					ecdhKeys = await makeEcdh(settings.curve, true);
+				}
 			} catch (error) {
 				if (SEA.window) {
 					throw error;
@@ -96,7 +137,7 @@ SEA.pair =
 			}
 		}
 	});
-// Adds ML-KEM-768 keys (base64url DER) to `pair`, using lib/pq.js, Node's crypto or
+// Adds ML-KEM-768 keys (base64url DER) to `pair`, using ./pq, Node's crypto or
 // WebCrypto, whichever is available. Leaves the pair unchanged if none is or on error.
 SEA.pair.pq = async function (pair) {
 	try {

@@ -14,7 +14,7 @@ function isKey(key) {
 // SEA.encrypt(data, pair | passphrase, callback, opt): AES-GCM encryption with pair.epriv
 // or the given text as the key, and a fresh salt and iv per message.
 // Returns 'SEA{"ct":cipher text,"iv":...,"s":salt}', or the object with opt.raw.
-// If lib/pq.js is loaded and `pair` has post-quantum keys, SEA.encrypt.pq is used instead
+// If `pair` has post-quantum keys, SEA.encrypt.pq is used instead
 // (unless opt.pq is false).
 SEA.encrypt =
 	SEA.encrypt ||

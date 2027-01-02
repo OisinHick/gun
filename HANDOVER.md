@@ -4,14 +4,15 @@ What was done to this fork, how it stands, and how to go on. Last updated: 2 Jan
 
 ## State
 
-- **Phases 1 to 13 are finished.** Every file was reviewed, all 273 open issues of amark/gun were checked, the branches were
+- **Phases 1 to 14 are finished.** Every file was reviewed, all 273 open issues of amark/gun were checked, the branches were
   cleaned up, and the fork has what amark/gun added up to `57212bd7` (31 December 2026), see "Upstream" below.
-- **SEA:** the fixes of issues are merged. The rest of the review is not finished.
+- **SEA:** the whole review is merged since 2 January 2027 (phase 14), with a fix of a serious hole in the check of
+  signed values: see the first line of [CHANGELOG.md](./CHANGELOG.md). The tag `sea-fix-2027-01` marks it. Tests: `test/bug/sea-firewall.js`.
 - All test suites pass, see "Tests" below.
 
 | What | Result |
 |---|---|
-| Code | seven reviews: core, network and server, storage, plugins, examples, tests: merged. SEA: partly, see above |
+| Code | seven reviews: core, network and server, storage, plugins, examples, tests, SEA: merged |
 | Issues | [docs/issues.md](./docs/issues.md) has a result for each. 23 bugs were fixed |
 | Branches | 16 removed from the fork, see [docs/branches.md](./docs/branches.md) |
 | Documentation | new README, `docs/`, `lib/README.md`, `examples/README.md`, `test/README.md`; the wiki is sorted by subject |
@@ -19,14 +20,14 @@ What was done to this fork, how it stands, and how to go on. Last updated: 2 Jan
 
 ## Tests
 
-Run on 2 January 2027 on the code of phase 13. How to run them: [docs/development.md](./docs/development.md).
+Run on 2 January 2027 on the code of phase 14. How to run them: [docs/development.md](./docs/development.md).
 
 | Suite | Result |
 |---|---|
 | `test/common.js`, the engine | 237 pass |
 | `test/sea/sea.js`, `test/sea/webauthn.js` | 43 and 21 pass |
 | `test/rad/`: `rad.js`, `book.js`, `migrate.js` | 42, 42 and 31 pass |
-| 32 regression files in `test/bug/` | all pass (`1243.js` was not run) |
+| 33 regression files in `test/bug/` | all pass (`1243.js` was not run) |
 | `test/mocha.html` and `test/rad/mocha.html` in Chromium | 237 and 42 pass |
 | 36 tests with several relays and browsers in `test/panic/` | all pass; `level`, `curl-server`, `scale`, `speak`, `axe/data_balance` and `axe/data_balance_webrtc` for the first time on final code |
 | `lib/rs3.js` with `@aws-sdk/client-s3` 3 and a local stand-in for S3 | put, get, list over pages, delete, missing file |
@@ -78,17 +79,19 @@ Run on 2 January 2027 on the code of phase 13. How to run them: [docs/developmen
 | 11 | 31 Dec | Added WebAuthn passkey module (lib/webauthn.js) with tests + example; verified interop with old builds |
 | 12 | 2 Jan 2027 | Reviewed amark/gun again (master `57212bd7`, all branches); AWS SDK 3 for S3, two fixes of `gun.js`, a check in the Azure adapter |
 | 13 | 2 Jan 2027 | A passkey can write to its own graph (`lib/webauthn.js`, three hooks in `sea.js`); `aws-sdk` 2 no longer a dev dependency; all tests run again |
+| 14 | 2 Jan 2027 | Merged the rest of the SEA review: the fix of the hole in the check of signed values, certificates, options and callbacks |
 
 Details are in [docs/history/cleanup-log-2026-12.md](./docs/history/cleanup-log-2026-12.md).
 
 ## Upstream — 2 Jan 2027 (amark/gun master `57212bd7`)
 
 All 18 branches of amark/gun and the six commits on its master since `e66754c` were compared with this branch. No branch
-has moved since 24 December 2026; only master has. SEA is left out of this table, it has its own review. Per commit:
+has moved since 24 December 2026; only master has. Per commit:
 
 | Commit | What it does | Here |
 |---|---|---|
 | `6f6a9cdf` Safari zombie websocket | a browser asks the peer for an answer when the page comes back, and drops a socket that gives none | **added** to `gun.js`; it also connects again without waiting for the browser to report the close |
+| `6f6a9cdf`, `db3f0a39`: one line in `sea.js` | refuses signed values without their prefix in the check for old data | fixed here in its own way in phase 14 (values from the graph need the old prefix to count as old) |
 | `6f6a9cdf`, part in `lib/axe.js` | one timer for each key, so that two keys of a node do not share one | was already so here |
 | `c26b8a51`, `29c85fa1` yson | makes the parser faster by dropping checks | not taken: the parser here keeps its checks. The new test cases of upstream were run against it: all 105 give the right result |
 | `5015f329` removes `lib/cya.js` | | not taken: `onDisconnect` uses it here |
